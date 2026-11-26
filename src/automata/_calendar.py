@@ -47,17 +47,18 @@ from pathlib import Path
 from typing import Any
 
 import smartconfig.exceptions
+import smartconfig.types
 
 from .config import course_week_number
 from .exceptions import Error
 from .materials import Universe
 from .util.resolution import (
+    TemplateError,
     current_timezone,
     date_or_datetime,
     describe_config_error,
+    evaluate_template,
     local_time,
-    resolve,
-    unwrap_templates,
 )
 from .util.yaml import SourceMap
 
@@ -390,12 +391,16 @@ class _ConfigErrors:
         self.source_map = source_map
 
     def __call__(self, reason: str, *keypath: Any) -> Error:
+        return self.at(reason, ("calendar", *keypath))
+
+    # a template's error already has its full keypath, where it was written in
+    # automata.yaml, so it is located without the "calendar" prefix
+    def at(self, reason: str, keypath: Sequence[Any]) -> Error:
+        """The error *reason* at the full *keypath* (from the top of
+        automata.yaml)."""
         return Error(
             describe_config_error(
-                reason,
-                ("calendar", *keypath),
-                file=self.config_path,
-                source_map=self.source_map,
+                reason, keypath, file=self.config_path, source_map=self.source_map
             )
         )
 
@@ -415,116 +420,47 @@ def _check_color(color: Any, error: _ConfigErrors, *keypath: Any) -> None:
 
 
 def _check_config(config: Mapping[str, Any], error: _ConfigErrors) -> None:
-    """Check the shape of the calendar configuration."""
-    for section, value in config.items():
-        if section not in ("collections", "events"):
+    """Check what the calendar configuration's schema can't: that it shows
+    something, its colors, and that no name is both a collection and an event
+    group."""
+    # (the shape is checked by the schema when automata.yaml is read)
+    if not config["collections"] and not config["events"]:
+        raise error(
+            'The calendar has no "collections" (whose metadata dates to show) and '
+            'no "events" (dates of their own).'
+        )
+    for name, entry in config["collections"].items():
+        if not entry["dates"]:
             raise error(
-                f'Unknown key "{section}". The calendar has "collections" (whose '
-                f'metadata dates to show) and "events" (dates of their own).',
-                section,
+                "Expected a mapping of metadata keys (whose dates to show) to "
+                f"labels, but got {_describe(entry['dates'])}.",
+                "collections",
+                name,
+                "dates",
             )
-        if not isinstance(value, Mapping):
-            raise error(
-                f"Expected a mapping of names to {section}, but got "
-                f"{_describe(value)}.",
-                section,
-            )
-    for name, entry in config.get("collections", {}).items():
-        _check_collection(entry, error, "collections", name)
-    for name, entry in config.get("events", {}).items():
-        if name in config.get("collections", {}):
+        _check_color(entry["color"], error, "collections", name)
+    for name, group in config["events"].items():
+        if name in config["collections"]:
             raise error(
                 "The calendar has both a collection and an event group named "
                 f'"{name}".',
                 "events",
                 name,
             )
-        _check_events(entry, error, "events", name)
-
-
-def _check_collection(entry: Any, error: _ConfigErrors, *keypath: Any) -> None:
-    if not isinstance(entry, Mapping):
-        raise error(
-            f'Expected a mapping with "dates" (and optionally "color"), but got '
-            f"{_describe(entry)}.",
-            *keypath,
-        )
-    for key in entry:
-        if key not in ("dates", "color"):
+        if not group["dates"]:
             raise error(
-                f'Unknown key "{key}". A collection has "dates" (the metadata '
-                f'keys whose dates to show) and, optionally, "color".',
-                *keypath,
-                key,
-            )
-    dates = entry.get("dates")
-    if not isinstance(dates, Mapping) or not dates:
-        raise error(
-            "Expected a mapping of metadata keys (whose dates to show) to "
-            f"labels, but got {_describe(dates) if dates is not None else 'none'}.",
-            *keypath,
-            "dates",
-        )
-    _check_color(entry.get("color"), error, *keypath)
-
-
-def _check_events(group: Any, error: _ConfigErrors, *keypath: Any) -> None:
-    if not isinstance(group, Mapping):
-        raise error(
-            f'Expected a mapping with "dates" (and optionally "color"), but got '
-            f"{_describe(group)}.",
-            *keypath,
-        )
-    for key in group:
-        if key not in ("dates", "color"):
-            raise error(
-                f'Unknown key "{key}". An event group has "dates" (its events) '
-                f'and, optionally, "color".',
-                *keypath,
-                key,
-            )
-    events = group.get("dates")
-    if not isinstance(events, list) or not events:
-        raise error(
-            'Expected a list of events, each with a "label" and a "date", but got '
-            f"{_describe(events) if events is not None else 'none'}.",
-            *keypath,
-            "dates",
-        )
-    for i, event in enumerate(events):
-        if not isinstance(event, Mapping):
-            raise error(
-                f'Expected a mapping with "label" and "date", but got '
-                f"{_describe(event)}.",
-                *keypath,
+                'Expected a list of events, each with a "label" and a "date", but '
+                f"got {_describe(group['dates'])}.",
+                "events",
+                name,
                 "dates",
-                i,
             )
-        for key in event:
-            if key not in ("label", "date", "end"):
-                raise error(
-                    f'Unknown key "{key}". An event has "label", "date" and, '
-                    f'optionally, "end".',
-                    *keypath,
-                    "dates",
-                    i,
-                    key,
-                )
-        for key in ("label", "date"):
-            if event.get(key) is None:
-                raise error(
-                    'Expected "label" and "date" (and optionally "end"), but '
-                    f'there is no "{key}".',
-                    *keypath,
-                    "dates",
-                    i,
-                )
-    _check_color(group.get("color"), error, *keypath)
+        _check_color(group["color"], error, "events", name)
 
 
 def make_calendar(
     materials: Universe[Any],
-    config: Mapping[str, Any],
+    config: Mapping[str, Any] | None,
     current_time: datetime.datetime,
     vars: Mapping[str, Any] | None = None,
     categories: Sequence[str] | None = None,
@@ -544,8 +480,10 @@ def make_calendar(
     ----------
     materials : Universe
         The materials (discovered or exported: only metadata is used).
-    config : Mapping[str, Any]
-        The ``calendar`` section of ``automata.yaml``.
+    config : Mapping[str, Any] | None
+        The ``calendar`` section of ``automata.yaml``, resolved against
+        :data:`automata.config.CALENDAR_SCHEMA` (so collection labels are
+        :class:`smartconfig.types.Template` objects), or None if there is none.
     current_time : datetime.datetime
         The time that decides which entries are past.
     vars : Mapping[str, Any] | None
@@ -591,8 +529,8 @@ def make_calendar(
             f"and the midterm."
         )
     _check_config(config, error)
-    collections_config = config.get("collections", {})
-    events_config = config.get("events", {})
+    collections_config = config["collections"]
+    events_config = config["events"]
 
     existing = sorted(
         name
@@ -670,7 +608,8 @@ def make_calendar(
         if (categories is not None and name not in categories) or keys is not None:
             continue
         for i, event in enumerate(events_config[name]["dates"]):
-            event_entry = _event_entry(name, i, event, variables, current_time, error)
+            # (an event's label is plain, so it needs no variables)
+            event_entry = _event_entry(name, i, event, current_time, error)
             if in_range(event_entry):
                 entries.append(event_entry)
     entries.sort(key=lambda e: (e.when.date(), not e.all_day, e.when, e.label))
@@ -703,19 +642,18 @@ def make_calendar(
 
 
 def _label(
-    label: Any, variables: Mapping[str, Any], error: Callable[[str], Error]
+    label: smartconfig.types.Template,
+    parameters: Mapping[str, Any],
+    error: Callable[[str, Sequence[Any]], Error],
 ) -> str:
-    """The text of a configured label: a string, or a template."""
+    """The text of a collection's label: its template, evaluated with
+    *parameters* (``publication``, ``vars`` and ``course``)."""
+    # the label was read as a template when automata.yaml was read, so only
+    # its evaluation is left; its errors are located where it was written
     try:
-        return str(
-            resolve(
-                unwrap_templates(label),
-                {"type": "string"},
-                global_variables=variables,
-            )
-        )
-    except smartconfig.exceptions.ResolutionError as e:
-        raise error(e.reason) from None
+        return str(evaluate_template(label, parameters))
+    except TemplateError as e:
+        raise error(e.reason, e.keypath) from None
 
 
 def _entry(
@@ -751,9 +689,9 @@ def _entry(
     else:
         text = _label(
             label,
-            {**variables, "publication": publication},
-            lambda reason: error(
-                f'In publication "{publication_key}": {reason}', *keypath
+            {"publication": publication, **variables},
+            lambda reason, at: error.at(
+                f'In publication "{publication_key}": {reason}', at
             ),
         )
 
@@ -772,7 +710,6 @@ def _event_entry(
     group: str,
     position: int,
     event: Mapping[str, Any],
-    variables: Mapping[str, Any],
     current_time: datetime.datetime,
     error: _ConfigErrors,
 ) -> EventEntry:
@@ -787,7 +724,7 @@ def _event_entry(
 
     value = read("date")
     last = None
-    if event.get("end") is not None:
+    if event["end"] is not None:
         last = read("end")
         if isinstance(value, datetime.datetime):
             raise error(
@@ -813,9 +750,8 @@ def _event_entry(
 
     return EventEntry(
         category=group,
-        label=_label(
-            event["label"], variables, lambda reason: error(reason, *keypath, "label")
-        ),
+        # an event's label is plain: it was read with automata.yaml
+        label=event["label"],
         when=when,
         all_day=all_day,
         past=past,

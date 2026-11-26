@@ -205,8 +205,10 @@ class Config:
     publish: dict[str, Any] = dataclasses.field(default_factory=dict)
     # the calendar (automata calendar): under "collections", for each
     # collection, the metadata dates to show and, optionally, a color; under
-    # "events", groups of dates of their own
-    calendar: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # "events", groups of dates of their own. None if automata.yaml has no
+    # calendar section (CALENDAR_SCHEMA's default), so that automata calendar
+    # can say so
+    calendar: dict[str, Any] | None = None
     # directories not searched for materials (nor watched by automata serve):
     # paths relative to the project, which may be globs (e.g. "past-*")
     ignore: list[str] = dataclasses.field(default_factory=list)
@@ -228,6 +230,79 @@ def _any_dict() -> smartconfig.types.Schema:
     return {"type": "dict", "extra_keys_schema": {"type": "any"}, "default": {}}
 
 
+# the calendar's schema lives here rather than in _calendar.py, which imports
+# this module (for course_week_number), so that importing it here isn't circular
+
+# a collection's label: a template, as the calendar fills it in for each
+# publication (there is no render context); None labels it "<publication> <key>"
+_CALENDAR_LABEL_SCHEMA: smartconfig.types.Schema = {
+    "type": "template",
+    "schema": {"type": "string"},
+    "parameters": ["publication", "vars", "course"],
+    "nullable": True,
+}
+
+# a collection's or event group's color, checked by the calendar
+_CALENDAR_COLOR_SCHEMA: smartconfig.types.Schema = {
+    "type": "string",
+    "nullable": True,
+    "default": None,
+}
+
+CALENDAR_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "optional_keys": {
+        # for each collection, the metadata keys whose dates to show, each with
+        # a label
+        "collections": {
+            "type": "dict",
+            "extra_keys_schema": {
+                "type": "dict",
+                "required_keys": {
+                    "dates": {
+                        "type": "dict",
+                        "extra_keys_schema": _CALENDAR_LABEL_SCHEMA,
+                    },
+                },
+                "optional_keys": {"color": _CALENDAR_COLOR_SCHEMA},
+            },
+            "default": {},
+        },
+        # groups of events of their own, each with a (plain) label and a date
+        "events": {
+            "type": "dict",
+            "extra_keys_schema": {
+                "type": "dict",
+                "required_keys": {
+                    "dates": {
+                        "type": "list",
+                        "element_schema": {
+                            "type": "dict",
+                            "required_keys": {
+                                "label": {"type": "string"},
+                                # read by the calendar, as a date or a datetime
+                                "date": {"type": "any"},
+                            },
+                            "optional_keys": {
+                                "end": {
+                                    "type": "any",
+                                    "nullable": True,
+                                    "default": None,
+                                }
+                            },
+                        },
+                    },
+                },
+                "optional_keys": {"color": _CALENDAR_COLOR_SCHEMA},
+            },
+            "default": {},
+        },
+    },
+    "nullable": True,
+    "default": None,
+}
+
+
 CONFIG_SCHEMA: smartconfig.types.Schema = {
     "type": "dict",
     "required_keys": {
@@ -243,7 +318,10 @@ CONFIG_SCHEMA: smartconfig.types.Schema = {
         },
         "materials": _any_dict(),
         "publish": _any_dict(),
-        "calendar": _any_dict(),
+        # the calendar's shape is checked when automata.yaml is read, so its
+        # errors are located like any other; a missing section stays None,
+        # telling it apart from an empty one
+        "calendar": CALENDAR_SCHEMA,
         "ignore": {
             "type": "list",
             "element_schema": {"type": "string"},

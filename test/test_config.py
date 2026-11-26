@@ -357,6 +357,76 @@ def test_read_config_reads_website_elements(tmp_path: Path) -> None:
     assert listing["cell"].source == "${ publication.metadata.name }"
 
 
+def test_read_config_has_no_calendar_by_default(tmp_path: Path) -> None:
+    """Without a calendar section, the calendar is None (not an empty one)."""
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        dedent(
+            """
+            course:
+              name: Test
+              title: Test Course
+              term: Fall 2025
+              first_week_start: 2025-01-06
+              timezone: America/Los_Angeles
+            website:
+              theme: "default"
+              content_directory: "./content"
+              build_directory: "./build"
+            """
+        )
+    )
+
+    config = read_config(config_file)
+
+    assert config.calendar is None
+
+
+def test_read_config_reads_the_calendar(tmp_path: Path) -> None:
+    """The calendar is read against its schema: collection labels are
+    Templates (or None), event labels are plain, and defaults are filled."""
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(
+        dedent(
+            """
+            course:
+              name: Test
+              title: Test Course
+              term: Fall 2025
+              first_week_start: 2025-01-06
+              timezone: America/Los_Angeles
+            calendar:
+              collections:
+                homeworks:
+                  dates:
+                    released: !template "HW ${ publication.metadata.number }"
+                    due:
+              events:
+                exams:
+                  dates:
+                    - label: ${ course.name } Midterm
+                      date: 2025-01-14
+            website:
+              theme: "default"
+              content_directory: "./content"
+              build_directory: "./build"
+            """
+        )
+    )
+
+    config = read_config(config_file)
+
+    dates = config.calendar["collections"]["homeworks"]["dates"]
+    assert isinstance(dates["released"], Template)
+    assert dates["released"].source == "HW ${ publication.metadata.number }"
+    assert dates["released"].parameters == ("publication", "vars", "course")
+    assert dates["due"] is None
+    assert config.calendar["collections"]["homeworks"]["color"] is None
+    exam = config.calendar["events"]["exams"]["dates"][0]
+    assert exam["label"] == "Test Midterm"
+    assert exam["end"] is None
+
+
 # load_extensions() ====================================================================
 
 

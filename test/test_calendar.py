@@ -338,15 +338,107 @@ def test_a_value_that_is_not_a_date_is_an_error(tmp_path):
     )
 
 
-def test_an_invalid_calendar_config_is_an_error(tmp_path):
+def test_an_invalid_calendar_config_is_an_error_when_the_config_is_read(tmp_path):
     config = "calendar:\n  collections:\n    homeworks:\n      datez:\n        due:\n"
+    project = write_calendar_project(tmp_path / "project", config)
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project)
+
+    assert str(excinfo.value).startswith(f"{project / 'automata.yaml'}:")
+    assert str(excinfo.value).endswith(
+        "calendar.collections.homeworks.dates: Dictionary is missing required key "
+        '"dates".'
+    )
+
+
+def test_a_calendar_with_no_collections_and_no_events_is_an_error(tmp_path):
+    project = write_calendar_project(tmp_path / "project", "calendar: {}\n")
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+
+    assert str(excinfo.value) == (
+        f"{project / 'automata.yaml'}:1: calendar: The calendar has no "
+        '"collections" (whose metadata dates to show) and no "events" (dates of '
+        "their own)."
+    )
+
+
+def test_a_collection_with_no_dates_is_an_error(tmp_path):
+    config = "calendar:\n  collections:\n    homeworks:\n      dates: {}\n"
     project = write_calendar_project(tmp_path / "project", config)
 
     with pytest.raises(Error) as excinfo:
         Automata(project).calendar(all_weeks=True, current_time=JAN_15)
 
-    assert str(excinfo.value).startswith(f"{project / 'automata.yaml'}:")
-    assert "calendar.collections.homeworks" in str(excinfo.value)
+    assert str(excinfo.value) == (
+        f"{project / 'automata.yaml'}:4: calendar.collections.homeworks.dates: "
+        "Expected a mapping of metadata keys (whose dates to show) to labels, but "
+        "got a dict."
+    )
+
+
+def test_an_invalid_color_is_an_error(tmp_path):
+    config = _CALENDAR_CONFIG.replace('"#123456"', "red")
+    project = write_calendar_project(tmp_path / "project", config)
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+
+    assert str(excinfo.value) == (
+        f"{project / 'automata.yaml'}:8: calendar.collections.labs.color: Expected "
+        'a color like "#4e79a7", but got the string "red".'
+    )
+
+
+# labels ===============================================================================
+
+
+def test_a_plain_collection_label_is_an_error_when_the_config_is_read(tmp_path):
+    config = _CALENDAR_CONFIG.replace("        due:\n", "        due: HW due\n")
+    project = write_calendar_project(tmp_path / "project", config)
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project)
+
+    message = str(excinfo.value)
+    assert message.startswith(
+        f"{project / 'automata.yaml'}:6: calendar.collections.homeworks.dates.due: "
+    )
+    assert "template" in message
+
+
+def test_an_undefined_name_in_a_label_is_reported_when_the_calendar_is_made(
+    tmp_path,
+):
+    config = _CALENDAR_CONFIG.replace("publication.metadata", "publicaton.metadata")
+    project = write_calendar_project(tmp_path / "project", config)
+    # reading automata.yaml doesn't evaluate the label
+    automata = Automata(project)
+
+    with pytest.raises(Error) as excinfo:
+        automata.calendar(all_weeks=True, current_time=JAN_15)
+
+    message = str(excinfo.value)
+    assert message.startswith(
+        f"{project / 'automata.yaml'}:5: calendar.collections.homeworks.dates."
+        'released: In publication "hw01": '
+    )
+    assert 'Did you mean "publication"?' in message
+
+
+def test_a_label_evaluating_to_a_template_marker_is_not_evaluated_again(tmp_path):
+    config = _CALENDAR_CONFIG.replace(
+        "        due:\n", '        due: !template "${ vars.literal }"\n'
+    )
+    project = write_calendar_project(
+        tmp_path / "project", "vars: {literal: !raw '${ x }'}\n" + config
+    )
+
+    calendar = Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+
+    assert _days_with_entries(calendar)[date(2025, 1, 10)] == ["${ x }"]
 
 
 # colors ===============================================================================
@@ -709,7 +801,9 @@ def test_icalendar_events_have_stable_ids(calendar, tmp_path):
 
 def test_icalendar_text_is_escaped_and_long_lines_are_folded(tmp_path):
     label = "Lab: setup, tools; and a label long enough that its line must be folded"
-    config = _CALENDAR_CONFIG.replace("        date:\n", f'        date: "{label}"\n')
+    config = _CALENDAR_CONFIG.replace(
+        "        date:\n", f'        date: !template "{label}"\n'
+    )
     project = write_calendar_project(tmp_path / "project", config)
 
     ics = Automata(project).calendar(all_weeks=True, current_time=JAN_15).to_ics()
@@ -849,10 +943,10 @@ def test_event_dates_can_be_phrases(tmp_path):
     ]
 
 
-def test_event_labels_can_be_templates(tmp_path):
+def test_event_labels_are_plain_values_read_with_the_config(tmp_path):
     events = (
         "  events:\n    exams:\n      dates:\n"
-        '        - label: !template "${ course.name } Midterm"\n'
+        '        - label: "${ course.name } Midterm"\n'
         "          date: 2025-01-14\n"
     )
     project = write_events_project(tmp_path / "project", events)
@@ -860,6 +954,24 @@ def test_event_labels_can_be_templates(tmp_path):
     calendar = Automata(project).calendar(all_weeks=True, current_time=JAN_15)
 
     assert _days_with_entries(calendar)[date(2025, 1, 14)] == ["Test Midterm"]
+
+
+def test_a_template_event_label_is_an_error_when_the_config_is_read(tmp_path):
+    events = (
+        "  events:\n    exams:\n      dates:\n"
+        '        - label: !template "${ course.name } Midterm"\n'
+        "          date: 2025-01-14\n"
+    )
+    project = write_events_project(tmp_path / "project", events)
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project)
+
+    message = str(excinfo.value)
+    assert message.startswith(
+        f"{project / 'automata.yaml'}:15: calendar.events.exams.dates.0.label: "
+    )
+    assert "not a template" in message
 
 
 def test_a_calendar_can_have_only_events(tmp_path):
@@ -944,17 +1056,16 @@ def test_html_event_entries_name_their_category(tmp_path):
     assert 'title="exams"' in html
 
 
-def test_the_old_calendar_shape_is_an_error(tmp_path):
+def test_the_old_calendar_shape_is_an_error_when_the_config_is_read(tmp_path):
     config = "calendar:\n  homeworks:\n    dates:\n      due:\n"
     project = write_calendar_project(tmp_path / "project", config)
 
     with pytest.raises(Error) as excinfo:
-        Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+        Automata(project)
 
     assert str(excinfo.value) == (
-        f"{project / 'automata.yaml'}:2: calendar.homeworks: Unknown key "
-        f'"homeworks". The calendar has "collections" (whose metadata dates to '
-        f'show) and "events" (dates of their own).'
+        f"{project / 'automata.yaml'}:2: calendar.homeworks: Dictionary contains "
+        'unexpected extra key "homeworks".'
     )
 
 
@@ -988,13 +1099,13 @@ def test_an_event_group_named_like_a_collection_is_an_error(tmp_path):
     [
         (
             "{date: 2025-01-14}",
-            'calendar.events.exams.dates.0: Expected "label" and "date" (and '
-            'optionally "end"), but there is no "label".',
+            "calendar.events.exams.dates.0.label: Dictionary is missing required key "
+            '"label".',
         ),
         (
             "{label: X, date: 2025-01-14, time: noon}",
-            'calendar.events.exams.dates.0.time: Unknown key "time". An event has '
-            '"label", "date" and, optionally, "end".',
+            "calendar.events.exams.dates.0.time: Dictionary contains unexpected "
+            'extra key "time".',
         ),
         (
             "{label: X, date: someday}",
@@ -1022,6 +1133,15 @@ def test_event_dates_must_be_a_list(tmp_path):
     events = "  events:\n    exams:\n      dates:\n        midterm: 2025-01-14\n"
 
     assert _event_error(tmp_path, events).endswith(
-        "calendar.events.exams.dates: Expected a list of events, each with a "
-        '"label" and a "date", but got a dict.'
+        "calendar.events.exams.dates: Expected a list, but got a dict with key "
+        '"midterm".'
+    )
+
+
+def test_an_event_group_with_no_events_is_an_error(tmp_path):
+    events = "  events:\n    exams:\n      dates: []\n"
+
+    assert _event_error(tmp_path, events) == (
+        "automata.yaml:14: calendar.events.exams.dates: Expected a list of events, "
+        'each with a "label" and a "date", but got a list.'
     )
