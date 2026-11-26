@@ -40,7 +40,6 @@ Module overview
     │   ├── _build.py            # Recipe execution, release-time filtering
     │   ├── _export.py           # Copy artifacts to build directory
     │   ├── _filter.py           # Filter universe by predicate
-    │   └── _resolution.py       # resolve_for_each_publication helper
     │
     ├── website/
     │   ├── __init__.py          # Public API for website
