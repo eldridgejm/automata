@@ -59,7 +59,7 @@ In this branch, we will implement the website feature "from scratch". We have al
   - [x] Configuration errors give FILE: KEYPATH: REASON (automata.yaml, extensions, publication.yaml, collection.yaml, inline materials, schema.json)
   - [x] Element configuration errors give the full keypath (website.elements.<name>..., schedule entry index and publication)
   - [x] Page errors give the source file and line; theme template errors give the template and line
-  - [x] Undefined keys suggest a close key ("Did you mean ...?") or list the keys (smartconfig StrictUndefined)
+  - [x] Undefined keys suggest a close key ("Did you mean ...?") or list the keys (automata's own StrictUndefined, util/undefined.py, since smartconfig 0.6 no longer exports one)
   - [x] Line numbers for YAML configuration errors (a keypath-to-line source map, following __include__)
   - [x] A missing required key's keypath ends at the missing key (smartconfig convention); the line falls back to the dict that lacks it
   - [x] A datetime field needs a time: a bare date or a phrase without one is an error that shows how to add a time (a phrase starting from a datetime takes its time)
