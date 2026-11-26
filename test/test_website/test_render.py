@@ -1887,8 +1887,7 @@ def test_on_render_extra_pages_can_add_binary_files_and_copy_paths(
 def _greeting_hooks(template, schema=None):
     """Hooks providing a page template and a 'greeting' element using *template*.
 
-    With no *schema*, the element's config reaches the template unresolved, so
-    ``${ ... }`` in it is first evaluated by the template's ``resolve()``.
+    With no *schema*, the element's config reaches the template unresolved.
     """
 
     class Greeting(automata.website.TemplateElement):
@@ -1908,24 +1907,41 @@ def _greeting_hooks(template, schema=None):
     return h
 
 
-def test_element_template_resolving_an_undefined_variable_names_it(tmpsite):
-    tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi ${ nobody }"}) }')
+def test_element_template_calling_resolve_says_the_helper_is_gone(tmpsite):
+    # given: an element template using the removed resolve() helper
+    tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi"}) }')
 
+    # when
     with raises(automata.website.exceptions.PageError) as excinfo:
         _render(tmpsite, hooks=_greeting_hooks("${ resolve(element_config.text) }"))
 
-    assert "nobody" in str(excinfo.value)
+    # then: the message says it was removed and what to do instead
+    message = str(excinfo.value)
+    assert "resolve()" in message
+    assert "removed" in message
+    assert "template field" in message
+    assert "schema" in message
     assert type(excinfo.value.__cause__) is automata.website.exceptions.WebsiteError
 
 
-def test_element_resolving_a_missing_config_key_names_it(tmpsite):
+def test_element_template_using_a_missing_config_key_names_it(tmpsite):
     tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi"}) }')
 
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_greeting_hooks("${ resolve(element_config.missing) }"))
+        _render(tmpsite, hooks=_greeting_hooks("${ element_config.missing }"))
 
     assert "missing" in str(excinfo.value)
-    assert type(excinfo.value.__cause__) is automata.website.exceptions.WebsiteError
+
+
+def test_element_template_shows_a_dollar_brace_in_its_config_literally(tmpsite):
+    # given: config whose value contains "${", reaching the template unresolved
+    tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi ${ nobody }"}) }')
+
+    # when
+    _render(tmpsite, hooks=_greeting_hooks("<b>${ element_config.text }</b>"))
+
+    # then: the template does not evaluate it a second time
+    assert "<b>Hi ${ nobody }</b>" in tmpsite.get_output("index.html")
 
 
 # extra_content =======================================================================

@@ -1,15 +1,13 @@
 import dataclasses
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from functools import partial
-from typing import Any
+from typing import Any, NoReturn
 
 import jinja2
 import smartconfig
 
 from ..util import markdown as markdown_util
 from ..util.resolution import evaluate_template, is_template, resolve
-from ..util.undefined import StrictUndefined
 from ._render import RenderContext
 from .exceptions import WebsiteError
 
@@ -207,36 +205,18 @@ class BasicElement(Element):
         return config
 
 
-def _resolve(
-    context: RenderContext, template_str: str, extra_vars: dict[str, Any] | None = None
-) -> str:
-    """Evaluate a Jinja2 template string with variables available."""
-    if extra_vars is None:
-        extra_vars = {}
-
-    # Check if template_str is actually undefined
-    if isinstance(template_str, jinja2.Undefined):
-        raise WebsiteError(
-            f"Cannot resolve undefined template string. "
-            f"The template variable is undefined: {template_str._undefined_name}"
-        )
-
-    vars = context.to_dict()
-    vars = {**vars, **extra_vars}
-
-    try:
-        template = jinja2.Template(
-            template_str,
-            # automata's own copy, since smartconfig 0.6.0 no longer exports one
-            undefined=StrictUndefined,
-            variable_start_string="${",
-            variable_end_string="}",
-            block_start_string="{%",
-            block_end_string="%}",
-        )
-        return template.render(**vars)
-    except jinja2.UndefinedError as exc:
-        raise WebsiteError(f"Error evaluating template: {exc}") from exc
+# resolve() evaluated a "${ ... }" string in an element template a second time.
+# Values are now evaluated once, by the element's schema (template fields), so
+# the helper is gone. It is kept as a name that fails, since Jinja's own error
+# ("'resolve' is undefined") would not say what to do instead.
+def _removed_resolve(*args: Any, **kwargs: Any) -> NoReturn:
+    """Raise an error saying that ``resolve()`` was removed."""
+    raise WebsiteError(
+        "The resolve() helper for element templates was removed. To evaluate "
+        "a value at render time, declare a template field in the element's "
+        "schema (see automata.website.template_field) and use the value "
+        "directly in the template."
+    )
 
 
 def _md_to_html(md_text: str) -> str:
@@ -267,7 +247,8 @@ class TemplateElement(BasicElement):
         config: smartconfig.types.Configuration,
     ) -> dict[str, Any]:
         return {
-            "resolve": partial(_resolve, self.context),
+            # a template calling resolve() gets an error saying it was removed
+            "resolve": _removed_resolve,
             **self.context.to_dict(),
         }
 

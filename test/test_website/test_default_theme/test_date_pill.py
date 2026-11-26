@@ -93,3 +93,24 @@ def test_date_pill_marks_a_past_date_as_past(tmpsite, theme):
     label = soup.find(class_="date-past")
     assert label is not None
     assert "Midterm was on Sunday" in label.get_text()
+
+
+def test_date_pill_shows_a_dollar_brace_in_its_text_literally(tmpsite, theme):
+    # given: text that is "${ nobody }" once the page has run
+    tmpsite.make_page(
+        "index.html",
+        (
+            '${ elements.date_pill({"date": "2024-06-16", '
+            '"text_before": "Due ${ \'${ nobody }\' }", '
+            '"text_after": "After!"}) }'
+        ),
+    )
+
+    # when
+    render(tmpsite, current_time=datetime(2024, 6, 15), theme=theme)
+
+    # then: the theme does not evaluate it a second time
+    soup = BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
+    label = soup.find(class_="date-upcoming")
+    assert label is not None
+    assert "Due ${ nobody }" in label.get_text()

@@ -1287,3 +1287,42 @@ def test_schedule_element_renders_an_announcement_template_using_url_for(
     link = soup.find("a", href="/s.html")
     assert link is not None
     assert link.get_text() == "the syllabus"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # a plain value
+        "\"Write `${ '${ nobody }' }` in **bold**\"",
+        # a template
+        '{"__template__": "Write `${ \'${ nobody }\' }` in **bold**"}',
+    ],
+)
+def test_schedule_element_shows_a_dollar_brace_in_an_announcement_literally(
+    tmpsite, theme, content
+):
+    # given: an announcement that is "${ nobody }" once evaluated
+    tmpsite.write_materials_json(_ONE_LECTURE)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Introduction"],
+            "primary_activity_collections": [],
+            "secondary_activity_collections": [],
+            "announcements": [{"week": 1, "content": CONTENT}]
+        }) }
+        """.replace("CONTENT", content),
+    )
+
+    # when
+    render(tmpsite, theme=theme, current_time=datetime(2024, 1, 9))
+
+    # then: it is not evaluated a second time, and is still markdown
+    week = find_week(tmpsite.get_output("index.html"), 1)
+    code = week.find("code")
+    assert code is not None
+    assert code.get_text() == "${ nobody }"
+    bold = week.find("strong")
+    assert bold is not None
+    assert bold.get_text() == "bold"
