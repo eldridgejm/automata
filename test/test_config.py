@@ -498,7 +498,12 @@ def test_read_config_reports_a_syntax_error_in_an_included_file(tmp_path: Path) 
     with pytest.raises(exceptions.Error) as excinfo:
         read_config(config_file)
 
-    assert f"Invalid YAML in {tmp_path / 'schedule.yaml'}, line 2" in str(excinfo.value)
+    # located at the include, and worded as automata's own error (smartconfig
+    # 0.6 would otherwise prefix the reason with the exception's type, "Error: ")
+    assert str(excinfo.value).startswith(
+        f"{config_file}:2: vars.schedule: Invalid YAML in "
+        f"{tmp_path / 'schedule.yaml'}, line 2"
+    )
 
 
 def test_read_config_reports_a_missing_included_file(tmp_path: Path) -> None:
@@ -510,9 +515,10 @@ def test_read_config_reports_a_missing_included_file(tmp_path: Path) -> None:
     with pytest.raises(exceptions.Error) as excinfo:
         read_config(config_file)
 
-    message = str(excinfo.value)
-    assert "missing.yaml" in message
-    assert "not found" in message
+    assert str(excinfo.value) == (
+        f"{config_file}:2: vars.schedule: Included file "
+        f'"{tmp_path / "missing.yaml"}" not found.'
+    )
 
 
 # extension specs ======================================================================

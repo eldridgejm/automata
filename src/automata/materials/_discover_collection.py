@@ -94,10 +94,7 @@ def _resolve_collection(
         )
     except smartconfig.exceptions.ResolutionError as exc:
         reason = explain_undefined(
-            exc.reason,
-            exc.keypath,
-            names=[*contents, "vars", "course"],
-            located=value_at(raw_contents, exc.keypath),
+            exc, exc.keypath, located=value_at(raw_contents, exc.keypath)
         )
         raise DiscoveryError.at(reason, tuple(exc.keypath), source) from None
 

@@ -158,14 +158,17 @@ def _resolve_publication(
         keypath = tuple(exc.keypath)
         if keypath[:1] == ("this",):
             keypath = keypath[1:]
-        if exc.reason == "'previous' is undefined" and previous is None:
+        # smartconfig 0.6 names the undefined name, rather than giving a
+        # reason ("'previous' is undefined") to be compared
+        if (
+            isinstance(exc, smartconfig.exceptions.UndefinedNameError)
+            and exc.name == "previous"
+            and previous is None
+        ):
             reason = _NO_PREVIOUS
         else:
             reason = explain_undefined(
-                exc.reason,
-                keypath,
-                names=[*combined_dict, *global_variables],
-                located=value_at(raw_contents, keypath),
+                exc, keypath, located=value_at(raw_contents, keypath)
             )
         raise DiscoveryError.at(reason, keypath, source) from None
 

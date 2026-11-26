@@ -193,26 +193,28 @@ def describe_config_error(
 
 
 def explain_undefined(
-    reason: str,
+    error: smartconfig.exceptions.ResolutionError
+    | smartconfig.exceptions.InvalidSchemaError,
     keypath: typing.Sequence[typing.Any],
-    names: typing.Iterable[str],
     located: Located | None = None,
 ) -> str:
-    """*reason*, explained if it says that a name is undefined.
+    """The reason for *error*, explained if it is an undefined name.
 
-    A name close to one of the defined *names* is probably a typo. Otherwise,
+    smartconfig suggests a close name, which is probably a typo. Otherwise,
     the value may be meant to be evaluated later, by whatever uses it, with
-    !template; *located* (the value as written) makes the example concrete.
+    !template; *located* (the value as written, at *keypath*) makes the
+    example concrete.
 
     """
-    match = re.fullmatch(r"'(\w+)' is undefined", reason)
-    if match is None:
-        return reason
-    name = match[1]
-
-    close = difflib.get_close_matches(name, [n for n in names if n != name], n=1)
-    if close:
-        return f'{reason}. Did you mean "{close[0]}"?'
+    # smartconfig 0.6 says which name is undefined, and which were available,
+    # rather than a reason to be matched; it also gives "Did you mean", with
+    # the same rule as automata used (difflib's closest match)
+    if not isinstance(error, smartconfig.exceptions.UndefinedNameError):
+        return error.reason
+    if difflib.get_close_matches(error.name, error.available, n=1):
+        return error.reason
+    # smartconfig's list of the names available is replaced by the hint
+    reason = f"'{error.name}' is undefined"
 
     if located is not None and located.found and isinstance(located.value, str):
         # a JSON string is a valid YAML double-quoted string
@@ -543,13 +545,23 @@ def resolve(
             # relative to its directory (and a relative base_path would be
             # prefixed again)
             include_path = (base_path / include_path).absolute()
+            # raised as smartconfig's own error, at the include: smartconfig
+            # wraps any other exception a function raises, prefixing its
+            # reason with the exception's type ("Error: Included file ...")
             try:
                 yaml_content = include_path.read_text()
             except FileNotFoundError:
-                raise Error(f'Included file "{include_path}" not found.') from None
-            data, included_map = parse_yaml_with_source_map(
-                yaml_content, source=include_path
-            )
+                raise smartconfig.exceptions.ResolutionError(
+                    f'Included file "{include_path}" not found.', args.keypath
+                ) from None
+            try:
+                data, included_map = parse_yaml_with_source_map(
+                    yaml_content, source=include_path
+                )
+            except Error as e:
+                raise smartconfig.exceptions.ResolutionError(
+                    str(e), args.keypath
+                ) from None
             if source_map is not None:
                 source_map.add_include(args.keypath, included_map)
             return _relative_includes(data, include_path.parent)

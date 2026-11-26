@@ -366,10 +366,7 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
             reason = _REFERENCE_TO_MATERIALS
         else:
             reason = explain_undefined(
-                e.reason,
-                e.keypath,
-                names=[str(key) for key in config_dict],
-                located=source_map.value_at(e.keypath),
+                e, e.keypath, located=source_map.value_at(e.keypath)
             )
         raise Error(
             describe_config_error(reason, e.keypath, file=path, source_map=source_map)

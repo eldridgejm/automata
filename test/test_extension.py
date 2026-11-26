@@ -372,7 +372,10 @@ def test_an_invalid_schema_in_an_installed_module_blames_the_module():
 
     assert str(excinfo.value) == (
         "/site-packages/my_ext/__init__.py: schema.required_keys.size.type: "
-        "Invalid type: integr."
+        # smartconfig 0.6 lists the valid types
+        "Invalid type: integr. Valid types: any, dict, list, template, boolean, "
+        "date, datetime, float, integer, string. A type other than any, dict, "
+        "list or template must be the name of a converter."
     )
 
 

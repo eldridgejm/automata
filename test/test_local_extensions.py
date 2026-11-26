@@ -487,7 +487,11 @@ def test_extension_from_directory_cannot_import_python_from_a_zip(tmp_path):
     [
         (
             '{"type": "dict", "required_keys": {"size": {"type": "integr"}}}',
-            "schema.required_keys.size.type: Invalid type: integr.",
+            # smartconfig 0.6 lists the valid types
+            "schema.required_keys.size.type: Invalid type: integr. Valid types: any, "
+            "dict, list, template, boolean, date, datetime, float, integer, string. "
+            "A type other than any, dict, list or template must be the name of a "
+            "converter.",
         ),
         (
             '{"type": "dict", "requried_keys": {"size": {"type": "integer"}}}',
