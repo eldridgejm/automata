@@ -20,7 +20,6 @@ from ..exceptions import Error
 from .yaml import Located, SourceMap, parse_yaml_with_source_map
 
 T = typing.TypeVar("T")
-P = typing.TypeVar("P", bound=smartconfig.Prototype)
 
 
 def string_or_template_string(**extras: typing.Any) -> smartconfig.types.DynamicSchema:
@@ -454,16 +453,6 @@ def expand_includes(
 
 @typing.overload
 def resolve(
-    config: smartconfig.types.Configuration,
-    schema: type[P],
-    base_path: Path | None = None,
-    source_map: SourceMap | None = None,
-    **kwargs: typing.Any,
-) -> P: ...
-
-
-@typing.overload
-def resolve(
     config: smartconfig.types.ConfigurationDict,
     schema: smartconfig.types.Schema,
     base_path: Path | None = None,
@@ -494,7 +483,7 @@ def resolve(
 
 def resolve(
     config: smartconfig.types.Configuration,
-    schema: smartconfig.types.Schema | type[P],
+    schema: smartconfig.types.Schema,
     base_path: Path | None = None,
     source_map: SourceMap | None = None,
     **kwargs: typing.Any,
@@ -514,9 +503,8 @@ def resolve(
     ----------
     config : smartconfig.types.Configuration
         The configuration to resolve (typically a dict loaded from YAML).
-    schema : smartconfig.types.Schema | type
-        The schema to validate and resolve against. Can be a schema dictionary
-        or a Prototype class.
+    schema : smartconfig.types.Schema
+        The schema to validate and resolve against.
     base_path : Path | None
         The base directory for resolving relative paths in __include__ directives.
         If None, the include function will not be available. Default: None.

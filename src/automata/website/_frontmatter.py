@@ -1,9 +1,10 @@
+import dataclasses
 import re
 from pathlib import Path
 from typing import Any
 
 import smartconfig.exceptions
-from smartconfig import Prototype
+import smartconfig.types
 
 from automata.exceptions import Error
 from automata.util.resolution import describe_config_error, resolve
@@ -28,15 +29,25 @@ class FrontmatterError(Error):
         super().__init__(message)
 
 
-class Frontmatter(Prototype):
+@dataclasses.dataclass
+class Frontmatter:
     """Frontmatter for a website page."""
 
     # a dictionary of variables that can be used during rendering. these can be
     # any serializable values.
-    vars: dict[str, Any] = {}
+    vars: dict[str, Any] = dataclasses.field(default_factory=dict)
 
     # the template that will be used to render the page
     template: str = "page.html"
+
+
+FRONTMATTER_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "optional_keys": {
+        "vars": {"type": "dict", "extra_keys_schema": {"type": "any"}, "default": {}},
+        "template": {"type": "string", "default": "page.html"},
+    },
+}
 
 
 def _parse_yaml_frontmatter(
@@ -78,7 +89,7 @@ def _parse_yaml_frontmatter(
     try:
         resolved = resolve(
             {"this": data},
-            {"type": "dict", "required_keys": {"this": Frontmatter._schema()}},
+            {"type": "dict", "required_keys": {"this": FRONTMATTER_SCHEMA}},
             base_path=base_path,
             source_map=source_map,
             global_variables={
@@ -100,7 +111,7 @@ def _parse_yaml_frontmatter(
         raise FrontmatterError(
             describe_config_error(e.reason, keypath, file=file, line=line)
         ) from None
-    return Frontmatter._from_dict(resolved["this"])
+    return Frontmatter(**resolved["this"])
 
 
 _FRONTMATTER = re.compile(r"---\n(?P<yaml>(?:.*?\n)??)---(?:\n|\Z)", re.DOTALL)

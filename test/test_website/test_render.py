@@ -2,7 +2,6 @@ import shutil
 
 import jinja2
 import pytest
-import smartconfig
 from pytest import fixture, raises
 
 import automata.website
@@ -1166,14 +1165,16 @@ def test_render_with_template_element(tmpsite):
         '${ elements.badge({"label": "Welcome", "tone": "warning"}) }',
     )
 
-    class BadgeConfig(smartconfig.Prototype):
-        label: str
-        tone: str = "info"
+    badge_schema = {
+        "type": "dict",
+        "required_keys": {"label": {"type": "string"}},
+        "optional_keys": {"tone": {"type": "string", "default": "info"}},
+    }
 
     class BadgeElement(automata.website.TemplateElement):
         """Template element implementation using the TemplateElement protocol."""
 
-        schema = BadgeConfig._schema()
+        schema = badge_schema
         template = "badge.html"
 
         def template_vars(self, config):
@@ -1206,16 +1207,22 @@ def test_render_with_template_element(tmpsite):
 # configured elements ==================================================================
 
 
-class _BadgeConfig(smartconfig.Prototype):
-    label: str = "default label"
-    tone: str = "info"
+_BADGE_SCHEMA = {
+    "type": "dict",
+    "optional_keys": {
+        "label": {"type": "string", "default": "default label"},
+        "tone": {"type": "string", "default": "info"},
+    },
+}
 
 
-class _RequiredBadgeConfig(smartconfig.Prototype):
-    label: str
+_REQUIRED_BADGE_SCHEMA = {
+    "type": "dict",
+    "required_keys": {"label": {"type": "string"}},
+}
 
 
-def _badge_hooks(schema=_BadgeConfig._schema()):
+def _badge_hooks(schema=_BADGE_SCHEMA):
     """Hooks providing a page.html template and a "badge" TemplateElement."""
 
     class BadgeElement(automata.website.TemplateElement):
@@ -1298,7 +1305,7 @@ def test_unconfigured_element_error_mentions_website_elements(
     tmpsite.make_page("index.html", "${ elements.badge() }")
 
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_badge_hooks(_RequiredBadgeConfig._schema()))
+        _render(tmpsite, hooks=_badge_hooks(_REQUIRED_BADGE_SCHEMA))
 
     message = str(excinfo.value)
     assert "index.html" in message
@@ -1314,7 +1321,7 @@ def test_element_with_invalid_configured_config_error_mentions_website_elements(
     with raises(automata.website.exceptions.PageError) as excinfo:
         _render(
             tmpsite,
-            hooks=_badge_hooks(_RequiredBadgeConfig._schema()),
+            hooks=_badge_hooks(_REQUIRED_BADGE_SCHEMA),
             element_configs={"badge": {"tone": "warning"}},
         )
 

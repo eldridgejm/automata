@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import fnmatch
 import re
@@ -6,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import smartconfig
+import smartconfig.exceptions
+import smartconfig.types
 
 from .exceptions import Error
 from .extensions import (
@@ -28,7 +31,13 @@ from .util.yaml import SourceMap, parse_yaml_with_source_map
 CONFIGURATION_FILENAME = "automata.yaml"
 
 
-class WebsiteConfig(smartconfig.Prototype):
+# smartconfig 0.6 has no Prototypes, so each configuration section is a
+# dataclass (for attribute access) together with the schema it is resolved
+# against; from_dict builds the dataclass from the resolved dict.
+
+
+@dataclasses.dataclass
+class WebsiteConfig:
     """Configuration for the website."""
 
     # theme extension spec: a string name or dict with "use"/"config" keys
@@ -37,11 +46,11 @@ class WebsiteConfig(smartconfig.Prototype):
     # path to the directory containing the pages and materials
     content_directory: str
 
-    # name of the subdirectory within the build directory where materials will be copied
-    materials_directory_name: str = "materials"
-
     # path to the output directory where the website will be built
     build_directory: str
+
+    # name of the subdirectory within the build directory where materials will be copied
+    materials_directory_name: str = "materials"
 
     # whether to empty the build directory before each build, so that it holds
     # only what the current build produces (top-level dot-entries such as .git
@@ -58,10 +67,36 @@ class WebsiteConfig(smartconfig.Prototype):
     # element configurations, keyed by element name. An element called in a page
     # without a configuration (e.g., ``${ elements.schedule() }``) uses the
     # configuration given here.
-    elements: dict[str, Any] = {}
+    elements: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
-class CourseConfig(smartconfig.Prototype):
+WEBSITE_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {
+        "theme": {"type": "any"},
+        "content_directory": {"type": "string"},
+        "build_directory": {"type": "string"},
+    },
+    "optional_keys": {
+        "materials_directory_name": {"type": "string", "default": "materials"},
+        "clean_build_directory": {"type": "boolean", "default": True},
+        "no_render_suffix": {
+            "type": "string",
+            "nullable": True,
+            "default": ".no_render",
+        },
+        "base_path": {"type": "string", "default": "/"},
+        "elements": {
+            "type": "dict",
+            "extra_keys_schema": {"type": "any"},
+            "default": {},
+        },
+    },
+}
+
+
+@dataclasses.dataclass
+class CourseConfig:
     """The course: its name, term, and when its first week starts."""
 
     # e.g. "DSC 40B"
@@ -77,9 +112,30 @@ class CourseConfig(smartconfig.Prototype):
     timezone: str
     # the number of the first week (e.g. 0, for a course with a week 0)
     first_week_number: int = 1
-    instructors: list[str] = []
+    instructors: list[str] = dataclasses.field(default_factory=list)
     # the course's website, e.g. "https://dsc40b.com"
     url: str | None = None
+
+
+COURSE_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {
+        "name": {"type": "string"},
+        "title": {"type": "string"},
+        "term": {"type": "string"},
+        "first_week_start": {"type": "date"},
+        "timezone": {"type": "string"},
+    },
+    "optional_keys": {
+        "first_week_number": {"type": "integer", "default": 1},
+        "instructors": {
+            "type": "list",
+            "element_schema": {"type": "string"},
+            "default": [],
+        },
+        "url": {"type": "string", "nullable": True, "default": None},
+    },
+}
 
 
 def course_variables(course: CourseConfig) -> dict[str, Any]:
@@ -122,36 +178,79 @@ def course_week_number(
     return first_week_number + weeks
 
 
-class Config(smartconfig.Prototype):
+@dataclasses.dataclass
+class Config:
     """Top-level configuration for automata."""
-
-    # a dictionary of variables to be made available globally, including in website
-    # pages and configuration files
-    vars: dict[str, Any] = {}
-
-    # list of extensions to load. Each entry can be:
-    # - a string: entry point name (no slashes) or directory path (with slashes)
-    # - a dict with "use" (name/path) and optional "config" keys
-    extensions: list[Any] = []
-
-    # inline materials definitions. Each key is a collection name, mapping to
-    # a dict with "schema" and "publications" keys.
-    materials: dict[str, Any] = {}
 
     # configuration for the website
     website: WebsiteConfig
 
     # the course: its name, title, term, and first week
     course: CourseConfig
+
+    # a dictionary of variables to be made available globally, including in website
+    # pages and configuration files
+    vars: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+    # list of extensions to load. Each entry can be:
+    # - a string: entry point name (no slashes) or directory path (with slashes)
+    # - a dict with "use" (name/path) and optional "config" keys
+    extensions: list[Any] = dataclasses.field(default_factory=list)
+
+    # inline materials definitions. Each key is a collection name, mapping to
+    # a dict with "schema" and "publications" keys.
+    materials: dict[str, Any] = dataclasses.field(default_factory=dict)
+
     # publish/deployment configurations, keyed by name
-    publish: dict[str, Any] = {}
+    publish: dict[str, Any] = dataclasses.field(default_factory=dict)
     # the calendar (automata calendar): under "collections", for each
     # collection, the metadata dates to show and, optionally, a color; under
     # "events", groups of dates of their own
-    calendar: dict[str, Any] = {}
+    calendar: dict[str, Any] = dataclasses.field(default_factory=dict)
     # directories not searched for materials (nor watched by automata serve):
     # paths relative to the project, which may be globs (e.g. "past-*")
-    ignore: list[str] = []
+    ignore: list[str] = dataclasses.field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, resolved: dict[str, Any]) -> "Config":
+        """The configuration, from automata.yaml resolved against CONFIG_SCHEMA."""
+        return cls(
+            **{
+                **resolved,
+                "website": WebsiteConfig(**resolved["website"]),
+                "course": CourseConfig(**resolved["course"]),
+            }
+        )
+
+
+def _any_dict() -> smartconfig.types.Schema:
+    """The schema of a dict of anything, empty by default."""
+    return {"type": "dict", "extra_keys_schema": {"type": "any"}, "default": {}}
+
+
+CONFIG_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {
+        "website": WEBSITE_SCHEMA,
+        "course": COURSE_SCHEMA,
+    },
+    "optional_keys": {
+        "vars": _any_dict(),
+        "extensions": {
+            "type": "list",
+            "element_schema": {"type": "any"},
+            "default": [],
+        },
+        "materials": _any_dict(),
+        "publish": _any_dict(),
+        "calendar": _any_dict(),
+        "ignore": {
+            "type": "list",
+            "element_schema": {"type": "string"},
+            "default": [],
+        },
+    },
+}
 
 
 def is_ignored(directory: Path, root: Path, patterns: list[str]) -> bool:
@@ -255,8 +354,8 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
     materials = config_dict.pop("materials", {})
 
     try:
-        config = resolve(
-            config_dict, Config, base_path=path.parent, source_map=source_map
+        resolved = resolve(
+            config_dict, CONFIG_SCHEMA, base_path=path.parent, source_map=source_map
         )
     except (
         smartconfig.exceptions.ResolutionError,
@@ -275,6 +374,8 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
         raise Error(
             describe_config_error(reason, e.keypath, file=path, source_map=source_map)
         ) from None
+
+    config = Config.from_dict(resolved)
 
     try:
         course_timezone(config.course)

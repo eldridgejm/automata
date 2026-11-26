@@ -56,21 +56,23 @@ MARKDOWN_RESOURCE_SCHEMA: smartconfig.types.Schema = {
 }
 
 
-class LinkConfig(smartconfig.Prototype):
-    """Configuration for a single link item."""
+# a single link item
+LINK_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {"text": {"type": "string"}, "url": {"type": "string"}},
+}
 
-    text: str
-    url: str
-
-
-class LinksResourceConfig(smartconfig.Prototype):
-    """Configuration for a List resource."""
-
-    type: str = "links"
-    links: list[LinkConfig]
-    title: str | None = None
-    icon: str | None = None
-    style: str | None = "numbered"  # e.g., "bulleted", "numbered", "buttons"
+# a list of links; style is e.g. "bulleted", "numbered" or "buttons"
+LINKS_RESOURCE_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {"links": {"type": "list", "element_schema": LINK_SCHEMA}},
+    "optional_keys": {
+        "type": {"type": "string", "default": "links"},
+        "title": {"type": "string", "nullable": True, "default": None},
+        "icon": {"type": "string", "nullable": True, "default": None},
+        "style": {"type": "string", "nullable": True, "default": "numbered"},
+    },
+}
 
 
 METADATA_LINKS_RESOURCE_SCHEMA: smartconfig.types.Schema = {
@@ -94,21 +96,25 @@ METADATA_LINKS_RESOURCE_SCHEMA: smartconfig.types.Schema = {
 }
 
 
-class ArtifactLinkConfig(smartconfig.Prototype):
-    """Configuration for a single artifact link item."""
+# a link to one of the publication's artifacts
+ARTIFACT_LINK_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {"text": {"type": "string"}, "artifact": {"type": "string"}},
+}
 
-    text: str
-    artifact: str
-
-
-class ArtifactLinksResourceConfig(smartconfig.Prototype):
-    """Configuration for an Artifact List resource."""
-
-    type: str = "artifact_links"
-    links: list[ArtifactLinkConfig]
-    title: str | None = None
-    icon: str | None = None
-    style: str | None = "buttons"  # e.g., "bulleted", "numbered", "buttons"
+# a list of links to artifacts; style is e.g. "bulleted", "numbered" or "buttons"
+ARTIFACT_LINKS_RESOURCE_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {
+        "links": {"type": "list", "element_schema": ARTIFACT_LINK_SCHEMA}
+    },
+    "optional_keys": {
+        "type": {"type": "string", "default": "artifact_links"},
+        "title": {"type": "string", "nullable": True, "default": None},
+        "icon": {"type": "string", "nullable": True, "default": None},
+        "style": {"type": "string", "nullable": True, "default": "buttons"},
+    },
+}
 
 
 def resource_config_dynamic_schema(config: dict, keypath) -> smartconfig.types.Schema:
@@ -130,11 +136,11 @@ def resource_config_dynamic_schema(config: dict, keypath) -> smartconfig.types.S
     elif resource_type == "markdown":
         return MARKDOWN_RESOURCE_SCHEMA
     elif resource_type == "links":
-        return LinksResourceConfig._schema()
+        return LINKS_RESOURCE_SCHEMA
     elif resource_type == "metadata_links":
         return METADATA_LINKS_RESOURCE_SCHEMA
     elif resource_type == "artifact_links":
-        return ArtifactLinksResourceConfig._schema()
+        return ARTIFACT_LINKS_RESOURCE_SCHEMA
     else:
         raise smartconfig.exceptions.ResolutionError(
             f"Unsupported resource type: {resource_type}.", keypath
@@ -190,26 +196,26 @@ ACTIVITY_COLLECTION_CONFIG_SCHEMA = {
 # misc. configs  -----------------------------------------------------------------------
 
 
-class AnnouncementConfig(smartconfig.Prototype):
-    """Configuration for an announcement.
+# an announcement. If the week is None, the announcement is shown at the top of
+# the most recent week, every week. If start_displaying_on is set, the
+# announcement is hidden until that date.
+ANNOUNCEMENT_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {
+        "week": {"type": "integer", "nullable": True},
+        "content": {"type": "string"},
+    },
+    "optional_keys": {
+        "urgent": {"type": "boolean", "default": False},
+        "start_displaying_on": {"type": "date", "nullable": True, "default": None},
+    },
+}
 
-    If the week is None, the announcement is shown at the top of the most recent
-    week, every week. If start_displaying_on is set, the announcement is hidden
-    until that date.
-
-    """
-
-    week: int | None
-    content: str
-    urgent: bool = False
-    start_displaying_on: datetime.date | None = None
-
-
-class EventConfig(smartconfig.Prototype):
-    """Configuration for an event."""
-
-    name: str
-    date: datetime.date
+# an event
+EVENT_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "required_keys": {"name": {"type": "string"}, "date": {"type": "date"}},
+}
 
 
 # full schema --------------------------------------------------------------------------
@@ -231,12 +237,12 @@ SCHEDULE_SCHEMA = {
         "week_order": {"type": "string", "default": "this_week_first"},
         "events": {
             "type": "list",
-            "element_schema": EventConfig._schema(),
+            "element_schema": EVENT_SCHEMA,
             "default": [],
         },
         "announcements": {
             "type": "list",
-            "element_schema": AnnouncementConfig._schema(),
+            "element_schema": ANNOUNCEMENT_SCHEMA,
         },
         "extra_primary_activities": {
             "type": "list",
@@ -385,7 +391,7 @@ def fixup_metadata_links_resource_config(
         new_config["links"] = automata.util.resolution.resolve_for_each(
             links,
             link_config,
-            LinkConfig._schema(),
+            LINK_SCHEMA,
             loop_variable="link",
             vars=variables,
         )

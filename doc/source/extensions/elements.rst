@@ -34,15 +34,14 @@ For elements that render Jinja2 templates, use ``TemplateElement``:
 
 .. code-block:: python
 
-    import smartconfig
     from automata.website import TemplateElement
 
-    class BadgeConfig(smartconfig.Prototype):
-        label: str
-        tone: str = "info"
-
     class Badge(TemplateElement):
-        schema = BadgeConfig._schema()
+        schema = {
+            "type": "dict",
+            "required_keys": {"label": {"type": "string"}},
+            "optional_keys": {"tone": {"type": "string", "default": "info"}},
+        }
         template = "elements/badge.html"
 
         def template_vars(self, config):

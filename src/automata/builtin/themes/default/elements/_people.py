@@ -1,27 +1,29 @@
-import smartconfig
-
 from automata.website import TemplateElement
 
+# a single person
+PERSON_SCHEMA = {
+    "type": "dict",
+    "required_keys": {"name": {"type": "string"}},
+    "optional_keys": {
+        "website": {"type": "string", "nullable": True, "default": None},
+        "role": {"type": "string", "nullable": True, "default": None},
+        "photo": {"type": "string", "nullable": True, "default": None},
+        "about": {"type": "string", "nullable": True, "default": None},
+    },
+}
 
-class PersonConfig(smartconfig.Prototype):
-    """Configuration for a single person."""
-
-    name: str
-    website: str | None = None
-    role: str | None = None
-    photo: str | None = None
-    about: str | None = None
-
-
-class GroupConfig(smartconfig.Prototype):
-    """Configuration for a group of people."""
-
-    group: str
-    members: list[PersonConfig]
+# a group of people
+GROUP_SCHEMA = {
+    "type": "dict",
+    "required_keys": {
+        "group": {"type": "string"},
+        "members": {"type": "list", "element_schema": PERSON_SCHEMA},
+    },
+}
 
 
 class People(TemplateElement):
     """Element that displays groups of people with photos and info."""
 
     template = "elements/people.html"
-    schema = {"type": "list", "element_schema": GroupConfig._schema()}
+    schema = {"type": "list", "element_schema": GROUP_SCHEMA}
