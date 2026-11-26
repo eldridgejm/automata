@@ -7,6 +7,7 @@ import smartconfig
 
 from ..util import markdown as markdown_util
 from ..util.resolution import resolve
+from ..util.undefined import StrictUndefined
 from ._render import RenderContext
 from .exceptions import WebsiteError
 
@@ -100,7 +101,8 @@ def _resolve(
     try:
         template = jinja2.Template(
             template_str,
-            undefined=smartconfig.StrictUndefined,
+            # automata's own copy, since smartconfig 0.6.0 no longer exports one
+            undefined=StrictUndefined,
             variable_start_string="${",
             variable_end_string="}",
             block_start_string="{%",

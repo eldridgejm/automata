@@ -10,7 +10,6 @@ from importlib.resources.abc import Traversable
 from typing import Any, Callable, Container, Mapping, Sequence, cast
 
 import jinja2
-import smartconfig
 import smartconfig.exceptions
 import smartconfig.types
 
@@ -25,6 +24,7 @@ from ..hooks import (
 from ..materials import ExportedArtifact, Universe, deserialize
 from ..util import markdown as markdown_util
 from ..util.resolution import describe_config_error, format_keypath, now
+from ..util.undefined import StrictUndefined
 from ..util.yaml import SourceMap
 from ._content import Page
 from ._frontmatter import Frontmatter, FrontmatterError, read_frontmatter
@@ -87,7 +87,8 @@ def _interpolate(
 
     return jinja2.Template(
         content,
-        undefined=smartconfig.StrictUndefined,
+        # automata's own copy, since smartconfig 0.6.0 no longer exports one
+        undefined=StrictUndefined,
         variable_start_string="${",
         variable_end_string="}",
         block_start_string="{%",
@@ -133,7 +134,8 @@ def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
     return jinja2.Environment(
         loader=_NamedDictLoader(templates),
-        undefined=smartconfig.StrictUndefined,
+        # automata's own copy, since smartconfig 0.6.0 no longer exports one
+        undefined=StrictUndefined,
         variable_start_string="${",
         variable_end_string="}",
         block_start_string="{%",

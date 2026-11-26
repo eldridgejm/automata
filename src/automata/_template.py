@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import jinja2
-import smartconfig
 
 from .exceptions import Error
+from .util.undefined import StrictUndefined
 from .website._render import _NamedDictLoader, _template_line
 
 
@@ -23,7 +23,8 @@ def _environment(name: str, source: str) -> jinja2.Environment:
     """
     return jinja2.Environment(
         loader=_NamedDictLoader({name: source}),
-        undefined=smartconfig.StrictUndefined,
+        # automata's own copy, since smartconfig 0.6.0 no longer exports one
+        undefined=StrictUndefined,
         variable_start_string="${",
         variable_end_string="}",
         block_start_string="\x00{%",
