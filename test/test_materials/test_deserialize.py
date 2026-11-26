@@ -1,4 +1,5 @@
 import datetime
+import json
 import pathlib
 
 import automata.materials
@@ -185,3 +186,21 @@ def test_only_the_date_formats_serialize_writes_become_dates():
     result = automata.materials.deserialize(automata.materials.serialize(publication))
 
     assert result.metadata == metadata
+
+
+def test_deserializing_a_collection_gives_no_templates():
+    # templates are not written to materials.json, and a file written before
+    # they were left out may still contain them
+    collection = automata.materials.Collection(
+        publication_schema=automata.materials.PublicationSchema(
+            required_artifacts=[],
+        ),
+        publications={},
+    )
+    dct = json.loads(automata.materials.serialize(collection))
+    dct["templates"] = {"title": "Homework"}
+
+    result = automata.materials.deserialize(json.dumps(dct))
+
+    assert isinstance(result, automata.materials.Collection)
+    assert result.templates is None

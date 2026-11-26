@@ -43,10 +43,17 @@ COLLECTION_SCHEMA = {
         }
     },
     "optional_keys": {
+        # each template is only copied by !use (so has no parameters), and must
+        # be written as one: a plain value here would be evaluated too early
         "templates": {
-            "type": "any",
-            "default": None,
+            "type": "dict",
+            "extra_keys_schema": {
+                "type": "template",
+                "schema": {"type": "any"},
+                "parameters": [],
+            },
             "nullable": True,
+            "default": None,
         },
     },
 }

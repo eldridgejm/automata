@@ -213,6 +213,11 @@ class Collection[
     ----------
     publication_schema : PublicationSchema
         A schema used to validate the publications within the collection.
+    publications : MutableMapping[str, Publication]
+        The publications in the collection.
+    templates : Optional[Mapping[str, smartconfig.types.Template]]
+        The collection's templates, which publications copy with ``!use``. They
+        are used only during discovery, and are not serialized.
 
     """
 
@@ -227,7 +232,8 @@ class Collection[
             "publications": {
                 k: p._deep_asdict() for (k, p) in self.publications.items()
             },
-            "templates": self.templates,
+            # templates are only used while discovering, and have no JSON form,
+            # so they are left out of materials.json
         }
 
     @classmethod
@@ -239,7 +245,7 @@ class Collection[
                 k: Publication._deep_fromdict(d)
                 for (k, d) in dct["publications"].items()
             },
-            templates=dct.get("templates"),
+            # templates aren't serialized; any in an older file are ignored
         )
 
     @property

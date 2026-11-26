@@ -1,10 +1,12 @@
+import copy
 import datetime
+import json
 
 import pytest
 from pytest import raises
 
 from automata.hooks import DiscoverHookArgs, Hooks
-from automata.materials import discover
+from automata.materials import discover, serialize
 from automata.materials.exceptions import DiscoveryError
 
 
@@ -2290,6 +2292,137 @@ def test_templates_combined_with_vars(temporary_course):
     universe = discover(temporary_course.path, vars={"course": "CS101"})
     pub = universe.collections["hw"].publications["01"]
     assert pub.metadata["title"] == "CS101 - Homework 1"
+
+
+def test_a_template_without_the_template_tag_is_an_error(temporary_course):
+    # templates are only copied by !use, so each one must be written as a template
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                title: Homework
+        """,
+    )
+    collection_file = temporary_course.path / "hw" / "collection.yaml"
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert excinfo.value.keypath == ("templates", "title")
+    assert str(excinfo.value).startswith(f"{collection_file}:5: templates.title: ")
+    assert "expects a template" in str(excinfo.value)
+
+
+def test_a_template_tag_inside_a_template_is_an_error(temporary_course):
+    # the enclosing template already defers everything in it
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                artifacts: !template
+                    homework.pdf:
+                        recipe: !template make homework
+        """,
+    )
+    collection_file = temporary_course.path / "hw" / "collection.yaml"
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    message = str(excinfo.value)
+    assert message.startswith(
+        f'{collection_file}:7: templates.artifacts."homework.pdf".recipe: '
+    )
+    assert '"templates.artifacts"' in message
+
+
+def test_a_template_can_be_a_mapping_with_keys_named_course_and_this(
+    temporary_course,
+):
+    # templates have no parameters, so no key is mistaken for one
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                info: !template
+                    course: "${ vars.name }"
+                    this: "Homework ${ this.metadata.number }"
+        """,
+    )
+    temporary_course.create_publication(
+        "hw",
+        "01",
+        """
+            metadata:
+                number: 1
+                info: !use templates.info
+            artifacts: {}
+        """,
+    )
+
+    universe = discover(temporary_course.path, vars={"name": "DSC 40B"})
+
+    assert universe.collections["hw"].publications["01"].metadata["info"] == {
+        "course": "DSC 40B",
+        "this": "Homework 1",
+    }
+
+
+def test_a_universe_with_templates_can_be_deep_copied(temporary_course):
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                title: !template "Homework ${this.metadata.number}"
+        """,
+    )
+    temporary_course.create_publication(
+        "hw",
+        "01",
+        """
+            metadata:
+                number: 1
+                title: !use templates.title
+            artifacts: {}
+        """,
+    )
+    universe = discover(temporary_course.path)
+
+    copied = copy.deepcopy(universe)
+
+    assert copied == universe
+    assert copied.collections["hw"].templates is not None
+
+
+def test_templates_are_not_serialized(temporary_course):
+    # they are only used while the materials are discovered
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                title: !template "Homework ${this.metadata.number}"
+        """,
+    )
+    universe = discover(temporary_course.path)
+
+    serialized = json.loads(serialize(universe))
+
+    assert "templates" not in serialized["collections"]["hw"]
 
 
 # the default collection ===============================================================
