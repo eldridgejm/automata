@@ -23,7 +23,11 @@ T = typing.TypeVar("T")
 
 
 def string_or_template_string(**extras: typing.Any) -> smartconfig.types.DynamicSchema:
-    """Return a dynamic schema that accepts a plain string or a __template__ dict.
+    """Return a dynamic schema that accepts a plain string or a template.
+
+    A template is written with ``__template__`` (``!template``), and resolves to
+    a :class:`smartconfig.types.Template` holding the value as written; a
+    configuration that has already been resolved holds the ``Template`` itself.
 
     Additional schema entries (e.g., nullable, default) can be passed as keyword
     arguments and will be included in the returned schema when the value is not
@@ -34,13 +38,13 @@ def string_or_template_string(**extras: typing.Any) -> smartconfig.types.Dynamic
     def schema(
         config: smartconfig.types.Configuration, keypath: typing.Any
     ) -> smartconfig.types.Schema:
-        if isinstance(config, dict) and "__template__" in config:
-            return {
-                "type": "dict",
-                "required_keys": {
-                    "__template__": {"type": "any"},
-                },
-            }
+        # smartconfig 0.6 makes __template__ a Template, which only an "any"
+        # (or template) field accepts; it gave the dict {"__template__": ...}
+        is_template = isinstance(config, smartconfig.types.Template) or (
+            isinstance(config, dict) and "__template__" in config
+        )
+        if is_template:
+            return {"type": "any"}
         return {"type": "string", **extras}
 
     return schema
@@ -50,12 +54,13 @@ def unwrap_templates(
     config: smartconfig.types.Configuration,
     preserve: typing.Callable[[smartconfig.types.Configuration], bool] | None = None,
 ) -> smartconfig.types.Configuration:
-    """Recursively unwrap ``{"__template__": ...}`` dicts to plain strings.
+    """Recursively replace each template with its value as written.
 
     After smartconfig resolution, fields that used the ``__template__`` function
-    are represented as single-key dicts ``{"__template__": "<string>"}``. This
-    function walks a configuration tree and replaces each such dict with the
-    inner string value.
+    are :class:`smartconfig.types.Template` objects, holding the value as
+    written. This function walks a configuration tree and replaces each with
+    that value (e.g. the string ``"Homework ${ publication.metadata.number }"``),
+    to be resolved later.
 
     Parameters
     ----------
@@ -63,21 +68,21 @@ def unwrap_templates(
         The configuration to process.
     preserve : Callable[[smartconfig.types.Configuration], bool] | None
         A function that takes a configuration node and returns True if it should be
-        left unchanged. This can be used to selectively preserve certain template
-        dicts. If None, all template dicts will be unwrapped.
+        left unchanged. This can be used to selectively preserve certain
+        templates. If None, all templates will be unwrapped.
 
     Returns
     -------
     smartconfig.types.Configuration
-        The processed configuration with template dicts converted to strings.
+        The processed configuration with templates replaced by their values.
 
     """
     if preserve is not None:
         if preserve(config):
             return config
 
-    if isinstance(config, dict) and len(config) == 1 and "__template__" in config:
-        return config["__template__"]
+    if isinstance(config, smartconfig.types.Template):
+        return config.source
     elif isinstance(config, dict):
         return {k: unwrap_templates(v, preserve) for k, v in config.items()}
     elif isinstance(config, list):

@@ -5,6 +5,7 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
+from smartconfig.types import Template
 
 from automata import exceptions
 from automata.config import (
@@ -351,7 +352,9 @@ def test_read_config_reads_website_elements(tmp_path: Path) -> None:
 
     listing = config.website.elements["listing"]
     assert listing["title"] == "DSC 101"
-    assert listing["cell"] == {"__template__": "${ publication.metadata.name }"}
+    # smartconfig 0.6 makes a !template a Template, holding the value as written
+    assert isinstance(listing["cell"], Template)
+    assert listing["cell"].source == "${ publication.metadata.name }"
 
 
 # load_extensions() ====================================================================

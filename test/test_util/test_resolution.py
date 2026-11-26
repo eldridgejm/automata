@@ -5,6 +5,7 @@ import datetime
 import pytest
 import smartconfig
 import smartconfig.exceptions
+from smartconfig.types import Template
 
 from automata import materials
 from automata.materials import resolve_for_each_publication
@@ -12,6 +13,7 @@ from automata.util.resolution import (
     describe_config_error,
     resolve,
     resolve_for_each,
+    string_or_template_string,
     unwrap_templates,
 )
 
@@ -20,8 +22,8 @@ from automata.util.resolution import (
 
 
 def test_unwrap_templates_converts_template():
-    """Test that __template__ dicts are converted to regular strings."""
-    config = {"__template__": "hello world"}
+    """Test that templates are converted to the value as written."""
+    config = Template("hello world")
     result = unwrap_templates(config)
 
     assert isinstance(result, str)
@@ -29,9 +31,9 @@ def test_unwrap_templates_converts_template():
 
 
 def test_unwrap_templates_handles_dict():
-    """Test that __template__ dicts inside dicts are converted."""
+    """Test that templates inside dicts are converted."""
     config = {
-        "key1": {"__template__": "value1"},
+        "key1": Template("value1"),
         "key2": "regular_string",
         "key3": 123,
     }
@@ -45,10 +47,10 @@ def test_unwrap_templates_handles_dict():
 
 
 def test_unwrap_templates_handles_nested_dict():
-    """Test that __template__ dicts in nested dicts are converted."""
+    """Test that templates in nested dicts are converted."""
     config: smartconfig.types.Configuration = {
         "outer": {
-            "inner": {"__template__": "nested_value"},
+            "inner": Template("nested_value"),
             "regular": "string",
         }
     }
@@ -61,12 +63,12 @@ def test_unwrap_templates_handles_nested_dict():
 
 
 def test_unwrap_templates_handles_list():
-    """Test that __template__ dicts in lists are converted."""
+    """Test that templates in lists are converted."""
     config = [
-        {"__template__": "item1"},
+        Template("item1"),
         "item2",
         123,
-        {"key": {"__template__": "value"}},
+        {"key": Template("value")},
     ]
     result = unwrap_templates(config)
 
@@ -91,13 +93,13 @@ def test_unwrap_templates_handles_primitives():
 def test_unwrap_templates_with_preserve_function():
     """Test that preserve function prevents unwrapping of specific nodes."""
     config: smartconfig.types.Configuration = {
-        "convert_me": {"__template__": "will_convert"},
-        "keep_me": {"__template__": "will_keep"},
+        "convert_me": Template("will_convert"),
+        "keep_me": Template("will_keep"),
     }
 
     def preserve(node):
-        if isinstance(node, dict) and "__template__" in node:
-            return node["__template__"] == "will_keep"
+        if isinstance(node, Template):
+            return node.source == "will_keep"
         return False
 
     result = unwrap_templates(config, preserve=preserve)
@@ -106,19 +108,19 @@ def test_unwrap_templates_with_preserve_function():
     assert result["convert_me"] == "will_convert"
     assert isinstance(result["convert_me"], str)
 
-    assert isinstance(result["keep_me"], dict)
-    assert result["keep_me"]["__template__"] == "will_keep"
+    assert isinstance(result["keep_me"], Template)
+    assert result["keep_me"].source == "will_keep"
 
 
 def test_unwrap_templates_preserve_entire_dict():
     """Test that preserve function can preserve entire dict structures."""
     config: smartconfig.types.Configuration = {
         "preserve_this": {
-            "foo": {"__template__": "keep foo"},
-            "bar": {"__template__": "keep bar"},
+            "foo": Template("keep foo"),
+            "bar": Template("keep bar"),
         },
         "convert_this": {
-            "inner": {"__template__": "change"},
+            "inner": Template("change"),
         },
     }
 
@@ -132,13 +134,49 @@ def test_unwrap_templates_preserve_entire_dict():
 
     assert isinstance(result, dict)
     assert isinstance(result["preserve_this"], dict)
-    assert isinstance(result["preserve_this"]["foo"], dict)
-    assert result["preserve_this"]["foo"]["__template__"] == "keep foo"
-    assert isinstance(result["preserve_this"]["bar"], dict)
-    assert result["preserve_this"]["bar"]["__template__"] == "keep bar"
+    assert isinstance(result["preserve_this"]["foo"], Template)
+    assert result["preserve_this"]["foo"].source == "keep foo"
+    assert isinstance(result["preserve_this"]["bar"], Template)
+    assert result["preserve_this"]["bar"].source == "keep bar"
     assert isinstance(result["convert_this"], dict)
     assert result["convert_this"]["inner"] == "change"
     assert isinstance(result["convert_this"]["inner"], str)
+
+
+def test_unwrap_templates_gives_a_resolved_template_as_written():
+    """A !template resolves to a Template; unwrapping gives it as written."""
+    config = {"title": {"__template__": "Homework ${ publication.metadata.number }"}}
+    resolved = resolve(config, {"type": "any"})
+
+    assert unwrap_templates(resolved) == {
+        "title": "Homework ${ publication.metadata.number }"
+    }
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"__template__": "Lecture ${ publication.metadata.number }"},
+        Template("Lecture ${ publication.metadata.number }"),
+    ],
+)
+def test_string_or_template_string_accepts_a_template(value):
+    """A template field accepts a !template as written, and a Template that has
+    already been resolved (an element's configuration is resolved when
+    automata.yaml is read, and again when the element is rendered)."""
+    schema = {"type": "dict", "required_keys": {"title": string_or_template_string()}}
+
+    resolved = resolve({"title": value}, schema)
+
+    assert unwrap_templates(resolved) == {
+        "title": "Lecture ${ publication.metadata.number }"
+    }
+
+
+def test_string_or_template_string_accepts_a_plain_string():
+    schema = {"type": "dict", "required_keys": {"title": string_or_template_string()}}
+
+    assert resolve({"title": "Lecture"}, schema) == {"title": "Lecture"}
 
 
 # resolve_for_each() tests

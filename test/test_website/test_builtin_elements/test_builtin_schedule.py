@@ -14,7 +14,8 @@ import smartconfig.types
 import automata.materials
 import automata.website
 from automata.builtin.elements import Schedule
-from automata.util.resolution import format_keypath
+from automata.builtin.elements._schedule import SCHEDULE_SCHEMA
+from automata.util.resolution import format_keypath, resolve
 from automata.website import RenderContext
 
 # Fixtures ===========================================================================
@@ -418,7 +419,9 @@ def test_activities_placed_in_correct_week(schedule_element):
 
     # 4) call template_vars to process the activities and check that they are in the
     # expected weeks
-    tvars = schedule_element.template_vars(config)
+    # resolved first, as the element is: a !template is a Template only once
+    # the configuration is resolved
+    tvars = schedule_element.template_vars(resolve(config, SCHEDULE_SCHEMA))
 
     # Lecture 1 (Jan 8) should be in week 1, Lecture 2 (Jan 17) should be in week 2
     assert len(tvars["primary_activities"][1]) == 1
@@ -468,7 +471,9 @@ def test_activities_outside_week_range_placed_in_none_week(schedule_element):
         "announcements": [],
     }
 
-    tvars = schedule_element.template_vars(config)
+    # resolved first, as the element is: a !template is a Template only once
+    # the configuration is resolved
+    tvars = schedule_element.template_vars(resolve(config, SCHEDULE_SCHEMA))
 
     # Activity should be in None week (date is outside all defined weeks)
     assert None in tvars["primary_activities"]
@@ -978,9 +983,6 @@ def test_announcements_are_hidden_until_start_displaying_on(
 
 
 def test_start_displaying_on_for_announcements_reads_dates_and_phrases():
-    from automata.builtin.elements._schedule import SCHEDULE_SCHEMA
-    from automata.util.resolution import resolve
-
     config = {
         "week_topics": ["One"],
         "primary_activity_collections": [],
