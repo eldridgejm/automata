@@ -10,6 +10,7 @@ from smartconfig.types import Template
 from automata import materials
 from automata.materials import resolve_for_each_publication
 from automata.util.resolution import (
+    date_or_datetime,
     describe_config_error,
     resolve,
     resolve_for_each,
@@ -573,26 +574,23 @@ def _datetime_error(value) -> str:
     return excinfo.value.reason
 
 
+_NO_TIME = (
+    "Cannot implicitly convert date '2025-01-10' into datetime. Please include a "
+    "time component."
+)
+
+
 def test_a_bare_date_is_not_a_datetime():
     # YAML reads an unquoted 2025-01-10 as a date
-    assert _datetime_error(datetime.date(2025, 1, 10)) == (
-        'Expected a date and time, like "2025-01-10 23:59:00", but got the date '
-        "2025-01-10 with no time."
-    )
+    assert _datetime_error(datetime.date(2025, 1, 10)) == _NO_TIME
 
 
 def test_a_quoted_date_is_not_a_datetime():
-    assert _datetime_error("2025-01-10") == (
-        'Expected a date and time, like "2025-01-10 23:59:00", but got the date '
-        "2025-01-10 with no time."
-    )
+    assert _datetime_error("2025-01-10") == _NO_TIME
 
 
 def test_a_date_phrase_without_a_time_is_not_a_datetime():
-    assert _datetime_error("3 days after 2025-01-10") == (
-        'Expected a date and time, but "3 days after 2025-01-10" gives only a '
-        'date. Add a time, like "3 days after 2025-01-10 at 23:59:00".'
-    )
+    assert _datetime_error("3 days before 2025-01-13") == _NO_TIME
 
 
 @pytest.mark.parametrize(
@@ -601,6 +599,10 @@ def test_a_date_phrase_without_a_time_is_not_a_datetime():
         ("2025-01-10 12:00:00", datetime.datetime(2025, 1, 10, 12)),
         (datetime.datetime(2025, 1, 10, 12), datetime.datetime(2025, 1, 10, 12)),
         ("3 days after 2025-01-10 at 23:59:00", datetime.datetime(2025, 1, 13, 23, 59)),
+        # no seconds
+        ("3 days after 2025-01-10 at 23:59", datetime.datetime(2025, 1, 13, 23, 59)),
+        # a time from the reference datetime, written without a colon
+        ("3 days after 2025-01-10T09", datetime.datetime(2025, 1, 13, 9)),
     ],
 )
 def test_datetimes_with_a_time_are_accepted(value, expected):
@@ -648,3 +650,44 @@ def test_a_datetime_phrase_with_an_offset_becomes_local_time():
 
     utc = datetime.timezone.utc
     assert result == {"due": _local(datetime.datetime(2025, 1, 2, tzinfo=utc))}
+
+
+# date_or_datetime =====================================================================
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (datetime.date(2026, 1, 1), datetime.date(2026, 1, 1)),
+        (datetime.datetime(2026, 1, 1, 9), datetime.datetime(2026, 1, 1, 9)),
+        ("2026-01-01", datetime.date(2026, 1, 1)),
+        ("3 days after 2026-01-01", datetime.date(2026, 1, 4)),
+        ("2026-01-01 at 9:00", datetime.datetime(2026, 1, 1, 9)),
+        ("3 days after 2026-01-01T09", datetime.datetime(2026, 1, 4, 9)),
+    ],
+)
+def test_date_or_datetime_keeps_a_date_a_date(value, expected):
+    result = date_or_datetime(value)
+
+    assert result == expected
+    assert type(result) is type(expected)
+
+
+def test_date_or_datetime_gives_local_time():
+    result = date_or_datetime("2025-01-01 00:00:00+00:00")
+
+    utc = datetime.timezone.utc
+    assert result == _local(datetime.datetime(2025, 1, 1, tzinfo=utc))
+
+
+@pytest.mark.parametrize("value", ["someday", 5])
+def test_date_or_datetime_rejects_what_is_not_a_date(value):
+    with pytest.raises(smartconfig.exceptions.ConversionError):
+        date_or_datetime(value)
+
+
+def test_date_or_datetime_explains_an_unreadable_phrase():
+    with pytest.raises(smartconfig.exceptions.ConversionError) as excinfo:
+        date_or_datetime("someday")
+
+    assert 'Cannot read "someday" as a date or a date phrase' in str(excinfo.value)

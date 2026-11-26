@@ -352,8 +352,8 @@ The forms are:
 - **Offsets:** ``3 days after <date>``, ``2 weeks before <date>``.
 - **Weekdays:** ``first tuesday, thursday after <date>`` (or
   ``first tuesday or thursday after <date>``).
-- **A time of day:** any form may end with ``at HH:MM:SS``, e.g.
-  ``2026-10-06 at 23:59:00``.
+- **A time of day:** any form may end with ``at HH:MM`` or ``at HH:MM:SS``,
+  e.g. ``2026-10-06 at 23:59``.
 
 A string that is a valid ISO date is always read as that date; only other
 strings are read as phrases. If a phrase can't be read, the error names the
@@ -373,6 +373,7 @@ midnight is often not what was meant (for a due date, say):
     due: 3 days after 2026-10-06         # error: no time
     due: 2026-10-06 23:59:00             # fine
     due: 3 days after 2026-10-06 at 23:59:00   # fine
+    due: 3 days after 2026-10-06 at 23:59      # fine
 
 A phrase can also take its time from the datetime it starts from, so it needs
 no ``at``. Here ``release_time`` is 3 days after the midterm, at the same time

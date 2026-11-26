@@ -5,7 +5,6 @@ import contextvars
 import datetime
 import difflib
 import json
-import re
 import types
 import typing
 from importlib.resources.abc import Traversable
@@ -238,33 +237,6 @@ def explain_undefined(
     )
 
 
-def _parse_date_phrase(value: str) -> datetime.date | datetime.datetime:
-    """Parse a date phrase like "7 days after 2026-01-01 at 23:59:00".
-
-    Uses the same syntax as smartconfig's ``__datetime.parse__`` function.
-    """
-    args = types.SimpleNamespace(input=value, keypath=())
-    try:
-        return smartconfig.stdlib.datetime.parse(args)  # type: ignore[arg-type]
-    except smartconfig.exceptions.ResolutionError:
-        raise smartconfig.exceptions.ConversionError(
-            f'Cannot read "{value}" as a date or a date phrase (like '
-            f'"3 days after 2026-01-01", "first monday, wednesday after '
-            f'2026-01-01", or "2026-01-01 at 23:59:00").'
-        ) from None
-
-
-def _date_or_phrase(value: typing.Any) -> datetime.date:
-    """Convert to a date, reading strings that are not ISO dates as phrases."""
-    try:
-        return smartconfig.converters.date(value)
-    except smartconfig.exceptions.ConversionError:
-        if not isinstance(value, str):
-            raise
-    result = _parse_date_phrase(value)
-    return result.date() if isinstance(result, datetime.datetime) else result
-
-
 # the time zone that naive times are in: the course's, while an Automata
 # project is working (see times_in), and otherwise None, the machine's
 _TIMEZONE: contextvars.ContextVar[datetime.tzinfo | None] = contextvars.ContextVar(
@@ -310,54 +282,45 @@ def now() -> datetime.datetime:
     return local_time(datetime.datetime.now(datetime.UTC))
 
 
-def _only_a_date(value: typing.Any) -> datetime.date | None:
-    """The date, if *value* is a date with no time (or an ISO string of one)."""
-    if isinstance(value, datetime.datetime):
-        return None
-    if isinstance(value, datetime.date):
-        return value
-    if isinstance(value, str):
-        try:
-            return datetime.date.fromisoformat(value.strip())
-        except ValueError:
-            return None
-    return None
+def _parse_date(value: str) -> datetime.date | datetime.datetime:
+    """*value*, an ISO string or a date phrase like "7 days after 2026-01-01 at
+    23:59", as a date, or a datetime if it gives a time.
 
-
-def _datetime_or_phrase(value: typing.Any) -> datetime.datetime:
-    """Convert to a datetime, reading strings that are not ISO as phrases.
-
-    A datetime must give a time: a date alone (e.g. ``2025-01-10``, or a phrase
-    without ``at``) is an error rather than midnight, since midnight is often
-    not what was meant (e.g. for a due date).
+    Uses the same syntax as smartconfig's ``__datetime.parse__`` function.
     """
-    date = _only_a_date(value)
-    if date is not None:
-        raise smartconfig.exceptions.ConversionError(
-            f'Expected a date and time, like "{date} 23:59:00", but got the date '
-            f"{date} with no time."
-        )
+    args = types.SimpleNamespace(input=value, keypath=())
     try:
-        return local_time(smartconfig.converters.datetime(value))
-    except smartconfig.exceptions.ConversionError:
-        if not isinstance(value, str):
-            raise
-    result = _parse_date_phrase(value)
-    # the parser gives midnight when the phrase has no time, so look for one
-    # (from "at 23:59:00", or a reference datetime like "2025-01-10 12:00:00")
-    if isinstance(result, datetime.datetime) and re.search(r"\d:\d\d", value):
-        return local_time(result)
-    raise smartconfig.exceptions.ConversionError(
-        f'Expected a date and time, but "{value}" gives only a date. Add a time, '
-        f'like "{value} at 23:59:00".'
-    )
+        return smartconfig.stdlib.datetime.parse(args)  # type: ignore[arg-type]
+    except smartconfig.exceptions.ResolutionError:
+        raise smartconfig.exceptions.ConversionError(
+            f'Cannot read "{value}" as a date or a date phrase (like '
+            f'"3 days after 2026-01-01", "first monday, wednesday after '
+            f'2026-01-01", or "2026-01-01 at 23:59").'
+        ) from None
+
+
+def _smarten(
+    convert: typing.Callable[[typing.Any], T],
+) -> typing.Callable[[typing.Any], T]:
+    """*convert*, but reading strings with :func:`_parse_date` first.
+
+    smartconfig's recipe for natural language dates: ``parse`` keeps a phrase
+    with no time a date, so *convert* still rejects it in a datetime field.
+    """
+
+    def smart_convert(value: typing.Any) -> T:
+        if isinstance(value, str):
+            value = _parse_date(value)
+        return convert(value)
+
+    return smart_convert
 
 
 def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
     """A date, or a date and time if *value* gives a time.
 
     *value* is a date or datetime, an ISO string of one, or a date phrase (like
-    "first monday after 2026-01-01" or "2026-01-01 at 08:00:00").
+    "first monday after 2026-01-01" or "2026-01-01 at 08:00").
 
     Raises
     ------
@@ -365,23 +328,27 @@ def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
         If *value* can't be read as a date.
 
     """
+    if isinstance(value, str):
+        value = _parse_date(value)
     if isinstance(value, datetime.datetime):
         return local_time(value)
     if isinstance(value, datetime.date):
         return value
-    try:
-        return _datetime_or_phrase(value)
-    except smartconfig.exceptions.ConversionError:
-        return _date_or_phrase(value)
+    raise smartconfig.exceptions.ConversionError(
+        f"Expected a date or a date and time, but got {value!r}."
+    )
 
 
 # The converters automata uses for every resolution: smartconfig's defaults,
 # except that date and datetime fields also accept date phrases, so
-# __datetime.parse__ is not needed for them.
+# __datetime.parse__ is not needed for them. A datetime with an offset becomes
+# local time.
 CONVERTERS: dict[str, typing.Callable] = {
     **smartconfig.DEFAULT_CONVERTERS,
-    "date": _date_or_phrase,
-    "datetime": _datetime_or_phrase,
+    "date": _smarten(smartconfig.converters.date),
+    "datetime": _smarten(
+        lambda value: local_time(smartconfig.converters.datetime(value))
+    ),
 }
 
 
@@ -502,9 +469,9 @@ def resolve(
 
     Fields of type ``date`` or ``datetime`` accept date phrases as well as ISO
     strings and date objects, e.g. ``"7 days before ${this.metadata.due} at
-    00:00:00"`` or ``"first tuesday, thursday after 2026-09-24"`` (the syntax of
-    ``__datetime.parse__``). ISO strings are read exactly as before; phrases are
-    only tried for strings that are not ISO dates.
+    00:00"`` or ``"first tuesday, thursday after 2026-09-24"``: every string is
+    read with ``__datetime.parse__``, which also reads ISO strings. A string
+    that gives only a date is not a datetime.
 
     Parameters
     ----------
