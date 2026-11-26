@@ -3,14 +3,17 @@
 from dataclasses import dataclass
 from typing import Any, cast
 
-import jinja2
 import smartconfig
 
 from automata.extensions import Extension
 from automata.materials import Publication
-from automata.util.resolution import string_or_template_string, unwrap_templates
-from automata.website import TemplateElement
-from automata.website.exceptions import WebsiteError
+from automata.util.resolution import TemplateError
+from automata.website import (
+    TemplateElement,
+    evaluate,
+    template_field,
+    value_or_template,
+)
 
 from ._common import get_collection
 
@@ -32,11 +35,10 @@ REQUIREMENTS_CONFIG_SCHEMA = {
             "element_schema": {"type": "string"},
             "default": [],
         },
-        "cell_content_if_missing": {
-            "type": "string",
-            "nullable": True,
-            "default": None,
-        },
+        # plain (read with the config) or a template evaluated per publication
+        "cell_content_if_missing": value_or_template(
+            {"type": "string"}, ("publication",), nullable=True, default=None
+        ),
     },
 }
 
@@ -44,7 +46,8 @@ COLUMN_CONFIG_SCHEMA = {
     "type": "dict",
     "required_keys": {
         "heading": {"type": "string"},
-        "cell_content": string_or_template_string(),
+        # always differs per publication, so it must be a template
+        "cell_content": template_field({"type": "string"}, ("publication",)),
     },
     "optional_keys": {
         "requires": {
@@ -71,23 +74,23 @@ class Listing(TemplateElement):
         },
     }
 
-    def extra_resolution(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> smartconfig.types.Configuration:
-        return unwrap_templates(config)
-
     def template_vars(
         self,
         config: smartconfig.types.Configuration,
     ) -> dict[str, Any]:
         """Build the table: its headings, and one row per publication.
 
-        Each cell's content is chosen and resolved here, so the template only
+        Each cell's content is chosen and evaluated here, so the template only
         lays out the table.
+
+        Raises
+        ------
+        TemplateError
+            If a cell's template cannot be evaluated; its reason names the
+            collection, column and publication, and its keypath is where the
+            template was written.
         """
         tvars = super().template_vars(config)
-        resolve = tvars["resolve"]
 
         config_dict = cast(dict[str, Any], config)
         collection_name = cast(str, config_dict["collection"])
@@ -101,12 +104,18 @@ class Listing(TemplateElement):
             cells = []
             for column in columns:
                 content = _cell_content(publication, column)
+                # cells are Templates (or plain strings) from the schema, evaluated
+                # once here; a TemplateError keeps its keypath, so the error
+                # stays located where the template was written
                 try:
-                    cells.append(resolve(content, {"publication": publication}))
-                except (WebsiteError, jinja2.TemplateError) as e:
-                    raise WebsiteError(
+                    cells.append(
+                        evaluate(content, self.context, publication=publication)
+                    )
+                except TemplateError as e:
+                    raise TemplateError(
                         f'Listing of "{collection_name}", column '
-                        f'"{column["heading"]}", publication "{key}": {e}'
+                        f'"{column["heading"]}", publication "{key}": {e.reason}',
+                        e.keypath,
                     ) from e
             rows.append(ListingRow(number=number, cells=cells))
 
@@ -128,17 +137,34 @@ class ListingRow:
     cells: list[str]
 
 
-def _cell_content(publication: Publication, column: dict[str, Any]) -> str:
-    """The (unresolved) content for a column's cell in a publication's row.
+def _cell_content(
+    publication: Publication, column: dict[str, Any]
+) -> smartconfig.types.Template | str:
+    """The (unevaluated) content for a column's cell in a publication's row.
 
     If the column requires something the publication lacks and the column
     gives ``cell_content_if_missing``, that is used; otherwise ``cell_content``.
+
+    Parameters
+    ----------
+    publication : Publication
+        The publication of the row.
+    column : dict[str, Any]
+        The column's resolved configuration.
+
+    Returns
+    -------
+    smartconfig.types.Template | str
+        A template, or a plain string, to be passed to :func:`evaluate`.
     """
+    # returned as is (not str()), since a Template is evaluated by the caller
     requires = column.get("requires")
     if requires is not None and requires["cell_content_if_missing"] is not None:
         if _is_something_missing(publication, requires):
-            return str(requires["cell_content_if_missing"])
-    return str(column["cell_content"])
+            return cast(
+                smartconfig.types.Template | str, requires["cell_content_if_missing"]
+            )
+    return cast(smartconfig.types.Template | str, column["cell_content"])
 
 
 def _is_something_missing(publication: Publication, requirements) -> bool:

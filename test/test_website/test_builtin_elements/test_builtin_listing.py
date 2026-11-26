@@ -4,9 +4,11 @@ import datetime
 
 import jinja2
 import pytest
+import smartconfig
 
 import automata.materials
 from automata.builtin.elements import Listing
+from automata.util.resolution import TemplateError, resolve
 from automata.website import RenderContext
 from automata.website.exceptions import WebsiteError
 
@@ -50,23 +52,26 @@ def listing():
     return Listing(jinja2.Environment(loader=jinja2.DictLoader({})), context)
 
 
+# configs are resolved against the listing's schema, as when rendering, so that
+# template fields hold Templates
 def _config(*columns, numbered=False):
-    return {"collection": "homeworks", "columns": list(columns), "numbered": numbered}
+    config = {"collection": "homeworks", "columns": list(columns), "numbered": numbered}
+    return resolve(config, Listing.schema)
+
+
+def _template(source):
+    return {"__template__": source}
 
 
 def _column(heading, cell_content, requires=None):
-    return {"heading": heading, "cell_content": cell_content, "requires": requires}
+    column = {"heading": heading, "cell_content": _template(cell_content)}
+    if requires is not None:
+        column["requires"] = requires
+    return column
 
 
 def _requires(**kwargs):
-    requires = {
-        "artifacts": [],
-        "metadata": [],
-        "non_null_metadata": [],
-        "cell_content_if_missing": None,
-    }
-    requires.update(kwargs)
-    return requires
+    return kwargs
 
 
 def test_headings_come_from_the_columns(listing):
@@ -103,6 +108,23 @@ def test_cells_use_the_missing_content_when_a_required_artifact_is_missing(listi
     assert cells == ["<a href='/solution.pdf'>Solution</a>", "Not yet", "Not yet"]
 
 
+def test_plain_missing_content_is_not_evaluated_at_render(listing):
+    # a plain value is read when the config is resolved, so a ${ } kept with
+    # !raw is shown as written rather than evaluated per publication
+    column = _column(
+        "Status",
+        "ready",
+        requires=_requires(
+            artifacts=["solution.pdf"],
+            cell_content_if_missing={"__raw__": "${ publication }"},
+        ),
+    )
+
+    cells = [row.cells[0] for row in listing.template_vars(_config(column))["rows"]]
+
+    assert cells == ["ready", "${ publication }", "${ publication }"]
+
+
 def test_cells_use_the_missing_content_for_missing_or_null_metadata(listing):
     column = _column(
         "Due",
@@ -122,7 +144,7 @@ def test_missing_content_can_use_the_publication(listing):
         "ready",
         requires=_requires(
             artifacts=["solution.pdf"],
-            cell_content_if_missing="${ publication.metadata.name } pending",
+            cell_content_if_missing=_template("${ publication.metadata.name } pending"),
         ),
     )
 
@@ -146,13 +168,27 @@ def test_without_missing_content_the_normal_content_is_used(listing):
 def test_an_error_in_a_cell_names_the_column_and_publication(listing):
     column = _column("Grade", "${ publication.metadata.grade }")
 
-    with pytest.raises(WebsiteError) as excinfo:
+    with pytest.raises(TemplateError) as excinfo:
         listing.template_vars(_config(column))
 
-    message = str(excinfo.value)
-    assert '"Grade"' in message
-    assert '"hw01"' in message
-    assert "grade" in message
+    assert excinfo.value.reason.startswith(
+        'Listing of "homeworks", column "Grade", publication "hw01": '
+    )
+    assert "grade" in excinfo.value.reason
+    # where the template was written
+    assert excinfo.value.keypath == ("columns", "0", "cell_content")
+
+
+def test_a_cell_content_without_template_is_an_error():
+    config = {
+        "collection": "homeworks",
+        "columns": [{"heading": "Name", "cell_content": "Homework"}],
+    }
+
+    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
+        resolve(config, Listing.schema)
+
+    assert excinfo.value.keypath == ("columns", "0", "cell_content")
 
 
 def test_an_unknown_collection_is_reported_with_the_available_ones(listing):

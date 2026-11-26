@@ -1,6 +1,30 @@
 """Tests for the listing element."""
 
+import pytest
 from conftest import render
+
+from automata.website.exceptions import PageError
+
+# one publication, with a name, and an artifact that a column can require
+_HOMEWORKS = {
+    "collections": {
+        "homeworks": {
+            "publication_schema": {
+                "required_artifacts": [],
+                "optional_artifacts": None,
+                "metadata_schema": None,
+                "allow_unspecified_artifacts": True,
+                "is_ordered": False,
+            },
+            "publications": {
+                "hw01": {
+                    "metadata": {"name": "Homework 1"},
+                    "artifacts": {},
+                },
+            },
+        }
+    }
+}
 
 
 def test_listing_element_renders_simple_table(tmpsite, theme):
@@ -258,7 +282,7 @@ def test_listing_element_conditional_content_when_artifact_missing(tmpsite, them
             "columns": [
                 {
                     "heading": "Solutions",
-                    "cell_content": "Available",
+                    "cell_content": {"__template__": "Available"},
                     "requires": {
                         "artifacts": ["solution.pdf"],
                         "cell_content_if_missing": "Not yet released"
@@ -390,3 +414,120 @@ def test_listing_element_conditional_content_non_null_metadata(tmpsite, theme):
     output = tmpsite.get_output("index.html")
     assert "2024-01-15" in output  # hw01 has due date
     assert "TBD" in output  # hw02 has null due date
+
+
+def test_listing_cell_content_must_be_a_template(tmpsite, theme):
+    # given: cell_content written without !template
+    tmpsite.write_materials_json(_HOMEWORKS)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.listing({
+            "collection": "homeworks",
+            "columns": [
+                {"heading": "Name", "cell_content": "Homework"}
+            ]
+        }) }
+        """,
+    )
+
+    # when / then: the error is located at the column's cell_content
+    with pytest.raises(PageError) as excinfo:
+        render(tmpsite, theme=theme)
+
+    message = str(excinfo.value)
+    assert "columns.0.cell_content" in message
+    assert "template" in message
+
+
+def test_listing_cell_content_if_missing_can_be_a_template(tmpsite, theme):
+    # given: the missing content is a template using the publication
+    tmpsite.write_materials_json(_HOMEWORKS)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.listing({
+            "collection": "homeworks",
+            "columns": [
+                {
+                    "heading": "Solutions",
+                    "cell_content": {"__template__": "Available"},
+                    "requires": {
+                        "artifacts": ["solution.pdf"],
+                        "cell_content_if_missing": {
+                            "__template__": "${ publication.metadata.name } pending"
+                        }
+                    }
+                }
+            ]
+        }) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme)
+
+    # then
+    assert "Homework 1 pending" in tmpsite.get_output("index.html")
+
+
+def test_listing_evaluation_error_names_collection_column_and_publication(
+    tmpsite, theme
+):
+    # given: a cell template using a name that is undefined
+    tmpsite.write_materials_json(_HOMEWORKS)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.listing({
+            "collection": "homeworks",
+            "columns": [
+                {"heading": "Name", "cell_content": {"__template__": "${ publicaton }"}}
+            ]
+        }) }
+        """,
+    )
+
+    # when / then
+    with pytest.raises(PageError) as excinfo:
+        render(tmpsite, theme=theme)
+
+    message = str(excinfo.value)
+    assert 'Listing of "homeworks", column "Name", publication "hw01"' in message
+    assert "columns.0.cell_content" in message
+    assert 'Did you mean "publication"?' in message
+
+
+def test_listing_evaluated_cell_is_not_evaluated_again(tmpsite, theme):
+    # given: a publication whose name looks like a template
+    materials = {
+        "collections": {
+            "homeworks": {
+                **_HOMEWORKS["collections"]["homeworks"],
+                "publications": {
+                    "hw01": {"metadata": {"name": "${ oops }"}, "artifacts": {}}
+                },
+            }
+        }
+    }
+    tmpsite.write_materials_json(materials)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.listing({
+            "collection": "homeworks",
+            "columns": [
+                {
+                    "heading": "Name",
+                    "cell_content": {"__template__": "${ publication.metadata.name }"}
+                }
+            ]
+        }) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme)
+
+    # then: the name is shown as is
+    assert "${ oops }" in tmpsite.get_output("index.html")
