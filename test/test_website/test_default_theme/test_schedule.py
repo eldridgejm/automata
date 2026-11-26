@@ -6,8 +6,11 @@ testing through the full render() pipeline and inspecting HTML output.
 
 from datetime import datetime
 
+import pytest
 from bs4 import BeautifulSoup, Tag
 from conftest import render
+
+from automata.website.exceptions import PageError
 
 
 def find_week(html: str, week: int) -> Tag:
@@ -1158,3 +1161,129 @@ def test_schedule_element_marks_a_deadline_past_once_its_time_has_passed(
     # then
     assert soup.find(class_="due-past") is not None
     assert soup.find(class_="due-soon") is None
+
+
+# templates ============================================================================
+
+_ONE_LECTURE = {
+    "collections": {
+        "lectures": {
+            "publication_schema": {
+                "required_artifacts": [],
+                "optional_artifacts": None,
+                "metadata_schema": None,
+                "allow_unspecified_artifacts": True,
+                "is_ordered": False,
+            },
+            "publications": {
+                "lecture01": {
+                    "metadata": {"number": 1, "date": "2024-01-08"},
+                    "artifacts": {},
+                }
+            },
+        }
+    }
+}
+
+
+def render_lecture_activity(tmpsite, theme, activity):
+    """Render a schedule with one activity per lecture, *activity* given as a
+    template string, and return the parsed page."""
+    tmpsite.write_materials_json(_ONE_LECTURE)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Introduction"],
+            "primary_activity_collections": [
+                {"collection": "lectures", "for_each_publication": %s}
+            ],
+            "secondary_activity_collections": []
+        }) }
+        """
+        % activity,
+    )
+    render(tmpsite, theme=theme)
+    return BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
+
+
+def test_schedule_element_renders_a_markdown_template_using_url_for(tmpsite, theme):
+    # given: a markdown resource whose template uses the publication and url_for
+    activity = """{
+        "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+        "title": {"__template__": "Lecture ${ publication.metadata.number }"},
+        "resources": [
+            {
+                "type": "markdown",
+                "title": "Notes",
+                "markdown": {
+                    "__template__": "[Notes ${ publication.metadata.number }]"
+                        ~ "(${ url_for('n.html') })"
+                }
+            }
+        ]
+    }"""
+
+    # when
+    soup = render_lecture_activity(tmpsite, theme, activity)
+
+    # then
+    link = soup.find("a", href="/n.html")
+    assert link is not None
+    assert link.get_text() == "Notes 1"
+    assert "Lecture 1" in soup.get_text()
+
+
+def test_schedule_element_reports_an_undefined_name_in_a_template_once(tmpsite, theme):
+    # given: a typo in a template, found when it is evaluated for a publication
+    activity = """{
+        "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+        "title": {"__template__": "Lecture ${ publication.metadata.numbr }"},
+        "resources": []
+    }"""
+
+    # when
+    with pytest.raises(PageError) as excinfo:
+        render_lecture_activity(tmpsite, theme, activity)
+
+    # then: the template's keypath is given once, with the publication
+    message = str(excinfo.value)
+    keypath = "primary_activity_collections.0.for_each_publication.title"
+    assert message.count(keypath) == 1
+    assert f"{keypath}." not in message
+    assert 'Did you mean "number"?' in message
+    assert '(for publication "lecture01")' in message
+
+
+def test_schedule_element_renders_an_announcement_template_using_url_for(
+    tmpsite, theme
+):
+    # given
+    tmpsite.write_materials_json(_ONE_LECTURE)
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Introduction"],
+            "primary_activity_collections": [],
+            "secondary_activity_collections": [],
+            "announcements": [
+                {
+                    "week": 1,
+                    "content": {
+                        "__template__": "Read [the syllabus](${ url_for('s.html') })"
+                    }
+                }
+            ]
+        }) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme, current_time=datetime(2024, 1, 9))
+
+    # then
+    soup = BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
+    link = soup.find("a", href="/s.html")
+    assert link is not None
+    assert link.get_text() == "the syllabus"

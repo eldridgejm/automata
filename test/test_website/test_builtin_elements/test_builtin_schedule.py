@@ -1,7 +1,9 @@
 """Tests for the schedule element functionality.
 
 These tests focus on the internal logic and functionality of the Schedule element,
-testing it directly rather than through the full render() pipeline.
+testing it directly rather than through the full render() pipeline. Hand-built
+configurations are first resolved against SCHEDULE_SCHEMA, as the element does:
+a !template is a Template only once the configuration is resolved.
 """
 
 import datetime
@@ -15,7 +17,7 @@ import automata.materials
 import automata.website
 from automata.builtin.elements import Schedule
 from automata.builtin.elements._schedule import SCHEDULE_SCHEMA
-from automata.util.resolution import format_keypath, resolve
+from automata.util.resolution import TemplateError, format_keypath, resolve
 from automata.website import RenderContext
 
 # Fixtures ===========================================================================
@@ -51,712 +53,7 @@ def schedule_element(jinja_env, render_context):
     return Schedule(jinja_env, render_context)
 
 
-# validation and error handling ========================================================
-
-
-def test_schedule_element_raises_on_missing_resource_type(
-    schedule_element, render_context
-):
-    """Test that missing 'type' field in resource config raises ResolutionError."""
-    # Create a materials universe with a lecture
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [{"html": "<p>Content</p>"}],  # Missing 'type' field
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(
-        smartconfig.exceptions.ResolutionError,
-        match="Resource config missing required 'type' field",
-    ):
-        # Call the element itself which goes through resolution
-        schedule_element(config)
-
-
-def test_schedule_element_raises_on_invalid_resource_type(
-    schedule_element, render_context
-):
-    """Test that invalid 'type' field in resource config raises ResolutionError."""
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [{"type": "invalid_type", "content": "Some content"}],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(
-        smartconfig.exceptions.ResolutionError,
-        match="Unsupported resource type: invalid_type",
-    ):
-        schedule_element(config)
-
-
-def test_schedule_validates_html_resource_config(schedule_element):
-    """Test that HTML resource config is validated (missing 'html' field)."""
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [
-                        {"type": "html", "title": "Materials"}  # Missing 'html' field
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(Exception):  # Should raise validation error
-        schedule_element(config)
-
-
-def test_schedule_validates_markdown_resource_config(schedule_element):
-    """Test that Markdown resource config is validated (missing 'markdown' field)."""
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "markdown",
-                            "title": "Reading",
-                        }  # Missing 'markdown' field
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(Exception):  # Should raise validation error
-        schedule_element(config)
-
-
-def test_schedule_validates_metadata_links_resource_config(schedule_element):
-    """Test that metadata links resource config is validated.
-
-    Tests validation when required fields are missing.
-    """
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "metadata_links",
-                            "title": "Videos",
-                        }  # Missing required fields
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(Exception):  # Should raise validation error
-        schedule_element(config)
-
-
-def test_schedule_validates_artifact_links_resource_config(schedule_element):
-    """Test that artifact links config is validated (missing 'links')."""
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "artifact_links",
-                            "title": "Slides",
-                        }  # Missing 'links' field
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(Exception):  # Should raise validation error
-        schedule_element(config)
-
-
-def test_schedule_validates_artifact_link_config(schedule_element):
-    """Test that ArtifactLinkConfig is validated (missing required fields)."""
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "artifact_links",
-                            "title": "Slides",
-                            "links": [
-                                {"text": "pdf"}  # Missing 'artifact' field
-                            ],
-                        }
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-    }
-
-    with pytest.raises(Exception):  # Should raise validation error
-        schedule_element(config)
-
-
-# activity placement logic =============================================================
-
-
-def test_activities_placed_in_correct_week(schedule_element):
-    """Test that activities are placed in the correct week based on display date."""
-
-    # 1) make a fake context with a few lecture publications, each in a different week
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={
-                            "number": 1,
-                            "date": datetime.date(2024, 1, 8),  # Week 1
-                        },
-                        artifacts={},
-                    ),
-                    "lecture02": automata.materials.Publication(
-                        metadata={
-                            "number": 2,
-                            "date": datetime.date(2024, 1, 17),  # Week 2
-                        },
-                        artifacts={},
-                    ),
-                },
-            )
-        }
-    )
-
-    # 2) create a schedule element and set its context to be the one we just made
-    schedule_element.context.materials = materials
-    schedule_element.context.current_time = datetime.datetime(2024, 1, 20, 12, 0, 0)
-
-    # 3) create a schedule element config
-    config = {
-        "week_topics": ["Introduction", "Advanced Topics", "Even More Advanced Topics"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # 4) call template_vars to process the activities and check that they are in the
-    # expected weeks
-    # resolved first, as the element is: a !template is a Template only once
-    # the configuration is resolved
-    tvars = schedule_element.template_vars(resolve(config, SCHEDULE_SCHEMA))
-
-    # Lecture 1 (Jan 8) should be in week 1, Lecture 2 (Jan 17) should be in week 2
-    assert len(tvars["primary_activities"][1]) == 1
-    assert len(tvars["primary_activities"][2]) == 1
-
-
-def test_activities_outside_week_range_placed_in_none_week(schedule_element):
-    """Test that activities with dates outside all weeks are placed under None."""
-    # Create a materials universe with a lecture outside the defined weeks
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={
-                            "number": 1,
-                            "date": datetime.date(2024, 1, 20),  # After week 1
-                        },
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-    schedule_element.context.current_time = datetime.datetime(2024, 1, 25, 12, 0, 0)
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": {
-                        "__template__": "${ publication.metadata.date }"
-                    },
-                    "title": "Lecture",
-                    "resources": [],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # resolved first, as the element is: a !template is a Template only once
-    # the configuration is resolved
-    tvars = schedule_element.template_vars(resolve(config, SCHEDULE_SCHEMA))
-
-    # Activity should be in None week (date is outside all defined weeks)
-    assert None in tvars["primary_activities"]
-    assert len(tvars["primary_activities"][None]) == 1
-    assert len(tvars["primary_activities"][1]) == 0
-
-
-# resources ============================================================================
-
-
-def test_metadata_links_resources_are_expanded(schedule_element):
-    """Test that metadata_links resources are expanded correctly via template_vars."""
-    # Create a materials universe with a lecture that has videos metadata
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={
-                            "number": 1,
-                            "date": "2024-01-08",
-                            "videos": [
-                                {"text": "Introduction", "url": "intro.mp4"},
-                                {"text": "Setup Guide", "url": "setup.mp4"},
-                            ],
-                        },
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": datetime.date(2024, 1, 8),
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "metadata_links",
-                            "title": "Videos",
-                            "icon": "video",
-                            "style": "buttons",
-                            "metadata_key_for_links": "videos",
-                            "for_each_link": {
-                                "text": {"__template__": "${ link.text }"},
-                                "url": {"__template__": "${ link.url }"},
-                            },
-                        }
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # Get template vars which processes the activities
-    tvars = schedule_element.template_vars(config)
-
-    # Check that we have primary activities
-    activities = tvars["primary_activities"][1]
-    activity = activities[0]
-
-    # Check that the metadata_links resource was converted to links
-    assert len(activity.resources) == 1
-    resource = activity.resources[0]
-    assert resource["type"] == "links"
-    assert resource["title"] == "Videos"
-    assert resource["icon"] == "video"
-    assert resource["style"] == "buttons"
-    assert len(resource["links"]) == 2
-    assert resource["links"][0]["text"] == "Introduction"
-    assert resource["links"][0]["url"] == "intro.mp4"
-    assert resource["links"][1]["text"] == "Setup Guide"
-    assert resource["links"][1]["url"] == "setup.mp4"
-
-
-def test_metadata_links_with_missing_metadata_key(schedule_element):
-    """Test that metadata_links returns empty list when metadata key is missing."""
-    # Create a materials universe with a lecture that has NO videos metadata
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={},
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": datetime.date(2024, 1, 8),
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "metadata_links",
-                            "title": "Videos",
-                            "metadata_key_for_links": "videos",
-                            "for_each_link": {
-                                "text": {"__template__": "${ link.text }"},
-                                "url": {"__template__": "${ link.url }"},
-                            },
-                        }
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # Get template vars which processes the activities
-    tvars = schedule_element.template_vars(config)
-
-    # Check that the resource has empty links
-    activities = tvars["primary_activities"][1]
-    activity = activities[0]
-    resource = activity.resources[0]
-    assert resource["type"] == "links"
-    assert resource["links"] == []
-
-
-def test_artifact_links_are_converted_to_links(schedule_element):
-    """Test that artifact_links are converted to regular links correctly."""
-    # Create a materials universe with a lecture that has artifacts
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={
-                            "slides.pdf": automata.materials.ExportedArtifact(
-                                path="/lectures/lecture01/slides.pdf",
-                            ),
-                            "slides.pptx": automata.materials.ExportedArtifact(
-                                path="/lectures/lecture01/slides.pptx",
-                            ),
-                        },
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": datetime.date(2024, 1, 8),
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "artifact_links",
-                            "title": "Slides",
-                            "icon": "file",
-                            "style": "buttons",
-                            "links": [
-                                {"text": "pdf", "artifact": "slides.pdf"},
-                                {"text": "pptx", "artifact": "slides.pptx"},
-                            ],
-                        }
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # Get template vars which processes the activities
-    tvars = schedule_element.template_vars(config)
-
-    # Check that the artifact_links resource was converted to links
-    activities = tvars["primary_activities"][1]
-    activity = activities[0]
-    resource = activity.resources[0]
-    assert resource["type"] == "links"
-    assert resource["title"] == "Slides"
-    assert resource["icon"] == "file"
-    assert resource["style"] == "buttons"
-    assert len(resource["links"]) == 2
-    assert resource["links"][0]["text"] == "pdf"
-    assert resource["links"][0]["url"] == "/lectures/lecture01/slides.pdf"
-    assert resource["links"][1]["text"] == "pptx"
-    assert resource["links"][1]["url"] == "/lectures/lecture01/slides.pptx"
-
-
-def test_artifact_links_filters_nonexistent_artifacts(schedule_element):
-    """Test that artifact_links only includes links for existing artifacts."""
-    # Create a materials universe with a lecture that has only some artifacts
-    materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"number": 1, "date": "2024-01-08"},
-                        artifacts={
-                            "slides.pdf": automata.materials.ExportedArtifact(
-                                path="/lectures/lecture01/slides.pdf",
-                            ),
-                            # slides.pptx and slides.odp do not exist
-                        },
-                    )
-                },
-            )
-        }
-    )
-    schedule_element.context.materials = materials
-
-    config = {
-        "week_topics": ["Introduction"],
-        "primary_activity_collections": [
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": datetime.date(2024, 1, 8),
-                    "title": "Lecture",
-                    "resources": [
-                        {
-                            "type": "artifact_links",
-                            "title": "Slides",
-                            "links": [
-                                {"text": "pdf", "artifact": "slides.pdf"},
-                                {"text": "pptx", "artifact": "slides.pptx"},
-                                {"text": "odp", "artifact": "slides.odp"},
-                            ],
-                        }
-                    ],
-                },
-            }
-        ],
-        "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
-        "events": [],
-        "announcements": [],
-    }
-
-    # Get template vars which processes the activities
-    tvars = schedule_element.template_vars(config)
-
-    # Check that only the existing artifact link is included
-    activities = tvars["primary_activities"][1]
-    activity = activities[0]
-    resource = activity.resources[0]
-    assert len(resource["links"]) == 1  # Only pdf exists
-    assert resource["links"][0]["text"] == "pdf"
-    assert resource["links"][0]["url"] == "/lectures/lecture01/slides.pdf"
-
-
-# week order ===========================================================================
+# helpers ==============================================================================
 
 
 def _weekly_config(**overrides):
@@ -773,11 +70,622 @@ def _weekly_config(**overrides):
     return config
 
 
+def _lectures_config(for_each_publication, **overrides):
+    """A schedule whose primary activities are one per lecture."""
+    return _weekly_config(
+        primary_activity_collections=[
+            {"collection": "lectures", "for_each_publication": for_each_publication}
+        ],
+        **overrides,
+    )
+
+
+def _lectures(**metadata_by_key):
+    """A universe with a "lectures" collection, one publication per keyword."""
+    return automata.materials.Universe(
+        collections={
+            "lectures": automata.materials.Collection(
+                publication_schema=None,
+                publications={
+                    key: automata.materials.Publication(metadata=metadata, artifacts={})
+                    for key, metadata in metadata_by_key.items()
+                },
+            )
+        }
+    )
+
+
+def _template_vars(schedule_element, config):
+    """The element's template variables for *config*, resolved first."""
+    return schedule_element.template_vars(resolve(config, SCHEDULE_SCHEMA))
+
+
+def _primary_activities(tvars):
+    """All primary activities, whatever their week, in the order of the weeks."""
+    return [
+        activity
+        for activities in tvars["primary_activities"].values()
+        for activity in activities
+    ]
+
+
+def _resolution_error(config):
+    """The error resolving *config* against the schedule's schema."""
+    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
+        resolve(config, SCHEDULE_SCHEMA)
+    return excinfo.value
+
+
+# validation when the configuration is resolved ========================================
+
+# these need no publications: the whole structure is checked when the configuration
+# is resolved, before any publication is looked at
+
+
+def _lecture_with_resource(resource):
+    return _lectures_config(
+        {
+            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "title": "Lecture",
+            "resources": [resource],
+        }
+    )
+
+
+def test_a_resource_without_a_type_is_an_error_when_resolved():
+    error = _resolution_error(_lecture_with_resource({"html": "<p>Content</p>"}))
+
+    assert "Resource config missing required 'type' field" in error.reason
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication.resources.0"
+    )
+
+
+def test_an_unknown_resource_type_is_an_error_when_resolved():
+    error = _resolution_error(
+        _lecture_with_resource({"type": "invalid_type", "content": "Some content"})
+    )
+
+    assert "Unsupported resource type: invalid_type" in error.reason
+
+
+def test_an_activity_without_a_title_is_an_error_when_resolved():
+    config = _lectures_config(
+        {"start_displaying_on": datetime.date(2024, 1, 8), "resources": []}
+    )
+
+    error = _resolution_error(config)
+
+    assert "title" in str(error)
+
+
+def test_an_unknown_key_in_a_resource_is_an_error_when_resolved():
+    error = _resolution_error(
+        _lecture_with_resource({"type": "html", "html": "<p>x</p>", "colour": "red"})
+    )
+
+    assert "colour" in str(error)
+
+
+@pytest.mark.parametrize(
+    "resource",
+    [
+        {"type": "html", "title": "Materials"},  # no html
+        {"type": "markdown", "title": "Reading"},  # no markdown
+        {"type": "metadata_links", "title": "Videos"},  # no key or for_each_link
+        {"type": "artifact_links", "title": "Slides"},  # no links
+        {"type": "artifact_links", "links": [{"text": "pdf"}]},  # no artifact
+    ],
+)
+def test_resources_missing_required_keys_are_errors_when_resolved(resource):
+    _resolution_error(_lecture_with_resource(resource))
+
+
+def test_a_for_each_link_text_must_be_a_template():
+    error = _resolution_error(
+        _lecture_with_resource(
+            {
+                "type": "metadata_links",
+                "metadata_key_for_links": "videos",
+                "for_each_link": {
+                    "text": "Video",
+                    "url": {"__template__": "${ link.url }"},
+                },
+            }
+        )
+    )
+
+    assert isinstance(error, smartconfig.exceptions.TemplateRequiredError)
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication.resources.0."
+        "for_each_link.text"
+    )
+
+
+def test_an_icon_cannot_be_a_template():
+    error = _resolution_error(
+        _lecture_with_resource(
+            {"type": "html", "html": "<p>x</p>", "icon": {"__template__": "book"}}
+        )
+    )
+
+    assert isinstance(error, smartconfig.exceptions.UnexpectedTemplateError)
+    assert format_keypath(error.keypath).endswith("resources.0.icon")
+
+
+@pytest.mark.parametrize(
+    "resource",
+    [
+        {"type": "artifact_links", "title": "Slides", "links": []},
+        {
+            "type": "metadata_links",
+            "metadata_key_for_links": "videos",
+            "for_each_link": {
+                "text": {"__template__": "${ link.text }"},
+                "url": {"__template__": "${ link.url }"},
+            },
+        },
+    ],
+)
+def test_extra_activities_cannot_use_publication_resources(resource):
+    config = _weekly_config(
+        extra_primary_activities=[
+            {
+                "title": "Review session",
+                "start_displaying_on": datetime.date(2024, 1, 10),
+                "resources": [resource],
+            }
+        ]
+    )
+
+    error = _resolution_error(config)
+
+    assert format_keypath(error.keypath) == (
+        "extra_primary_activities.0.resources.0.type"
+    )
+    assert resource["type"] in error.reason
+
+
+def test_extra_activity_errors_give_the_activity_index():
+    good = {
+        "title": "Review session",
+        "start_displaying_on": datetime.date(2024, 1, 10),
+        "resources": [],
+    }
+    bad = {**good, "start_displaying_on": "not a date"}
+
+    error = _resolution_error(_weekly_config(extra_secondary_activities=[good, bad]))
+
+    assert format_keypath(error.keypath) == (
+        "extra_secondary_activities.1.start_displaying_on"
+    )
+
+
+def test_a_plain_value_naming_the_publication_is_an_error_when_resolved():
+    # given: a title that uses the publication, but written without !template
+    config = _lectures_config(
+        {
+            "start_displaying_on": datetime.date(2024, 1, 8),
+            "title": "${ publication.metadata.topic }",
+            "resources": [],
+        }
+    )
+
+    error = _resolution_error(config)
+
+    assert isinstance(error, smartconfig.exceptions.UndefinedNameError)
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication.title"
+    )
+
+
+def test_the_element_checks_the_whole_configuration_without_publications(
+    schedule_element,
+):
+    # given: a for_each_link written without !template, and no publications
+    schedule_element.context.materials = _lectures()
+    config = _lecture_with_resource(
+        {
+            "type": "metadata_links",
+            "metadata_key_for_links": "videos",
+            "for_each_link": {"text": "Video", "url": "v.mp4"},
+        }
+    )
+
+    # when / then
+    with pytest.raises(smartconfig.exceptions.TemplateRequiredError):
+        schedule_element(config)
+
+
+# dates ================================================================================
+
+
+def test_dates_are_converted_from_templates_per_publication(schedule_element):
+    schedule_element.context.materials = _lectures(
+        lecture01={"date": "2024-01-10", "due": "2024-01-12 23:59:00"},
+        lecture02={"date": "2024-01-17", "due": "2024-01-19 23:59:00"},
+    )
+    config = _lectures_config(
+        {
+            "title": "Lecture",
+            "start_displaying_on": {
+                "__template__": "2 days before ${ publication.metadata.date }"
+            },
+            "week_range_start": {"__template__": "${ publication.metadata.date }"},
+            "week_range_end": {
+                "__template__": "1 week after ${ publication.metadata.date }"
+            },
+            "due_datetime": {"__template__": "${ publication.metadata.due }"},
+            "resources": [],
+        }
+    )
+
+    activities = _primary_activities(_template_vars(schedule_element, config))
+
+    by_start = sorted(activities, key=lambda a: a.start_displaying_on)
+    assert [a.start_displaying_on for a in by_start] == [
+        datetime.date(2024, 1, 8),
+        datetime.date(2024, 1, 15),
+    ]
+    assert [a.week_range_start for a in by_start] == [
+        datetime.date(2024, 1, 10),
+        datetime.date(2024, 1, 17),
+    ]
+    assert [a.week_range_end for a in by_start] == [
+        datetime.date(2024, 1, 17),
+        datetime.date(2024, 1, 24),
+    ]
+    assert [a.due_datetime for a in by_start] == [
+        datetime.datetime(2024, 1, 12, 23, 59),
+        datetime.datetime(2024, 1, 19, 23, 59),
+    ]
+
+
+def test_a_plain_date_is_converted_when_resolved():
+    config = _lectures_config(
+        {"title": "Lecture", "start_displaying_on": "2024-01-08", "resources": []}
+    )
+
+    resolved = resolve(config, SCHEDULE_SCHEMA)
+
+    activity = resolved["primary_activity_collections"][0]["for_each_publication"]
+    assert activity["start_displaying_on"] == datetime.date(2024, 1, 8)
+
+
+def test_omitted_optional_dates_are_none(schedule_element):
+    schedule_element.context.materials = _lectures(lecture01={})
+    config = _lectures_config(
+        {"title": "Lecture", "start_displaying_on": "2024-01-08", "resources": []}
+    )
+
+    [activity] = _primary_activities(_template_vars(schedule_element, config))
+
+    assert activity.week_range_start is None
+    assert activity.week_range_end is None
+    assert activity.due_datetime is None
+
+
+# activity placement logic =============================================================
+
+
+def test_activities_placed_in_correct_week(schedule_element):
+    """Test that activities are placed in the correct week based on display date."""
+    schedule_element.context.materials = _lectures(
+        lecture01={"number": 1, "date": datetime.date(2024, 1, 8)},  # week 1
+        lecture02={"number": 2, "date": datetime.date(2024, 1, 17)},  # week 2
+    )
+    schedule_element.context.current_time = datetime.datetime(2024, 1, 20, 12, 0, 0)
+    config = _lectures_config(
+        {
+            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "title": "Lecture",
+            "resources": [],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    # Lecture 1 (Jan 8) should be in week 1, Lecture 2 (Jan 17) should be in week 2
+    assert len(tvars["primary_activities"][1]) == 1
+    assert len(tvars["primary_activities"][2]) == 1
+
+
+def test_activities_outside_week_range_placed_in_none_week(schedule_element):
+    """Test that activities with dates outside all weeks are placed under None."""
+    schedule_element.context.materials = _lectures(
+        lecture01={"number": 1, "date": datetime.date(2024, 2, 20)}  # after week 3
+    )
+    schedule_element.context.current_time = datetime.datetime(2024, 2, 25, 12, 0, 0)
+    config = _lectures_config(
+        {
+            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "title": "Lecture",
+            "resources": [],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    assert len(tvars["primary_activities"][None]) == 1
+    assert len(tvars["primary_activities"][1]) == 0
+
+
+# titles ===============================================================================
+
+
+def test_a_plain_title_is_the_same_for_every_publication(schedule_element):
+    schedule_element.context.materials = _lectures(
+        lab01={"number": 1}, lab02={"number": 2}
+    )
+    config = _lectures_config(
+        {"title": "Lab", "start_displaying_on": "2024-01-08", "resources": []}
+    )
+
+    activities = _primary_activities(_template_vars(schedule_element, config))
+
+    assert [a.title for a in activities] == ["Lab", "Lab"]
+
+
+def test_a_template_title_is_evaluated_per_publication(schedule_element):
+    schedule_element.context.materials = _lectures(
+        lab01={"number": 1}, lab02={"number": 2}
+    )
+    config = _lectures_config(
+        {
+            "title": {"__template__": "Lab ${ publication.metadata.number }"},
+            "start_displaying_on": "2024-01-08",
+            "resources": [],
+        }
+    )
+
+    activities = _primary_activities(_template_vars(schedule_element, config))
+
+    assert sorted(a.title for a in activities) == ["Lab 1", "Lab 2"]
+
+
+# resources ============================================================================
+
+
+def test_a_markdown_template_can_use_url_for(schedule_element):
+    schedule_element.context.materials = _lectures(lecture01={"number": 1})
+    config = _lecture_with_resource(
+        {
+            "type": "markdown",
+            "markdown": {
+                "__template__": "[Notes ${ publication.metadata.number }]"
+                "(${ url_for('notes.html') })"
+            },
+        }
+    )
+    config["primary_activity_collections"][0]["for_each_publication"][
+        "start_displaying_on"
+    ] = "2024-01-08"
+
+    [activity] = _primary_activities(_template_vars(schedule_element, config))
+
+    assert activity.resources[0]["markdown"] == "[Notes 1](/notes.html)"
+
+
+def test_links_text_and_url_can_be_templates(schedule_element):
+    schedule_element.context.materials = _lectures(lecture01={"number": 1})
+    config = _lecture_with_resource(
+        {
+            "type": "links",
+            "title": {"__template__": "Lecture ${ publication.metadata.number }"},
+            "links": [
+                {
+                    "text": {"__template__": "Code ${ publication.metadata.number }"},
+                    "url": "https://example.com",
+                }
+            ],
+        }
+    )
+    config["primary_activity_collections"][0]["for_each_publication"][
+        "start_displaying_on"
+    ] = "2024-01-08"
+
+    [activity] = _primary_activities(_template_vars(schedule_element, config))
+
+    resource = activity.resources[0]
+    assert resource["title"] == "Lecture 1"
+    assert resource["links"] == [{"text": "Code 1", "url": "https://example.com"}]
+
+
+def test_metadata_links_resources_are_expanded(schedule_element):
+    """Test that metadata_links resources are expanded correctly via template_vars."""
+    schedule_element.context.materials = _lectures(
+        lecture01={
+            "number": 1,
+            "date": "2024-01-08",
+            "videos": [
+                {"text": "Introduction", "url": "intro.mp4"},
+                {"text": "Setup Guide", "url": "setup.mp4"},
+            ],
+        }
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": datetime.date(2024, 1, 8),
+            "title": "Lecture",
+            "resources": [
+                {
+                    "type": "metadata_links",
+                    "title": "Videos",
+                    "icon": "video",
+                    "style": "buttons",
+                    "metadata_key_for_links": "videos",
+                    "for_each_link": {
+                        "text": {"__template__": "${ link.text }"},
+                        "url": {"__template__": "${ link.url }"},
+                    },
+                }
+            ],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    # the metadata_links resource was converted to links
+    activity = tvars["primary_activities"][1][0]
+    assert activity.resources == [
+        {
+            "type": "links",
+            "title": "Videos",
+            "icon": "video",
+            "style": "buttons",
+            "links": [
+                {"text": "Introduction", "url": "intro.mp4"},
+                {"text": "Setup Guide", "url": "setup.mp4"},
+            ],
+        }
+    ]
+
+
+def test_metadata_links_with_missing_metadata_key(schedule_element):
+    """Test that metadata_links returns empty list when metadata key is missing."""
+    schedule_element.context.materials = _lectures(
+        lecture01={"number": 1, "date": "2024-01-08"}
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": datetime.date(2024, 1, 8),
+            "title": "Lecture",
+            "resources": [
+                {
+                    "type": "metadata_links",
+                    "title": "Videos",
+                    "metadata_key_for_links": "videos",
+                    "for_each_link": {
+                        "text": {"__template__": "${ link.text }"},
+                        "url": {"__template__": "${ link.url }"},
+                    },
+                }
+            ],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    resource = tvars["primary_activities"][1][0].resources[0]
+    assert resource["type"] == "links"
+    assert resource["links"] == []
+
+
+def _artifact_lectures(artifacts):
+    return automata.materials.Universe(
+        collections={
+            "lectures": automata.materials.Collection(
+                publication_schema=None,
+                publications={
+                    "lecture01": automata.materials.Publication(
+                        metadata={"number": 1, "date": "2024-01-08"},
+                        artifacts={
+                            name: automata.materials.ExportedArtifact(path=path)
+                            for name, path in artifacts.items()
+                        },
+                    )
+                },
+            )
+        }
+    )
+
+
+def test_artifact_links_are_converted_to_links(schedule_element):
+    """Test that artifact_links are converted to regular links correctly."""
+    schedule_element.context.materials = _artifact_lectures(
+        {
+            "slides.pdf": "/lectures/lecture01/slides.pdf",
+            "slides.pptx": "/lectures/lecture01/slides.pptx",
+        }
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": datetime.date(2024, 1, 8),
+            "title": "Lecture",
+            "resources": [
+                {
+                    "type": "artifact_links",
+                    "title": "Slides",
+                    "icon": "file",
+                    "style": "buttons",
+                    "links": [
+                        {"text": "pdf", "artifact": "slides.pdf"},
+                        {"text": "pptx", "artifact": "slides.pptx"},
+                    ],
+                }
+            ],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    resource = tvars["primary_activities"][1][0].resources[0]
+    assert resource == {
+        "type": "links",
+        "title": "Slides",
+        "icon": "file",
+        "style": "buttons",
+        "links": [
+            {"text": "pdf", "url": "/lectures/lecture01/slides.pdf"},
+            {"text": "pptx", "url": "/lectures/lecture01/slides.pptx"},
+        ],
+    }
+
+
+def test_artifact_links_filters_nonexistent_artifacts(schedule_element):
+    """Test that artifact_links only includes links for existing artifacts."""
+    schedule_element.context.materials = _artifact_lectures(
+        {"slides.pdf": "/lectures/lecture01/slides.pdf"}
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": datetime.date(2024, 1, 8),
+            "title": "Lecture",
+            "resources": [
+                {
+                    "type": "artifact_links",
+                    "title": "Slides",
+                    "links": [
+                        {"text": "pdf", "artifact": "slides.pdf"},
+                        {"text": "pptx", "artifact": "slides.pptx"},
+                        {"text": "odp", "artifact": "slides.odp"},
+                    ],
+                }
+            ],
+        }
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    resource = tvars["primary_activities"][1][0].resources[0]
+    assert resource["links"] == [
+        {"text": "pdf", "url": "/lectures/lecture01/slides.pdf"}
+    ]
+
+
+def test_an_artifact_links_title_can_be_a_template(schedule_element):
+    schedule_element.context.materials = _artifact_lectures({})
+    config = _lecture_with_resource(
+        {
+            "type": "artifact_links",
+            "title": {"__template__": "Slides ${ publication.metadata.number }"},
+            "links": [],
+        }
+    )
+
+    [activity] = _primary_activities(_template_vars(schedule_element, config))
+
+    assert activity.resources[0]["title"] == "Slides 1"
+
+
+# week order ===========================================================================
+
+
 def test_chronological_week_order_lists_weeks_from_first_to_last(schedule_element):
     # current time is in week 2, so this_week_first would start with week 2
     schedule_element.context.current_time = datetime.datetime(2024, 1, 17)
 
-    tvars = schedule_element.template_vars(_weekly_config(week_order="chronological"))
+    tvars = _template_vars(schedule_element, _weekly_config(week_order="chronological"))
 
     assert [week.number for week in tvars["weeks"]] == [1, 2, 3]
 
@@ -785,14 +693,16 @@ def test_chronological_week_order_lists_weeks_from_first_to_last(schedule_elemen
 def test_this_week_first_week_order_starts_with_the_current_week(schedule_element):
     schedule_element.context.current_time = datetime.datetime(2024, 1, 17)
 
-    tvars = schedule_element.template_vars(_weekly_config(week_order="this_week_first"))
+    tvars = _template_vars(
+        schedule_element, _weekly_config(week_order="this_week_first")
+    )
 
     assert [week.number for week in tvars["weeks"]][0] == 2
 
 
 def test_unknown_week_order_is_an_error_naming_the_choices(schedule_element):
     with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(_weekly_config(week_order="alphabetical"))
+        _template_vars(schedule_element, _weekly_config(week_order="alphabetical"))
 
     assert format_keypath(excinfo.value.keypath) == "week_order"
     assert excinfo.value.reason == (
@@ -803,78 +713,108 @@ def test_unknown_week_order_is_an_error_naming_the_choices(schedule_element):
 # extra activities =====================================================================
 
 
-def test_extra_activities_cannot_use_publication_resources(schedule_element):
+def _extra_activity(**overrides):
+    activity = {
+        "title": "Review session",
+        "start_displaying_on": "2024-01-10",
+        "resources": [],
+    }
+    activity.update(overrides)
+    return activity
+
+
+def test_extra_activity_templates_can_use_the_render_context(schedule_element):
+    # given: an element, a collection and url_for, all used in templates
+    schedule_element.context.elements = {"greeting": lambda: "Hello"}
+    schedule_element.context.materials = _lectures(lecture01={})
     config = _weekly_config(
         extra_primary_activities=[
-            {
-                "title": "Review session",
-                "start_displaying_on": datetime.date(2024, 1, 10),
-                "resources": [
-                    {"type": "artifact_links", "title": "Slides", "links": []}
+            _extra_activity(
+                title={"__template__": "${ elements.greeting() }"},
+                resources=[
+                    {
+                        "type": "html",
+                        "html": {
+                            "__template__": "${ materials.collections | length } "
+                            "collection at ${ url_for('review.html') }"
+                        },
+                    }
                 ],
-            }
+            )
         ]
     )
 
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
+    # when
+    [activity] = _primary_activities(_template_vars(schedule_element, config))
 
-    assert format_keypath(excinfo.value.keypath) == (
-        "extra_primary_activities.0.resources.0.type"
+    # then
+    assert activity.title == "Hello"
+    assert activity.resources[0]["html"] == "1 collection at /review.html"
+
+
+def test_extra_activity_templates_cannot_use_the_publication(schedule_element):
+    config = _weekly_config(
+        extra_primary_activities=[
+            _extra_activity(title={"__template__": "${ publication.metadata.x }"})
+        ]
     )
-    assert "artifact_links" in excinfo.value.reason
+
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
+
+    assert "publication" in excinfo.value.reason
+    assert format_keypath(excinfo.value.keypath) == "extra_primary_activities.0.title"
 
 
-def test_extra_activity_errors_give_the_activity_index(schedule_element):
-    good = {
-        "title": "Review session",
-        "start_displaying_on": datetime.date(2024, 1, 10),
-        "resources": [],
+def test_extra_activities_with_plain_values(schedule_element):
+    config = _weekly_config(
+        extra_secondary_activities=[
+            _extra_activity(
+                due_datetime="2024-01-12 23:59:00",
+                resources=[{"type": "markdown", "markdown": "Bring **questions**"}],
+            )
+        ]
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    [activity] = tvars["secondary_activities"][1]
+    assert activity.title == "Review session"
+    assert activity.start_displaying_on == datetime.date(2024, 1, 10)
+    assert activity.due_datetime == datetime.datetime(2024, 1, 12, 23, 59)
+    assert activity.resources[0]["markdown"] == "Bring **questions**"
+
+
+def test_omitted_extra_activities_are_none(schedule_element):
+    config = {
+        "week_topics": ["One"],
+        "primary_activity_collections": [],
+        "secondary_activity_collections": [],
     }
-    bad = {**good, "start_displaying_on": "not a date"}
-    config = _weekly_config(extra_secondary_activities=[good, bad])
 
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
+    tvars = _template_vars(schedule_element, config)
 
-    assert format_keypath(excinfo.value.keypath) == (
-        "extra_secondary_activities.1.start_displaying_on"
-    )
+    assert _primary_activities(tvars) == []
+    assert all(not a for a in tvars["secondary_activities"].values())
 
 
 # publication errors ===================================================================
 
 
 def test_publication_errors_give_the_keypath_and_the_publication(schedule_element):
-    def lecture(metadata):
-        return automata.materials.Publication(metadata=metadata, artifacts={})
-
-    schedule_element.context.materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": lecture({"date": "2024-01-08"}),
-                    "lecture02": lecture({}),
-                },
-            )
+    schedule_element.context.materials = _lectures(
+        lecture01={"date": "2024-01-08"}, lecture02={}
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "title": "Lecture",
+            "resources": [],
         }
     )
-    config = _weekly_config(
-        primary_activity_collections=[
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": "${ publication.metadata.date }",
-                    "title": "Lecture",
-                    "resources": [],
-                },
-            }
-        ]
-    )
 
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
 
     assert format_keypath(excinfo.value.keypath) == (
         "primary_activity_collections.0.for_each_publication.start_displaying_on"
@@ -883,56 +823,64 @@ def test_publication_errors_give_the_keypath_and_the_publication(schedule_elemen
 
 
 def test_publication_metadata_typos_suggest_the_key(schedule_element):
-    schedule_element.context.materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "lecture01": automata.materials.Publication(
-                        metadata={"topic": "Sorting"}, artifacts={}
-                    ),
-                },
-            )
+    schedule_element.context.materials = _lectures(lecture01={"topic": "Sorting"})
+    config = _lectures_config(
+        {
+            "start_displaying_on": "2024-01-08",
+            "title": {"__template__": "${ publication.metadata.topc }"},
+            "resources": [],
         }
     )
-    config = _weekly_config(
-        primary_activity_collections=[
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": "2024-01-08",
-                    "title": "${ publication.metadata.topc }",
-                    "resources": [],
-                },
-            }
-        ]
-    )
 
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
 
     assert excinfo.value.reason == (
         'The dict has no key "topc". Did you mean "topic"? (for publication '
         '"lecture01")'
     )
+    assert format_keypath(excinfo.value.keypath) == (
+        "primary_activity_collections.0.for_each_publication.title"
+    )
+
+
+def test_an_undefined_name_in_a_template_is_reported_once_by_the_element(
+    render_context,
+):
+    # given: a typo in a template's name, found only when it is evaluated; the
+    # element's own template is a stand-in
+    jinja_env = jinja2.Environment(
+        loader=jinja2.DictLoader({"elements/schedule.html": ""})
+    )
+    schedule_element = Schedule(jinja_env, render_context)
+    schedule_element.context.materials = _lectures(lecture01={"topic": "Sorting"})
+    config = _lectures_config(
+        {
+            "start_displaying_on": "2024-01-08",
+            "title": {"__template__": "${ publicaton.metadata.topic }"},
+            "resources": [],
+        }
+    )
+
+    # when: the element resolves and renders the configuration
+    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
+        schedule_element(config)
+
+    # then: the keypath is the template's, without a doubled prefix
+    assert format_keypath(excinfo.value.keypath) == (
+        "primary_activity_collections.0.for_each_publication.title"
+    )
+    assert 'Did you mean "publication"?' in excinfo.value.reason
+    assert excinfo.value.reason.endswith('(for publication "lecture01")')
 
 
 def test_unknown_collection_in_schedule_is_reported(schedule_element):
-    config = _weekly_config(
-        primary_activity_collections=[
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": "2024-01-08",
-                    "title": "Lecture",
-                    "resources": [],
-                },
-            }
-        ]
+    config = _lectures_config(
+        {"start_displaying_on": "2024-01-08", "title": "Lecture", "resources": []}
     )
 
     with pytest.raises(automata.website.exceptions.WebsiteError) as excinfo:
-        schedule_element.template_vars(config)
+        _template_vars(schedule_element, config)
 
     assert 'unknown collection "lectures"' in str(excinfo.value)
 
@@ -949,9 +897,36 @@ def test_announcements_are_shown_in_their_week(schedule_element):
         announcements=[{"week": 3, "content": "Midterm next week", "urgent": False}]
     )
 
-    tvars = schedule_element.template_vars(config)
+    tvars = _template_vars(schedule_element, config)
 
     assert _announcement_contents(tvars, 3) == ["Midterm next week"]
+
+
+def test_an_announcement_template_can_use_url_for(schedule_element):
+    config = _weekly_config(
+        announcements=[
+            {
+                "week": 3,
+                "content": {"__template__": "See [the syllabus](${ url_for('s') })"},
+            }
+        ]
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    assert _announcement_contents(tvars, 3) == ["See [the syllabus](/s)"]
+
+
+def test_an_announcement_template_result_is_not_evaluated_again(schedule_element):
+    # given: a template whose value contains ${
+    schedule_element.context.vars = {"note": "Write ${ x } for a variable"}
+    config = _weekly_config(
+        announcements=[{"week": 3, "content": {"__template__": "${ vars.note }"}}]
+    )
+
+    tvars = _template_vars(schedule_element, config)
+
+    assert _announcement_contents(tvars, 3) == ["Write ${ x } for a variable"]
 
 
 @pytest.mark.parametrize(
@@ -976,7 +951,7 @@ def test_announcements_are_hidden_until_start_displaying_on(
         ]
     )
 
-    tvars = schedule_element.template_vars(config)
+    tvars = _template_vars(schedule_element, config)
 
     expected = ["Midterm next week"] if shown else []
     assert _announcement_contents(tvars, 3) == expected
@@ -1004,39 +979,51 @@ def test_start_displaying_on_for_announcements_reads_dates_and_phrases():
     assert starts == [datetime.date(2024, 1, 10), datetime.date(2024, 1, 12), None]
 
 
+def test_an_announcement_for_a_week_not_in_the_schedule_is_an_error(schedule_element):
+    config = _weekly_config(
+        announcements=[
+            {"week": 1, "content": "Welcome", "urgent": False},
+            {"week": 5, "content": "Too late", "urgent": False},
+        ]
+    )
+
+    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
+        _template_vars(schedule_element, config)
+
+    assert format_keypath(excinfo.value.keypath) == "announcements.1.week"
+    assert excinfo.value.reason == (
+        "Week 5 is not in the schedule, which has weeks 1 to 3."
+    )
+
+
 # metadata_links resources =============================================================
 
 
 def _videos_schedule(schedule_element, resource):
-    """A schedule of one lecture (topic Sorting, with one video) and *resource*."""
-    schedule_element.context.materials = automata.materials.Universe(
-        collections={
-            "lectures": automata.materials.Collection(
-                publication_schema=None,
-                publications={
-                    "01": automata.materials.Publication(
-                        metadata={
-                            "topic": "Sorting",
-                            "videos": [{"title": "Part 1", "url": "v1.mp4"}],
-                        },
-                        artifacts={},
-                    ),
-                },
-            )
+    """A schedule of two lectures (topics Sorting and Graphs, one video each) and
+    *resource*."""
+    schedule_element.context.materials = _lectures(
+        **{
+            "01": {
+                "topic": "Sorting",
+                "videos": [{"title": "Part 1", "url": "v1.mp4"}],
+            },
+            "02": {
+                "topic": "Graphs",
+                "videos": [{"title": "Part 1", "url": "v2.mp4"}],
+            },
         }
     )
     schedule_element.context.vars = {"course": "DSC 40B"}
-    return _weekly_config(
-        primary_activity_collections=[
-            {
-                "collection": "lectures",
-                "for_each_publication": {
-                    "start_displaying_on": datetime.date(2024, 1, 8),
-                    "title": "Lecture",
-                    "resources": [resource],
-                },
-            }
-        ]
+    return _lectures_config(
+        {
+            "start_displaying_on": {
+                "__template__": "${ '2024-01-08' if publication.metadata.topic "
+                "== 'Sorting' else '2024-01-15' }"
+            },
+            "title": "Lecture",
+            "resources": [resource],
+        }
     )
 
 
@@ -1056,11 +1043,12 @@ def _metadata_links(**overrides):
     return resource
 
 
-def _first_resource(tvars):
-    return tvars["primary_activities"][1][0].resources[0]
+def _resources_by_week(tvars):
+    """The first resource of the first activity in weeks 1 and 2."""
+    return [tvars["primary_activities"][week][0].resources[0] for week in (1, 2)]
 
 
-def test_a_metadata_links_title_can_be_a_template(schedule_element):
+def test_a_metadata_links_title_is_evaluated_per_publication(schedule_element):
     config = _videos_schedule(
         schedule_element,
         _metadata_links(
@@ -1068,25 +1056,34 @@ def test_a_metadata_links_title_can_be_a_template(schedule_element):
         ),
     )
 
-    tvars = schedule_element.template_vars(config)
+    tvars = _template_vars(schedule_element, config)
 
-    assert _first_resource(tvars)["title"] == "Videos for Sorting"
+    assert [r["title"] for r in _resources_by_week(tvars)] == [
+        "Videos for Sorting",
+        "Videos for Graphs",
+    ]
 
 
-def test_vars_are_available_in_for_each_link(schedule_element):
+def test_for_each_link_has_the_link_the_publication_and_vars(schedule_element):
     config = _videos_schedule(
         schedule_element,
         _metadata_links(
             for_each_link={
-                "text": {"__template__": "${ vars.course }: ${ link.title }"},
-                "url": {"__template__": "${ link.url }"},
+                "text": {
+                    "__template__": "${ vars.course } ${ publication.metadata.topic }"
+                    ": ${ link.title }"
+                },
+                "url": {"__template__": "${ url_for(link.url) }"},
             }
         ),
     )
 
-    tvars = schedule_element.template_vars(config)
+    tvars = _template_vars(schedule_element, config)
 
-    assert _first_resource(tvars)["links"][0]["text"] == "DSC 40B: Part 1"
+    assert [r["links"] for r in _resources_by_week(tvars)] == [
+        [{"text": "DSC 40B Sorting: Part 1", "url": "/v1.mp4"}],
+        [{"text": "DSC 40B Graphs: Part 1", "url": "/v2.mp4"}],
+    ]
 
 
 def test_for_each_link_errors_give_its_keypath(schedule_element):
@@ -1100,27 +1097,11 @@ def test_for_each_link_errors_give_its_keypath(schedule_element):
         ),
     )
 
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
 
     assert format_keypath(excinfo.value.keypath) == (
         "primary_activity_collections.0.for_each_publication.resources.0."
         "for_each_link.text"
     )
-
-
-def test_an_announcement_for_a_week_not_in_the_schedule_is_an_error(schedule_element):
-    config = _weekly_config(
-        announcements=[
-            {"week": 1, "content": "Welcome", "urgent": False},
-            {"week": 5, "content": "Too late", "urgent": False},
-        ]
-    )
-
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element.template_vars(config)
-
-    assert format_keypath(excinfo.value.keypath) == "announcements.1.week"
-    assert excinfo.value.reason == (
-        "Week 5 is not in the schedule, which has weeks 1 to 3."
-    )
+    assert excinfo.value.reason.endswith('(for publication "01")')
