@@ -21,6 +21,72 @@ from .yaml import Located, SourceMap, parse_yaml_with_source_map
 T = typing.TypeVar("T")
 
 
+# template fields hold a smartconfig Template once resolved, and the wrapper
+# {"__template__": ...} as written; dynamic schemas and evaluation need to tell
+# either apart from a plain value
+def is_template(config: typing.Any) -> bool:
+    """Whether *config* is a template: a :class:`smartconfig.types.Template`, or
+    a value as written with ``__template__`` (``!template``).
+
+    Parameters
+    ----------
+    config : Any
+        A configuration value, resolved or as written.
+
+    Returns
+    -------
+    bool
+        True if *config* is a template.
+
+    """
+    return isinstance(config, smartconfig.types.Template) or (
+        isinstance(config, dict) and "__template__" in config
+    )
+
+
+class TemplateError(smartconfig.exceptions.ResolutionError):
+    """An error evaluating a template.
+
+    Its keypath is already the template's own full keypath (where it was
+    written, followed by the path inside it), so callers must not prefix it.
+
+    """
+
+
+# a template's errors are smartconfig ResolutionErrors, whose keypath is already
+# where the template was written; a distinct type lets callers that prefix the
+# keypaths of other ResolutionErrors leave these alone
+def evaluate_template(
+    template: smartconfig.types.Template, parameters: typing.Mapping[str, typing.Any]
+) -> typing.Any:
+    """Evaluate *template* with *parameters*.
+
+    Parameters
+    ----------
+    template : smartconfig.types.Template
+        The template, as resolved from a template field.
+    parameters : Mapping[str, Any]
+        The values of the template's parameters: exactly its parameters, no
+        more and no fewer.
+
+    Returns
+    -------
+    Any
+        The evaluated value, converted to the template's inner type.
+
+    Raises
+    ------
+    TemplateError
+        If the template cannot be evaluated, with smartconfig's reason (for an
+        undefined name, including any "Did you mean") and keypath.
+
+    """
+    try:
+        return template.evaluate(parameters)
+    except smartconfig.exceptions.ResolutionError as e:
+        raise TemplateError(e.reason, e.keypath) from e
+
+
 def string_or_template_string(**extras: typing.Any) -> smartconfig.types.DynamicSchema:
     """Return a dynamic schema that accepts a plain string or a template.
 

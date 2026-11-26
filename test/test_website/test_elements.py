@@ -1,9 +1,23 @@
+import dataclasses
+import datetime
+
 import jinja2
+import pytest
+import smartconfig
+import smartconfig.exceptions
 from pytest import fixture, raises
-from smartconfig.types import ConfigurationDict
+from smartconfig.types import ConfigurationDict, Template
 
 from automata.materials import ExportedArtifact, Universe
-from automata.website import BasicElement, RenderContext
+from automata.util.resolution import TemplateError, resolve
+from automata.website import (
+    RENDER_CONTEXT_NAMES,
+    BasicElement,
+    RenderContext,
+    evaluate,
+    template_field,
+    value_or_template,
+)
 
 
 @fixture
@@ -41,3 +55,151 @@ def test_basic_element_raises_if_config_does_not_fit_schema(render_context, jinj
 
     with raises(Exception):
         element({"wrong_key": "value"})
+
+
+# template fields ======================================================================
+
+
+def test_render_context_names_are_the_render_context_fields():
+    names = [f.name for f in dataclasses.fields(RenderContext)]
+
+    assert list(RENDER_CONTEXT_NAMES) == names
+
+
+def test_template_field_declares_the_parameters_and_the_render_context():
+    inner = {"type": "string"}
+
+    schema = template_field(inner, parameters=("publication",))
+
+    assert schema == {
+        "type": "template",
+        "schema": inner,
+        "parameters": ["publication", *RENDER_CONTEXT_NAMES],
+    }
+
+
+def test_template_field_puts_extras_on_the_template_schema():
+    schema = template_field({"type": "string"}, nullable=True, default=None)
+
+    assert schema["nullable"] is True
+    assert schema["default"] is None
+    assert schema["schema"] == {"type": "string"}
+
+
+@pytest.mark.parametrize("parameters", [(), ("publication",), ("link", "publication")])
+def test_template_field_is_a_valid_schema(parameters):
+    smartconfig.validate_schema(template_field({"type": "string"}, parameters))
+
+
+def _date_schema(**extras):
+    """A dict whose optional ``due`` is a plain or template date."""
+    return {
+        "type": "dict",
+        "optional_keys": {
+            "due": value_or_template({"type": "date"}, ("publication",), **extras)
+        },
+    }
+
+
+def test_value_or_template_reads_a_plain_value_when_resolved():
+    result = resolve({"due": "2026-01-05"}, _date_schema())
+
+    assert result["due"] == datetime.date(2026, 1, 5)
+
+
+def test_value_or_template_gives_a_template_for_the_wrapper():
+    config = {"due": {"__template__": "1 day before ${ publication.d }"}}
+
+    result = resolve(config, _date_schema())
+
+    assert isinstance(result["due"], Template)
+    assert result["due"].parameters == ("publication", *RENDER_CONTEXT_NAMES)
+    assert result["due"].source == "1 day before ${ publication.d }"
+
+
+def test_value_or_template_accepts_a_template():
+    config = {"due": Template("1 day before ${ publication.d }")}
+
+    result = resolve(config, _date_schema())
+
+    assert isinstance(result["due"], Template)
+    assert result["due"].parameters == ("publication", *RENDER_CONTEXT_NAMES)
+
+
+def test_value_or_template_fills_in_a_missing_optional_key():
+    result = resolve({}, _date_schema(nullable=True, default=None))
+
+    assert result["due"] is None
+
+
+def test_value_or_template_checks_the_plain_value():
+    with raises(smartconfig.exceptions.ResolutionError):
+        resolve({"due": "someday"}, _date_schema())
+
+
+# evaluate =============================================================================
+
+
+@pytest.mark.parametrize("value", ["Lab", datetime.date(2026, 1, 5), None, {"a": 1}])
+def test_evaluate_gives_a_plain_value_unchanged(render_context, value):
+    assert evaluate(value, render_context, publication={"n": 3}) is value
+
+
+def test_evaluate_evaluates_a_template_with_the_context_and_parameters():
+    context = RenderContext(
+        materials=Universe[ExportedArtifact](collections={}),
+        url_for=lambda path: f"/site/{path}",
+        vars={"term": "WI26"},
+    )
+    config = {
+        "title": {
+            "__template__": "${ vars.term } Lab ${ publication.n }: "
+            "${ url_for('labs') }"
+        }
+    }
+    schema = {
+        "type": "dict",
+        "required_keys": {
+            "title": value_or_template({"type": "string"}, ("publication",))
+        },
+    }
+    title = resolve(config, schema)["title"]
+
+    result = evaluate(title, context, publication={"n": 3})
+
+    assert result == "WI26 Lab 3: /site/labs"
+
+
+def _title_template(source: str) -> Template:
+    schema = {
+        "type": "dict",
+        "required_keys": {
+            "title": template_field({"type": "string"}, ("publication",))
+        },
+    }
+    return resolve({"title": {"__template__": source}}, schema)["title"]
+
+
+def test_evaluate_raises_a_template_error_with_the_same_reason_and_keypath(
+    render_context,
+):
+    title = _title_template("Lab ${ publication.n }")
+
+    with raises(TemplateError) as excinfo:
+        evaluate(title, render_context)
+
+    error = excinfo.value
+    assert isinstance(error.__cause__, smartconfig.exceptions.ResolutionError)
+    assert error.reason == error.__cause__.reason
+    assert "Missing parameters: publication." in error.reason
+    assert tuple(error.keypath) == tuple(error.__cause__.keypath)
+
+
+def test_evaluate_keeps_did_you_mean(render_context):
+    title = _title_template("Lab ${ publicaton.n }")
+
+    with raises(TemplateError) as excinfo:
+        evaluate(title, render_context, publication={"n": 3})
+
+    assert tuple(excinfo.value.keypath[:1]) == ("title",)
+    assert 'Did you mean "publication"?' in excinfo.value.reason

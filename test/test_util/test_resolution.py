@@ -10,8 +10,11 @@ from smartconfig.types import Template
 from automata import materials
 from automata.materials import resolve_for_each_publication
 from automata.util.resolution import (
+    TemplateError,
     date_or_datetime,
     describe_config_error,
+    evaluate_template,
+    is_template,
     resolve,
     resolve_for_each,
     string_or_template_string,
@@ -691,3 +694,104 @@ def test_date_or_datetime_explains_an_unreadable_phrase():
         date_or_datetime("someday")
 
     assert 'Cannot read "someday" as a date or a date phrase' in str(excinfo.value)
+
+
+# is_template ==========================================================================
+
+
+@pytest.mark.parametrize(
+    "value",
+    [Template("Lab ${ publication.n }"), {"__template__": "Lab ${ publication.n }"}],
+)
+def test_is_template_recognizes_a_template_or_its_wrapper(value):
+    assert is_template(value)
+
+
+@pytest.mark.parametrize(
+    "value", ["Lab ${ publication.n }", {"title": "Lab"}, ["__template__"], None, 5]
+)
+def test_is_template_rejects_other_values(value):
+    assert not is_template(value)
+
+
+# evaluate_template ====================================================================
+
+
+def _calendar_label(source: str):
+    """A label as the calendar reads it: a template field resolved by resolve()."""
+    schema = {
+        "type": "dict",
+        "required_keys": {
+            "label": {
+                "type": "template",
+                "schema": {"type": "string"},
+                "parameters": ["publication", "vars", "course"],
+            }
+        },
+    }
+    return resolve({"label": {"__template__": source}}, schema)["label"]
+
+
+def test_evaluate_template_evaluates_with_the_parameters():
+    label = _calendar_label("${ course.name } Lab ${ publication.n }")
+
+    result = evaluate_template(
+        label, {"publication": {"n": 3}, "vars": {}, "course": {"name": "DSC 40B"}}
+    )
+
+    assert result == "DSC 40B Lab 3"
+
+
+def test_evaluate_template_converts_to_the_inner_type():
+    schema = {
+        "type": "dict",
+        "required_keys": {
+            "due": {
+                "type": "template",
+                "schema": {"type": "date"},
+                "parameters": ["publication"],
+            }
+        },
+    }
+    due = resolve({"due": {"__template__": "1 day before ${ publication.d }"}}, schema)[
+        "due"
+    ]
+
+    result = evaluate_template(due, {"publication": {"d": "2026-01-05"}})
+
+    assert result == datetime.date(2026, 1, 4)
+
+
+def test_evaluate_template_raises_a_template_error_with_the_same_reason_and_keypath():
+    label = _calendar_label("Lab ${ publication.n }")
+
+    with pytest.raises(TemplateError) as excinfo:
+        evaluate_template(label, {"publication": {"n": 3}})
+
+    error = excinfo.value
+    assert isinstance(error, smartconfig.exceptions.ResolutionError)
+    assert isinstance(error.__cause__, smartconfig.exceptions.ResolutionError)
+    assert error.reason == error.__cause__.reason
+    assert "Missing parameters: vars, course." in error.reason
+    assert tuple(error.keypath) == tuple(error.__cause__.keypath)
+
+
+def test_evaluate_template_keeps_the_template_keypath():
+    label = _calendar_label("Lab ${ publication.n }")
+
+    with pytest.raises(TemplateError) as excinfo:
+        evaluate_template(label, {"publication": {}, "vars": {}, "course": {}})
+
+    assert tuple(excinfo.value.keypath[:1]) == ("label",)
+
+
+def test_evaluate_template_keeps_did_you_mean():
+    label = _calendar_label("Lab ${ publicaton.n }")
+
+    with pytest.raises(TemplateError) as excinfo:
+        evaluate_template(label, {"publication": {"n": 3}, "vars": {}, "course": {}})
+
+    assert isinstance(
+        excinfo.value.__cause__, smartconfig.exceptions.UndefinedNameError
+    )
+    assert 'Did you mean "publication"?' in excinfo.value.reason
