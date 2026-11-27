@@ -1,67 +1,24 @@
 """Exceptions used in :mod:`automata.materials`."""
 
-import pathlib
-
 from ..exceptions import Error as _Error
-from ..util.resolution import describe_config_error
+from ..util.resolution import ConfigError
 
 
 class MaterialsError(_Error):
     """Generic error, and base class for all exceptions in this module."""
 
 
-class DiscoveryError(MaterialsError):
-    """A configuration file is not valid.
+class DiscoveryError(MaterialsError, ConfigError):
+    """A ``collection.yaml`` or ``publication.yaml`` file is not valid.
 
-    The string representation of this exception will contain the error message
-    and the path to the file that caused the error.
-
-    Attributes
-    ----------
-    msg : str
-        The error message.
-    path : Path
-        The path to the file that caused the error.
-    reason : str | None
-        For an invalid value, the problem, without its location.
-    keypath : tuple | None
-        For an invalid value, its keypath within the file, as the user wrote it.
-    line : int | None
-        The line of the file with the problem, if known.
+    A :class:`~automata.util.resolution.ConfigError`: raised by the code that
+    reads a file's contents with the keypath of the problem in it, and located
+    in the file by :func:`~automata.util.resolution.located`; or raised with
+    the file (``DiscoveryError(reason, file=path)``) for a problem with the
+    file as a whole. Its string is ``FILE:LINE: KEYPATH: REASON``, without
+    what isn't known.
 
     """
-
-    def __init__(
-        self,
-        msg: str,
-        path: pathlib.Path,
-        *,
-        reason: str | None = None,
-        keypath: tuple | None = None,
-        line: int | None = None,
-    ):
-        self.path = path
-        self.msg = msg
-        self.reason = reason
-        self.keypath = keypath
-        self.line = line
-
-    @classmethod
-    def at(
-        cls, reason: str, keypath: tuple, path: pathlib.Path, line: int | None = None
-    ) -> "DiscoveryError":
-        """An error about the value at *keypath* (on *line*) in the file at *path*."""
-        return cls(
-            describe_config_error(reason, keypath),
-            path,
-            reason=reason,
-            keypath=keypath,
-            line=line,
-        )
-
-    def __str__(self):
-        location = self.path if self.line is None else f"{self.path}:{self.line}"
-        return f"{location}: {self.msg}"
 
 
 class BuildError(MaterialsError):

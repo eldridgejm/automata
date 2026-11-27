@@ -95,7 +95,6 @@ def parse_publication(
     raw_contents: smartconfig.types.ConfigurationDict,
     workdir: pathlib.Path,
     *,
-    source: pathlib.Path,
     publication_schema: PublicationSchema,
     vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
@@ -112,8 +111,6 @@ def parse_publication(
         parsed publication.yaml).
     workdir : Path
         The working directory for artifact recipes and paths.
-    source : Path
-        The file that the data was read from, used for error messages.
     publication_schema : PublicationSchema
         A schema that describes the necessary artifacts of the publication and
         what metadata it should have.
@@ -136,7 +133,9 @@ def parse_publication(
     Raises
     ------
     DiscoveryError
-        If the publication's contents are invalid.
+        If the publication's contents are invalid, with the keypath of the
+        problem (to be located in the file, see
+        :func:`automata.util.resolution.located`).
 
     """
     # the publication is resolved as "this", beside the previous publication and
@@ -183,7 +182,7 @@ def parse_publication(
                 located=value_at(raw_contents, keypath),
                 line_of=line_of,
             )
-        raise DiscoveryError.at(reason, keypath, source) from None
+        raise DiscoveryError(reason, keypath) from None
 
     artifacts: MutableMapping[str, UnbuiltArtifact] = {}
     for key, definition in resolved["artifacts"].items():
