@@ -47,7 +47,6 @@ from pathlib import Path
 from typing import Any
 
 import smartconfig.exceptions
-import smartconfig.types
 
 from .config import course_week_number
 from .exceptions import Error
@@ -641,21 +640,6 @@ def make_calendar(
     )
 
 
-def _label(
-    label: smartconfig.types.Template,
-    parameters: Mapping[str, Any],
-    error: Callable[[str, Sequence[Any]], Error],
-) -> str:
-    """The text of a collection's label: its template, evaluated with
-    *parameters* (``publication``, ``vars`` and ``course``)."""
-    # the label was read as a template when automata.yaml was read, so only
-    # its evaluation is left; its errors are located where it was written
-    try:
-        return str(evaluate_template(label, parameters))
-    except TemplateError as e:
-        raise error(e.reason, e.keypath) from None
-
-
 def _entry(
     collection: str,
     publication_key: str,
@@ -687,15 +671,18 @@ def _entry(
     if label is None:
         text = f"{publication_key} {key}"
     else:
-        text = _label(
-            label,
-            {"publication": publication, **variables},
-            # (as the schedule says which publication a template was filled
-            # in for)
-            lambda reason, at: error.at(
-                f'{reason} (for publication "{publication_key}")', at
-            ),
-        )
+        # the label was read as a template (of publication, vars and course)
+        # when automata.yaml was read, so only its evaluation is left. Its
+        # error is located where it was written, and says which publication it
+        # was filled in for, as the schedule's does.
+        try:
+            text = str(
+                evaluate_template(label, {"publication": publication, **variables})
+            )
+        except TemplateError as e:
+            raise error.at(
+                f'{e.reason} (for publication "{publication_key}")', e.keypath
+            ) from None
 
     return PublicationEntry(
         category=collection,
