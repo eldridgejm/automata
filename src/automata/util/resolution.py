@@ -561,21 +561,17 @@ def resolve(
         If the configuration cannot be resolved against the schema.
 
     """
-    # Set up built-in functions
     functions = dict(smartconfig.DEFAULT_FUNCTIONS)
 
     if base_path is not None:
 
         def include(args: smartconfig.types.FunctionArgs) -> typing.Any:
             """Include another YAML file and return its contents."""
-            schema = {"type": "string"}
-            include_path = resolve(args.input, schema)
-            include_path = typing.cast(str, include_path)
-
+            target = typing.cast(str, resolve(args.input, {"type": "string"}))
             # absolute, since includes within the included file are made
             # relative to its directory (and a relative base_path would be
             # prefixed again)
-            include_path = (base_path / include_path).absolute()
+            include_path = (base_path / target).absolute()
             # raised as smartconfig's own error, at the include: smartconfig
             # wraps any other exception a function raises, prefixing its
             # reason with the exception's type ("Error: Included file ...")
@@ -599,10 +595,8 @@ def resolve(
 
         functions["include"] = include
 
-    # Merge with any user-provided functions
-    if "functions" in kwargs:
-        user_functions = kwargs.pop("functions")
-        functions.update(user_functions)
+    # merged with any functions given
+    functions.update(kwargs.pop("functions", {}))
 
     kwargs.setdefault("converters", CONVERTERS)
     return smartconfig.resolve(config, schema, functions=functions, **kwargs)
