@@ -87,7 +87,7 @@ def _make_publication_schema(publication_schema: PublicationSchema) -> dict:
 def _resolve_publication(
     raw_contents: smartconfig.types.ConfigurationDict,
     publication_schema: PublicationSchema,
-    vars: Optional[Mapping[str, Any]],
+    vars: Mapping[str, Any],
     previous: Optional[Mapping[str, Any]],
     source: pathlib.Path,
     templates: Optional[Mapping[str, Any]] = None,
@@ -103,7 +103,7 @@ def _resolve_publication(
     publication_schema : PublicationSchema
         A :class:`PublicationSchema` object that describes the necessary artifacts
         and metadata of the publication.
-    vars : Optional[Mapping[str, Any]]
+    vars : Mapping[str, Any]
         A dictionary of variables available during interpolation through the
         ``${vars}`` variable.
     previous : Optional[Mapping[str, Any]]
@@ -136,7 +136,7 @@ def _resolve_publication(
     }
 
     global_variables: dict[str, Any] = {
-        "vars": vars if vars is not None else {},
+        "vars": vars,
         "course": course if course is not None else {},
     }
 
@@ -190,7 +190,7 @@ def parse_publication(
     *,
     source: pathlib.Path,
     publication_schema: PublicationSchema,
-    vars: Optional[Mapping[str, Any]] = None,
+    vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     previous: Optional[Publication] = None,
     templates: Optional[Mapping[str, Any]] = None,
@@ -210,9 +210,9 @@ def parse_publication(
     publication_schema : PublicationSchema
         A schema that describes the necessary artifacts of the publication and
         what metadata it should have.
-    vars : Optional[Mapping[str, Any]]
+    vars : Mapping[str, Any]
         A dictionary of variables that will be available during interpolation
-        through the ``${vars}`` variable. Default: None.
+        through the ``${vars}`` variable.
     previous : Optional[Publication]
         The previous publication, available during interpolation through the
         ``${previous}`` variable. Default: None.
