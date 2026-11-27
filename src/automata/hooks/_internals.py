@@ -117,7 +117,8 @@ class HooksBase:
     """Base class for hook containers.
 
     Subclasses declare hooks as annotated class attributes. Each instance gets
-    its own fresh hook instances with separate implementation lists.
+    its own fresh hook instances with separate implementation lists, made with
+    the default options: a value assigned to the attribute is ignored.
     """
 
     def __init__(self) -> None:
