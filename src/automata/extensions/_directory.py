@@ -18,13 +18,8 @@ import smartconfig.exceptions
 import smartconfig.types
 
 from ..exceptions import Error
-from ..hooks import Hooks, WebsiteInputs
-from ..hooks._internals import (
-    ObserverHook,
-    PipelineHook,
-    _default_serializer,
-    run_shell_hook,
-)
+from ..hooks import Hooks
+from ..hooks._internals import ObserverHook, _default_serializer, run_shell_hook
 from ..util.resolution import describe_config_error
 from ..util.yaml import parse_yaml_with_source_map
 from ._common import extension_from_module, resolve_config
@@ -36,7 +31,6 @@ def extension_from_directory(
     directory: Traversable,
     config: dict[str, Any] | None = None,
     require_templates: bool = True,
-    dependencies: list[Extension] | None = None,
     project_directory: pathlib.Path | None = None,
     allow_python: bool = False,
 ) -> Extension:
@@ -56,14 +50,15 @@ def extension_from_directory(
       true. It must export ``make_extension(config)`` or ``extension``, as an
       entry point module would. Its hooks are combined with those of the
       files: for each hook point, the files' hook runs first, then the Python
-      hook. The config schema comes from the module's ``schema`` or from
-      ``schema.json``, but not both, and the validated config is passed to
-      ``make_extension``. The extension keeps *name*; its config and
-      dependencies are those of the Extension the module provides (plus
-      *dependencies*). ``extension.py`` is imported as part of a new, uniquely
-      named package each time, so it can import sibling modules relatively
-      (``from .helpers import x``), extensions never collide, and changes are
-      picked up when reloaded.
+      hook. Its templates and static files are added to the files', and
+      replace those with the same name. The config schema comes from the
+      module's ``schema`` or from ``schema.json``, but not both, and the
+      validated config is passed to ``make_extension``. The extension keeps
+      *name*; its config, elements, pages, publish strategies and commands are
+      those of the Extension the module provides. ``extension.py`` is imported
+      as part of a new, uniquely named package each time, so it can import
+      sibling modules relatively (``from .helpers import x``), extensions
+      never collide, and changes are picked up when reloaded.
 
     Parameters
     ----------
@@ -78,8 +73,6 @@ def extension_from_directory(
     require_templates : bool
         If True (default), the directory must contain a ``templates/``
         subdirectory.
-    dependencies : list[Extension] | None
-        Extensions that must be applied before this one.
     project_directory : pathlib.Path | None
         The project root (the directory containing ``automata.yaml``). Script
         hooks run there, so relative paths in their commands are relative to
@@ -108,7 +101,6 @@ def extension_from_directory(
         directory,
         config=config,
         require_templates=require_templates,
-        dependencies=dependencies,
         project_directory=project_directory,
     )
 
@@ -135,15 +127,19 @@ def extension_from_directory(
     hooks = dict(files.hooks)
     for hook_name, fn in python.hooks.items():
         hooks[hook_name] = (
-            _chain_hooks(hook_name, hooks[hook_name], fn) if hook_name in hooks else fn
+            _chain_hooks(hooks[hook_name], fn) if hook_name in hooks else fn
         )
 
     return Extension(
         name=name,
         hooks=hooks,
+        templates={**files.templates, **python.templates},
+        static_files={**files.static_files, **python.static_files},
+        elements=python.elements,
+        pages=python.pages,
+        publishers=python.publishers,
         config=python.config,
         schema=schema,
-        dependencies=[*files.dependencies, *python.dependencies],
         commands=python.commands,
         help=python.help,
     )
@@ -154,7 +150,6 @@ def _extension_from_files(
     directory: Traversable,
     config: dict[str, Any] | None = None,
     require_templates: bool = True,
-    dependencies: list[Extension] | None = None,
     project_directory: pathlib.Path | None = None,
 ) -> Extension:
     """Create an Extension from a directory's files (no Python is imported).
@@ -176,10 +171,6 @@ def _extension_from_files(
         )
 
     static_dir = directory / "static"
-
-    templates = {key: file.read_text() for key, file in files_in(templates_dir).items()}
-    # a copy, typed as Extension's static files are
-    static_files: dict[str, str | bytes | Traversable] = dict(files_in(static_dir))
 
     # Load schema from schema.json if present
     schema_file = directory / "schema.json"
@@ -206,30 +197,20 @@ def _extension_from_files(
 
     resolved_config = resolve_config(name, config, schema)
 
-    # Build the hooks dict
-    ext_hooks: dict[str, Any] = {}
-
-    # The on_render_collect hook contributes templates and static files
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update(templates)
-        inputs.static_files.update(static_files)
-        return inputs
-
-    ext_hooks["on_render_collect"] = collect
-
-    # Load script hooks from hooks/ directory
+    hooks: dict[str, Callable] = {}
     hooks_dir = directory / "hooks"
     if hooks_dir.is_dir():
-        ext_hooks.update(
-            _load_script_hooks(name, hooks_dir, directory, project_directory)
-        )
+        hooks = _load_script_hooks(name, hooks_dir, directory, project_directory)
 
     return Extension(
         name=name,
-        hooks=ext_hooks,
+        hooks=hooks,
+        templates={
+            key: file.read_text() for key, file in files_in(templates_dir).items()
+        },
+        static_files=dict(files_in(static_dir)),
         config=resolved_config,
         schema=schema,
-        dependencies=dependencies or [],
     )
 
 
@@ -252,14 +233,9 @@ def _import_local_extension(name: str, directory: pathlib.Path) -> Any:
         ) from e
 
 
-def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
-    """Combine two callables for the same hook point, running *first* first."""
-    if get_origin(get_type_hints(Hooks)[hook_name]) is PipelineHook:
-
-        def pipeline(value: Any) -> Any:
-            return second(first(value))
-
-        return pipeline
+def _chain_hooks(first: Callable, second: Callable) -> Callable:
+    """Combine two callables for the same observer hook point (the files' hooks
+    are all observers), running *first* first."""
 
     def observer(args: Any) -> None:
         first(args)

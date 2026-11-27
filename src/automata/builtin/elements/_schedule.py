@@ -8,7 +8,6 @@ import smartconfig
 
 import automata.materials
 import automata.util.weeks
-from automata.extensions import Extension
 from automata.util.resolution import TemplateError, evaluate_template
 from automata.website import RenderContext, TemplateElement, evaluate, template_field
 
@@ -811,14 +810,3 @@ class Schedule(TemplateElement):
         )
 
         return tvars
-
-
-def _collect(inputs):
-    inputs.elements["schedule"] = Schedule
-    return inputs
-
-
-extension = Extension(
-    name="builtin-schedule",
-    hooks={"on_render_collect": _collect},
-)

@@ -13,13 +13,12 @@ import jinja2
 import smartconfig.exceptions
 import smartconfig.types
 
-from ..extensions import Extension, apply_extensions
+from ..extensions import Extension, apply_extensions, website_inputs
 from ..extensions._apply import all_extensions
 from ..hooks import (
     RenderExtraPagesHookArgs,
     RenderHooks,
     RenderPostHookArgs,
-    WebsiteInputs,
 )
 from ..materials import ExportedArtifact, Universe, deserialize
 from ..util import markdown as markdown_util
@@ -166,7 +165,7 @@ def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
             raise WebsiteError(
                 f'The page "{key}" added by an extension or hook doesn\'t end in '
                 f".md or .html. Add other files as static files "
-                f"(WebsiteInputs.static_files, or bytes in extra_content)."
+                f"(an extension's static_files, or bytes in extra_content)."
             )
         output = stem + ".html"
         if output in keys:
@@ -469,10 +468,10 @@ def render(
 ):
     """Generates a static website from course materials.
 
-    Extensions contribute website inputs (templates, static files, elements,
-    pages) by registering hooks on ``on_render_collect``. The generation
-    pipeline collects these inputs, renders pages, and produces the final
-    website.
+    The theme and extensions contribute website inputs (templates, static
+    files, elements, pages), combined by
+    :func:`automata.extensions.website_inputs`. The generation pipeline
+    renders pages with these inputs and produces the final website.
 
     Parameters
     ----------
@@ -496,9 +495,9 @@ def render(
     render_markdown : Callable[[str], str], optional
         A function that converts markdown content to HTML.
     hooks : RenderHooks, optional
-        Hooks instance. If given, *theme* and *extensions* should already be
-        registered on it; they are not registered again. If omitted, hooks
-        are created and *theme* and *extensions* are registered on them.
+        Hooks instance. If given, the hooks of *theme* and *extensions* should
+        already be registered on it; they are not registered again. If
+        omitted, hooks are created and their hooks are registered on them.
     base_path : str, optional
         URL base path for the site (default ``"/"``).
     materials_directory_name : str, optional
@@ -515,7 +514,8 @@ def render(
     theme : Extension, optional
         The site's theme, available in templates as ``theme``.
     extensions : Sequence[Extension], optional
-        The site's other extensions. These, the theme, and their dependencies
+        The site's other extensions, whose website inputs override the
+        theme's, and those of the extensions before them. These and the theme
         are available in templates as ``extensions``, keyed by name.
     materials : Universe[ExportedArtifact], optional
         The exported materials to render with, in place of reading
@@ -539,8 +539,8 @@ def render(
         hooks = RenderHooks()
         apply_extensions(loaded, hooks)
 
-    # gather website inputs from extensions
-    inputs = hooks.on_render_collect(WebsiteInputs())
+    # gather website inputs from the theme and extensions
+    inputs = website_inputs(loaded)
 
     if "page.html" not in inputs.templates:
         raise WebsiteError('No extension provided a "page.html" template.')

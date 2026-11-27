@@ -7,13 +7,13 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
-from automata.builtin.elements import listing_extension, schedule_extension
+from automata.builtin.elements import Listing, Schedule
 from automata.extensions import Extension
 from automata.extensions._directory import files_in
-from automata.hooks import RenderPostHookArgs, WebsiteInputs
+from automata.hooks import RenderPostHookArgs
 
 from . import _tailwind
-from .elements import elements
+from .elements import Button, DatePill, People
 
 _root = importlib.resources.files(__package__)
 _templates = {
@@ -37,12 +37,6 @@ def make_extension(
     where Tailwind is installed; tests pass a fake and a temporary directory.
     """
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update(_templates)
-        inputs.static_files.update(_static_files)
-        inputs.elements.update(elements)
-        return inputs
-
     def post_render(args: RenderPostHookArgs) -> None:
         _tailwind.rebuild_css(
             args.build_directory, config, run=run, cache_directory=cache_directory
@@ -50,11 +44,16 @@ def make_extension(
 
     return Extension(
         name="default",
-        hooks={
-            "on_render_collect": collect,
-            "on_render_post": post_render,
+        hooks={"on_render_post": post_render},
+        templates=_templates,
+        static_files=dict(_static_files),
+        elements={
+            "listing": Listing,
+            "schedule": Schedule,
+            "people": People,
+            "button": Button,
+            "date_pill": DatePill,
         },
         config=config,
         schema=schema,
-        dependencies=[listing_extension, schedule_extension],
     )

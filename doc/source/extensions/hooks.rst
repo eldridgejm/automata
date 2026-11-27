@@ -8,9 +8,10 @@ Extensions register callables on hook points. Hooks are either **observers**
 Render hooks
 ------------
 
-These hooks are fired during the render-website step and are the primary way
-extensions customize behavior. In order, they are ``on_render_pre``,
-``on_render_collect``, ``on_render_extra_pages``, and ``on_render_post``.
+These hooks are fired during the render-website step. In order, they are
+``on_render_pre``, ``on_render_extra_pages``, and ``on_render_post``. (An
+extension's templates, static files, elements and pages aren't hooks but fields
+of its ``Extension``; see :doc:`overview`.)
 
 ``on_render_pre``
 ^^^^^^^^^^^^^^^^^
@@ -29,61 +30,6 @@ generator)::
         hooks/
             on_render_pre      # e.g.: python build_problems.py
 
-``on_render_collect``
-^^^^^^^^^^^^^^^^^^^^^
-
-**Type:** Pipeline
-
-**Signature:** ``(WebsiteInputs) -> WebsiteInputs``
-
-Called to gather website inputs from extensions. Each registered callable
-receives the accumulated inputs and returns modified inputs. This is how themes
-contribute templates, static files, and elements.
-
-.. code-block:: python
-
-    from automata.hooks import WebsiteInputs
-
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<html>${ content }</html>"
-        inputs.static_files["style.css"] = "body { margin: 0; }"
-        inputs.elements["greeting"] = GreetingElement
-        inputs.pages["extra.md"] = "# Extra Page"
-        return inputs
-
-``WebsiteInputs`` fields:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 20 80
-
-   * - Field
-     - Description
-   * - ``templates``
-     - ``dict[str, str]`` --- template name to content.
-   * - ``static_files``
-     - ``dict[str, str | bytes | Traversable]`` --- static file path to content.
-   * - ``elements``
-     - ``dict[str, type[Element]]`` --- element name to class.
-   * - ``pages``
-     - ``dict[str, str]`` --- extra pages to render, keyed by
-       :ref:`page path <extension-page-paths>`.
-
-.. _extension-page-paths:
-
-A page's key is its path in the site as if it were a file in the content
-directory, and its suffix decides how it is rendered, as there:
-``notes/about.md`` is rendered as Markdown to ``notes/about.html``, and
-``notes/about.html`` is interpolated and wrapped in its template, but not
-rendered as Markdown. Other suffixes, absolute paths, and paths outside the
-site (with ``..``) are errors, as are two keys that would become the same
-page. A page in the content directory overrides an extension's page that
-would become the same page.
-
-Extensions cannot add to the render context's ``vars``. Templates read an
-extension's configuration through ``theme`` and ``extensions`` instead (see
-:doc:`themes`).
-
 ``on_render_extra_pages``
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -94,7 +40,7 @@ extension's configuration through ``theme`` and ``extensions`` instead (see
 Called before pages are rendered. Can add or change ``extra_content``
 (additional pages and files to include in the output, held in memory). A
 ``str`` is a page, keyed by :ref:`page path <extension-page-paths>` as in
-``WebsiteInputs.pages``; ``bytes`` are written to their path as they are, and
+an extension's ``pages``; ``bytes`` are written to their path as they are, and
 a ``pathlib.Path`` is a file copied to its path.
 
 .. code-block:: python
@@ -131,11 +77,6 @@ Publish hooks
 
 Fired by ``automata publish`` (see :doc:`/guide/deployment`):
 
-- ``on_register_publishers`` (pipeline) --- receives ``PublisherRegistryArgs``,
-  whose ``publishers`` dict maps strategy names to functions called as
-  ``publisher(build_directory, config, project_directory)``. Add to it to
-  provide a strategy. A strategy that takes a ``dry_run`` keyword argument
-  supports ``automata publish --dry-run`` (see :doc:`/guide/deployment`).
 - ``on_publish_pre`` / ``on_publish_post`` (observers) --- called around each
   target, with ``build_directory`` and ``strategy`` (but not for a dry run).
 

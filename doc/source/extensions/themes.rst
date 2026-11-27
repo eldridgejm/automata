@@ -2,8 +2,10 @@ Creating a Theme
 ================
 
 A theme is an extension that provides HTML templates, static files (CSS, JS),
-and optionally custom elements. It hooks into ``on_render_collect`` to
-contribute these resources to the website generation pipeline.
+and optionally custom elements: the ``templates``, ``static_files`` and
+``elements`` of its ``Extension``. Other extensions' templates, static files
+and elements of the same name override the theme's (see
+:doc:`overview`).
 
 A site has exactly one theme, set with ``website.theme`` in ``automata.yaml``.
 A theme must provide a ``page.html`` template; this is checked when the theme
@@ -35,8 +37,8 @@ Point ``website.theme`` at the directory with a path containing a slash:
       theme: ./my-theme
 
 When loaded, this directory is converted into an ``Extension`` named after the
-directory (here, ``my-theme``), whose ``on_render_collect`` hook provides the
-templates and static files.
+directory (here, ``my-theme``), whose ``templates`` and ``static_files`` are
+the files in ``templates/`` and ``static/``.
 
 A directory theme of plain files cannot provide elements or Python hooks. For
 those, add an ``extension.py`` to the directory (see
@@ -137,7 +139,7 @@ applied and missing required keys are reported.
 
 In templates, the theme is available as ``theme``: its resolved config is
 ``theme.config`` and its name is ``theme.name``. Every loaded extension
-(including the theme and its dependencies) is also available in
+(including the theme) is also available in
 ``extensions``, keyed by name. Names containing hyphens need bracket syntax:
 
 .. code-block:: html
@@ -181,7 +183,8 @@ default theme does this to rebuild Tailwind CSS:
 
         return Extension(
             name="my-theme",
-            hooks={"on_render_collect": collect, "on_render_post": post_render},
+            templates=templates,
+            hooks={"on_render_post": post_render},
             config=config,
         )
 
@@ -218,18 +221,19 @@ Distributing a theme as a package
    Here ``schema.json`` in the package directory validates the config; the
    module does not need to export ``schema``.
 
-4. To declare dependencies, pass them to the ``Extension``:
+4. To use the built-in elements, import their classes and list them among the
+   theme's elements:
 
    .. code-block:: python
 
-       from automata.builtin.elements import listing_extension, schedule_extension
+       import dataclasses
+
+       from automata.builtin.elements import Listing, Schedule
 
        def make_extension(config):
-           return extension_from_directory(
-               "my-theme",
-               files(__name__),
-               config=config,
-               dependencies=[listing_extension, schedule_extension],
+           theme = extension_from_directory("my-theme", files(__name__), config=config)
+           return dataclasses.replace(
+               theme, elements={"listing": Listing, "schedule": Schedule}
            )
 
 5. Users install your package and reference the theme by name:

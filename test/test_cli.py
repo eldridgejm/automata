@@ -492,7 +492,7 @@ import json
 from pathlib import Path
 
 from automata.extensions import Extension
-from automata.publish import Change
+from automata.publish import Change, Strategy
 
 
 def _recording(build_dir, config, project_dir, *, dry_run=False):
@@ -505,12 +505,7 @@ def _recording(build_dir, config, project_dir, *, dry_run=False):
     return None
 
 
-def _register(args):
-    args.publishers["recording"] = _recording
-    return args
-
-
-extension = Extension(name="recorder", hooks={"on_register_publishers": _register})
+extension = Extension(name="recorder", publishers={"recording": Strategy(_recording)})
 """
 
 

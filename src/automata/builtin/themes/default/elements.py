@@ -51,10 +51,3 @@ class People(TemplateElement):
 
     template = "elements/people.html"
     schema = {"type": "list", "element_schema": GROUP_SCHEMA}
-
-
-elements = {
-    "date_pill": DatePill,
-    "people": People,
-    "button": Button,
-}

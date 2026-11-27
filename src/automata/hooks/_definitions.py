@@ -1,14 +1,10 @@
 """Definitions of all hooks used throughout automata."""
 
 import pathlib
-from dataclasses import dataclass, field
-from importlib.resources.abc import Traversable
-from typing import TYPE_CHECKING, Any, Optional, Union
+from dataclasses import dataclass
+from typing import Optional, Union
 
 from ._internals import HooksBase, ObserverHook, PipelineHook
-
-if TYPE_CHECKING:
-    from automata.website._elements import Element
 
 # materials hooks ======================================================================
 
@@ -156,26 +152,6 @@ class ExportHooks(HooksBase):
 
 # website hooks ========================================================================
 
-# collect ------------------------------------------------------------------------------
-
-
-@dataclass
-class WebsiteInputs:
-    """Accumulated website inputs gathered from extensions.
-
-    Extensions register hooks on ``on_render_collect`` to contribute
-    templates, static files, elements, and pages to the website when it is
-    rendered. A page's key is its path as if it were a file in the content
-    directory: ``notes/about.md`` is rendered as Markdown to
-    ``notes/about.html``, and ``notes/about.html`` isn't rendered as Markdown.
-    """
-
-    templates: dict[str, str] = field(default_factory=dict)
-    static_files: dict[str, "str | bytes | Traversable"] = field(default_factory=dict)
-    elements: dict[str, "type[Element]"] = field(default_factory=dict)
-    pages: dict[str, str] = field(default_factory=dict)
-
-
 # render -------------------------------------------------------------------------------
 
 
@@ -198,8 +174,8 @@ class RenderExtraPagesHookArgs:
 
     This is a pipeline hook that can add or change extra pages and files (in
     ``extra_content``) before pages are rendered. A ``str`` is a page, keyed as
-    in :attr:`WebsiteInputs.pages`; ``bytes`` and a ``pathlib.Path`` (a file to
-    copy) are written to their path as they are.
+    in :attr:`automata.extensions.Extension.pages`; ``bytes`` and a
+    ``pathlib.Path`` (a file to copy) are written to their path as they are.
     """
 
     build_directory: pathlib.Path
@@ -220,9 +196,6 @@ class RenderHooks(HooksBase):
     """Called before content is loaded from disk. Script hooks can use this
     to generate files into the content directory."""
 
-    on_render_collect: PipelineHook[WebsiteInputs]
-    """Called to gather website inputs (templates, static files, elements, etc.)."""
-
     on_render_extra_pages: PipelineHook[RenderExtraPagesHookArgs]
     """Called before pages are rendered. Can add or change extra pages."""
 
@@ -231,17 +204,6 @@ class RenderHooks(HooksBase):
 
 
 # publish hooks ========================================================================
-
-
-@dataclass
-class PublisherRegistryArgs:
-    """Mutable registry of publisher strategies.
-
-    Passed through the ``on_register_publishers`` pipeline hook so that
-    extensions can add custom publish strategies.
-    """
-
-    publishers: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -262,9 +224,6 @@ class PublishPostHookArgs:
 
 class PublishHooks(HooksBase):
     """Hooks for the publish/deploy phase."""
-
-    on_register_publishers: PipelineHook[PublisherRegistryArgs]
-    """Called to let extensions register custom publish strategies."""
 
     on_publish_pre: ObserverHook[PublishPreHookArgs]
     """Called before publishing begins."""

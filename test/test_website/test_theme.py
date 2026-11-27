@@ -4,23 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from automata.builtin.elements import Listing, Schedule
 from automata.exceptions import Error
 from automata.extensions import (
     THEMES_GROUP,
-    Extension,
     apply_extension,
     extension_from_directory,
     extension_from_entry_point,
 )
-from automata.hooks import RenderHooks, WebsiteInputs
-
-
-def _collect(ext: Extension) -> WebsiteInputs:
-    """Helper: apply extension to hooks, fire on_render_collect, return inputs."""
-    hooks = RenderHooks()
-    apply_extension(ext, hooks)
-    return hooks.on_render_collect(WebsiteInputs())
-
 
 # extension_from_directory =============================================================
 
@@ -40,15 +31,14 @@ def test_from_directory_reads_templates_and_static_files(tmp_path: Path) -> None
     (static_dir / "images" / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n")
 
     ext = extension_from_directory("test", theme_dir)
-    inputs = _collect(ext)
 
-    assert inputs.templates == {
+    assert ext.templates == {
         "index.html": "Index template",
         "partials/nav.html": "Nav template",
     }
-    assert set(inputs.static_files.keys()) == {"style.css", "images/logo.png"}
-    assert inputs.static_files["style.css"].read_text() == "body { color: black; }"
-    assert inputs.static_files["images/logo.png"].read_bytes() == b"\x89PNG\r\n\x1a\n"
+    assert set(ext.static_files.keys()) == {"style.css", "images/logo.png"}
+    assert ext.static_files["style.css"].read_text() == "body { color: black; }"
+    assert ext.static_files["images/logo.png"].read_bytes() == b"\x89PNG\r\n\x1a\n"
 
 
 def test_from_directory_skips_hidden_files_and_directories(
@@ -71,10 +61,9 @@ def test_from_directory_skips_hidden_files_and_directories(
     (static_dir / "visible.txt").write_text("Visible static")
 
     ext = extension_from_directory("test", theme_dir)
-    inputs = _collect(ext)
 
-    assert inputs.templates == {"visible.html": "Visible template"}
-    assert set(inputs.static_files.keys()) == {"visible.txt"}
+    assert ext.templates == {"visible.html": "Visible template"}
+    assert set(ext.static_files.keys()) == {"visible.txt"}
 
 
 def test_from_directory_allows_missing_static_directory(tmp_path: Path) -> None:
@@ -84,10 +73,9 @@ def test_from_directory_allows_missing_static_directory(tmp_path: Path) -> None:
     (templates_dir / "index.html").write_text("Index template")
 
     ext = extension_from_directory("test", theme_dir)
-    inputs = _collect(ext)
 
-    assert inputs.templates == {"index.html": "Index template"}
-    assert inputs.static_files == {}
+    assert ext.templates == {"index.html": "Index template"}
+    assert ext.static_files == {}
 
 
 def test_from_directory_requires_templates_directory(tmp_path: Path) -> None:
@@ -115,10 +103,27 @@ def test_default_theme_is_registered_as_a_theme() -> None:
     ext = extension_from_entry_point(
         "default", config=_DEFAULT_THEME_CONFIG, group=THEMES_GROUP
     )
-    inputs = _collect(ext)
 
     assert ext.name == "default"
-    assert "page.html" in inputs.templates
+    assert "page.html" in ext.templates
+
+
+def test_default_theme_declares_all_its_elements() -> None:
+    # it imports the built-in Listing and Schedule rather than depending on
+    # other extensions
+    ext = extension_from_entry_point(
+        "default", config=_DEFAULT_THEME_CONFIG, group=THEMES_GROUP
+    )
+
+    assert sorted(ext.elements) == [
+        "button",
+        "date_pill",
+        "listing",
+        "people",
+        "schedule",
+    ]
+    assert ext.elements["listing"] is Listing
+    assert ext.elements["schedule"] is Schedule
 
 
 def test_default_theme_titles_are_optional() -> None:
@@ -162,10 +167,9 @@ def test_from_directory_allows_missing_templates_when_not_required(tmp_path) -> 
     (static_dir / "style.css").write_text("body {}")
 
     ext = extension_from_directory("test", theme_dir, require_templates=False)
-    inputs = _collect(ext)
 
-    assert inputs.templates == {}
-    assert "style.css" in inputs.static_files
+    assert ext.templates == {}
+    assert "style.css" in ext.static_files
 
 
 # schema.json loading ==========================================================
@@ -254,8 +258,8 @@ def test_from_directory_works_without_hooks_dir(tmp_path: Path) -> None:
 
     ext = extension_from_directory("test", theme_dir)
 
-    # only on_render_collect should be present (no script hooks)
-    assert list(ext.hooks.keys()) == ["on_render_collect"]
+    # its templates are a field, so it has no hooks
+    assert ext.hooks == {}
 
 
 def test_from_directory_ignores_empty_hook_scripts(tmp_path: Path) -> None:
@@ -290,12 +294,12 @@ def test_from_directory_raises_on_hook_script_for_pipeline_hook(tmp_path: Path) 
     theme_dir = tmp_path / "theme"
     (theme_dir / "templates").mkdir(parents=True)
     (theme_dir / "hooks").mkdir()
-    (theme_dir / "hooks" / "on_render_collect").write_text("cat > /dev/null")
+    (theme_dir / "hooks" / "on_render_extra_pages").write_text("cat > /dev/null")
 
     with pytest.raises(Error) as excinfo:
         extension_from_directory("test", theme_dir)
 
-    assert "on_render_collect" in str(excinfo.value)
+    assert "on_render_extra_pages" in str(excinfo.value)
 
 
 def test_from_directory_loads_renamed_hook_scripts(tmp_path: Path) -> None:

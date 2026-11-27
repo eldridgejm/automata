@@ -141,23 +141,32 @@ messages with pytest's ``caplog`` rather than by replacing a logger.
 Writing tests for extensions
 ----------------------------
 
-To test an extension's ``on_render_collect`` hook:
+An extension's templates, static files, elements and pages are data, so a test
+reads them, or combines them with others as rendering does:
 
 .. code-block:: python
 
-    from automata.extensions import Extension, apply_extension
-    from automata.hooks import RenderHooks, WebsiteInputs
+    from automata.extensions import website_inputs
 
-    def test_my_extension():
-        ext = Extension(
-            name="test",
-            hooks={"on_render_collect": my_collect_fn},
-        )
+    def test_my_extension_overrides_the_theme():
+        inputs = website_inputs([theme, make_extension({})])
+
+        assert inputs.templates["parts/head-custom.html"] == "<meta ...>"
+
+To test a hook, register the extension's hooks on fresh hooks and fire it:
+
+.. code-block:: python
+
+    from automata.extensions import apply_extension
+    from automata.hooks import RenderHooks, RenderPostHookArgs
+
+    def test_my_extension_runs_after_rendering(tmp_path):
         hooks = RenderHooks()
-        apply_extension(ext, hooks)
+        apply_extension(make_extension({}), hooks)
 
-        inputs = hooks.on_render_collect(WebsiteInputs())
-        assert "page.html" in inputs.templates
+        hooks.on_render_post(RenderPostHookArgs(build_directory=tmp_path))
+
+        assert (tmp_path / "style.min.css").exists()
 
 To test website generation with a custom theme:
 
