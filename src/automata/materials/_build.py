@@ -20,6 +20,7 @@ from automata.hooks import (
     BuildArtifactSuccessHookArgs,
     BuildHooks,
     BuildMaterialsNodeHookArgs,
+    BuildWaitingHookArgs,
 )
 
 from ..util.resolution import local_time, now
@@ -322,6 +323,8 @@ class _Builder:
         self.busy: set[Any] = set()
         # set once a recipe fails: no more are started
         self.stopping = False
+        # whether the wait for the recipes running has been announced
+        self.announced = False
 
     def build(self) -> list[BuiltArtifact | None]:
         with (
@@ -336,6 +339,7 @@ class _Builder:
                 # that none is left half done
                 self.stopping = True
                 try:
+                    self._announce_wait()
                     self._wait_for_running()
                 except BaseException:
                     self._stop()
@@ -440,6 +444,20 @@ class _Builder:
         if task.error is not None:
             task.error.key_path[:] = task.key_path
             self.stopping = True
+            self._announce_wait()
+
+    def _announce_wait(self) -> None:
+        """Say (once) that, the build having failed, it waits for the recipes
+        still running, if there are any."""
+        if self.announced or not self.running:
+            return
+        self.announced = True
+        running = [t for t in self.tasks if t in self.running.values()]
+        self.hooks.on_build_waiting_for_recipes(
+            BuildWaitingHookArgs(
+                running=[_artifact_to_hook_args(t.artifact) for t in running]
+            )
+        )
 
     def _output_to_describe(self, task: _Task) -> str | None:
         # with verbose, the output is shown in full, so an error points to it
@@ -631,9 +649,9 @@ def build(
     and in the order of the materials, as when building them one at a time,
     but for ``on_build_artifact_recipe``, which fires just before each recipe
     starts. If a recipe fails, no more are started; those running are let
-    finish, and then the failure that comes first in the order of the
-    materials is raised. If the build is interrupted (e.g. by Ctrl-C), the
-    recipes running are stopped.
+    finish (``on_build_waiting_for_recipes`` says which), and then the
+    failure that comes first in the order of the materials is raised. If the
+    build is interrupted (e.g. by Ctrl-C), the recipes running are stopped.
 
     If an artifact is encountered that isn't an instance of :class:`UnbuiltArtifact`,
     an exception is raised.

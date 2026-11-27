@@ -278,6 +278,7 @@ class _BuildProgress:
             (hooks.on_build_artifact_missing, "missing"),
         ]:
             hook.register()(self._skipper(reason))
+        hooks.on_build_waiting_for_recipes.register()(self._waiting)
         hooks.on_export_node.register()(lambda args: self._exporting())
         hooks.on_render_pre.register()(lambda args: self._rendering())
         hooks.on_render_post.register()(lambda args: self._done())
@@ -343,6 +344,19 @@ class _BuildProgress:
         workdir = escape(_relative_path(args.workdir))
         self.echo(f"  [dim]in working directory: {workdir}[/]")
         self.echo(f"  [dim]$ {escape(args.recipe)}[/]")
+
+    def _waiting(self, args: Any) -> None:
+        """Say that the build failed, and waits for the recipes running."""
+        n = len(args.running)
+        names = ", ".join(
+            escape(_relative_path(r.workdir / r.path)) for r in args.running
+        )
+        still = "recipe still running" if n == 1 else "recipes still running"
+        self.echo(
+            f"[bold red]✗[/] A recipe failed: waiting for {n} {still} to "
+            f"finish [dim]({names})[/]…"
+        )
+        self._show(f"Waiting for {_counted(n, 'recipe')} to finish…")
 
     def _built(self) -> None:
         self.built += 1

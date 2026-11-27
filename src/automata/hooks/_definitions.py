@@ -83,6 +83,15 @@ class BuildArtifactRecipeDoneHookArgs:
     output: Union[str, None]
 
 
+@dataclass
+class BuildWaitingHookArgs:
+    """Argument passed when the build waits for the recipes running, after a
+    failure."""
+
+    # the recipes still running, in the order of the materials
+    running: list[BuildArtifactHookArgs]
+
+
 class BuildHooks(HooksBase):
     """Hooks for the build-materials step (fired once per node or artifact)."""
 
@@ -109,6 +118,11 @@ class BuildHooks(HooksBase):
 
     on_build_artifact_success: ObserverHook[BuildArtifactSuccessHookArgs]
     """Called when a build succeeds."""
+
+    on_build_waiting_for_recipes: ObserverHook[BuildWaitingHookArgs]
+    """Called once, when the build has failed (a recipe failed, say) while
+    other recipes are still running: no more are started, and the build waits
+    for these to finish before raising the failure."""
 
 
 # export -------------------------------------------------------------------------------

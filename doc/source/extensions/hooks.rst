@@ -167,12 +167,18 @@ node or artifact (not once per site build):
   ``returncode`` and ``output`` (stdout and stderr together, or ``null`` if it
   went straight to the terminal, with ``--verbose --jobs 1``).
 - ``on_build_artifact_success`` --- called when an artifact has been built.
+- ``on_build_waiting_for_recipes`` --- called once, when the build has failed
+  (a recipe failed, say) while other recipes are still running, with those
+  recipes (``running``, each like ``on_build_artifact_recipe``'s argument):
+  no more are started, and the build waits for these to finish before
+  raising the failure.
 
 Recipes run several at once (see ``build.jobs`` in :doc:`/guide/configuration`),
 but the build hooks are all called from the thread that runs the build, one at
 a time, and in the order of the materials, as if the materials were built one
 at a time: all but ``on_build_artifact_recipe``, which is called as each recipe
-starts (so, for example, a later publication's may come before an earlier
+starts, and ``on_build_waiting_for_recipes``, which is called as soon as the
+build has failed (so, for example, a later publication's may come before an earlier
 one's ``on_build_artifact_success``).
 
 Export hooks (``ExportHooks``):

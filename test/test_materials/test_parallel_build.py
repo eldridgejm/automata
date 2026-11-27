@@ -62,6 +62,7 @@ def _recording_hooks() -> tuple[BuildHooks, list]:
         "on_build_artifact_recipe",
         "on_build_artifact_recipe_done",
         "on_build_artifact_success",
+        "on_build_waiting_for_recipes",
     ]:
         getattr(hooks, name).register()(
             lambda args, name=name: calls.append((name, args))
@@ -408,6 +409,42 @@ def test_after_a_failure_no_new_recipes_start_but_running_ones_finish(tmp_path):
     assert (homeworks / "02" / "slow.pdf").exists()
     assert not (homeworks / "01" / "after.pdf").exists()
     assert not (homeworks / "03" / "later.pdf").exists()
+
+
+def test_after_a_failure_the_wait_for_running_recipes_is_announced(tmp_path):
+    # given: a failure while two other recipes are still running
+    hooks, calls = _recording_hooks()
+    universe = _universe(
+        tmp_path,
+        {
+            "homeworks": {
+                "01": {"a.pdf": "sleep 0.5; touch a.pdf"},
+                "02": {"b.pdf": "sleep 0.5; touch b.pdf"},
+                "03": {"c.pdf": "exit 1"},
+            }
+        },
+    )
+
+    # when
+    with raises(BuildError):
+        automata.materials.build(universe, jobs=3, hooks=hooks)
+
+    # then: once, naming them, before they finished
+    (waiting,) = [a for name, a in calls if name == "on_build_waiting_for_recipes"]
+    assert sorted(
+        str((r.workdir / r.path).relative_to(tmp_path)) for r in waiting.running
+    ) == ["homeworks/01/a.pdf", "homeworks/02/b.pdf"]
+    assert (tmp_path / "homeworks" / "01" / "a.pdf").exists()
+
+
+def test_a_failure_with_nothing_running_announces_no_wait(tmp_path):
+    hooks, calls = _recording_hooks()
+    universe = _universe(tmp_path, {"homeworks": {"01": {"a.pdf": "exit 1"}}})
+
+    with raises(BuildError):
+        automata.materials.build(universe, jobs=3, hooks=hooks)
+
+    assert not [a for name, a in calls if name == "on_build_waiting_for_recipes"]
 
 
 def test_a_failure_stops_recipes_that_come_before_it_but_havent_started(tmp_path):

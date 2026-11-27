@@ -148,6 +148,33 @@ def test_verbose_parallel_build_names_each_recipe_just_before_its_output(project
     ) in result.output
 
 
+def test_after_a_failure_build_says_it_is_waiting_for_the_recipes_running(project):
+    # given: a recipe that fails while another is running
+    for name, recipe in [
+        ("01-slow", "sleep 0.5; touch notes.pdf"),
+        ("02-bad", "exit 1"),
+    ]:
+        pub = project / "notes" / name
+        pub.mkdir(parents=True)
+        (pub / "publication.yaml").write_text(
+            f"metadata: {{}}\nartifacts:\n  notes.pdf:\n    recipe: {recipe}\n"
+        )
+    (project / "notes" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts: [notes.pdf]\n"
+    )
+
+    # when
+    result = runner.invoke(app, ["build", "--jobs", "2"])
+
+    # then
+    assert result.exit_code == 1
+    assert (
+        "A recipe failed: waiting for 1 recipe still running to finish "
+        "(notes/01-slow/notes.pdf)…"
+    ) in result.output
+    assert "Building notes/02-bad/notes.pdf failed" in result.output
+
+
 def _set_build_jobs(project, jobs):
     config = project / "automata.yaml"
     config.write_text(config.read_text() + f"\nbuild:\n  jobs: {jobs}\n")

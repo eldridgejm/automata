@@ -83,8 +83,14 @@ Options:
   ``build.jobs`` in ``automata.yaml``; by default, one per CPU). The recipes
   of one publication still run one at a time, in order. ``--jobs 1`` builds
   the materials one at a time, in order. If a recipe fails, no more are
-  started; those running are let finish, and then the failure is reported (if
-  several failed, the first in the order of the materials). Interrupted (with
+  started, and those still running are let finish, rather than stopped
+  halfway, which can take a while; automata says which it is waiting for::
+
+      ✗ A recipe failed: waiting for 2 recipes still running to finish
+      (lectures/03-time_complexity-pt_II/slides.pdf, lectures/04-expected_time/slides.pdf)…
+
+  Then the failure is reported (if several failed, the first in the order of
+  the materials). Interrupted (with
   Ctrl-C), automata stops the recipes running. The other commands that build
   the materials accept it too.
 

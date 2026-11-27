@@ -224,7 +224,9 @@ How the materials are built. Optional.
     overrides it (see :doc:`/reference/cli`). However many run at once, the
     same artifacts are built and skipped, and the build hooks fire in the same
     order, but for ``on_build_artifact_recipe`` (see
-    :doc:`/extensions/hooks`).
+    :doc:`/extensions/hooks`). If a recipe fails, no more are started, and
+    automata waits for those still running to finish (saying which) before
+    reporting the failure.
 
 
 ``website``
