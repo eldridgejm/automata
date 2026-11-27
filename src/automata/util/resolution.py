@@ -167,21 +167,19 @@ def explain(
         return error.reason
     if error.name in deferred_names:
         return only_in_a_template(error.name, in_page)
-    # smartconfig gives "Did you mean", with the same rule as automata used
-    # (difflib's closest match)
-    if difflib.get_close_matches(error.name, error.available, n=1):
-        return error.reason
-    if located is not None and located.use is not None:
-        # the value is written in the template !use copies, and is evaluated
-        # here; a !template here would be inside that template
+    # a value copied with !use is written in the template it copies, so that is
+    # where to look; unless the name has a close match, when smartconfig's
+    # reason says "Did you mean" (by the same rule: difflib's closest match)
+    if (
+        located is not None
+        and located.use is not None
+        and not difflib.get_close_matches(error.name, error.available, n=1)
+    ):
         return (
             f"'{error.name}' is undefined. (It is in {located.use}, which is "
             "copied here with !use.)"
         )
-    # Every field that can be a template is declared as one, and its value
-    # isn't evaluated when the file is read; so this value is in a field that
-    # can't be, and a !template here wouldn't help. smartconfig's reason lists
-    # the names available.
+    # smartconfig's reason, with "Did you mean" or the names available
     return error.reason
 
 
