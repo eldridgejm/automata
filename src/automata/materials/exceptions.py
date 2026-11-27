@@ -3,6 +3,7 @@
 import pathlib
 
 from ..exceptions import Error as _Error
+from ..util.resolution import describe_config_error
 
 
 class MaterialsError(_Error):
@@ -50,8 +51,6 @@ class DiscoveryError(MaterialsError):
         cls, reason: str, keypath: tuple, path: pathlib.Path, line: int | None = None
     ) -> "DiscoveryError":
         """An error about the value at *keypath* (on *line*) in the file at *path*."""
-        from ..util.resolution import describe_config_error
-
         return cls(
             describe_config_error(reason, keypath),
             path,
