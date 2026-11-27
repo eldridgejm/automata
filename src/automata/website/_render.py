@@ -115,29 +115,26 @@ def _load_materials(
     )
 
 
-def _write_static_files(
-    static_files: dict[str, str | bytes | Traversable],
+def _write_files(
+    files: Mapping[str, str | bytes | Traversable],
     build_directory: pathlib.Path,
 ) -> None:
-    """Write static files to the build directory.
+    """Write files to the build directory, keyed by their path in it.
 
-    Handles three types of static file content:
-    - str: written as text
-    - bytes: written as binary
-    - Traversable (or any object with read_bytes()): read then written as binary
+    A str is written as text and bytes as they are; anything else (a
+    Traversable, or a pathlib.Path) is a file whose bytes are copied.
 
     """
-    for static_path, static_content in static_files.items():
-        output_path = build_directory / static_path
+    for relative_path, content in files.items():
+        output_path = build_directory / relative_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if isinstance(static_content, bytes):
-            output_path.write_bytes(static_content)
-        elif isinstance(static_content, str):
-            output_path.write_text(static_content)
+        if isinstance(content, bytes):
+            output_path.write_bytes(content)
+        elif isinstance(content, str):
+            output_path.write_text(content)
         else:
-            # Traversable - read and write bytes
-            output_path.write_bytes(static_content.read_bytes())
+            output_path.write_bytes(content.read_bytes())
 
 
 def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
@@ -492,21 +489,6 @@ def _process_pages(
         output_path.write_text(rendered)
 
 
-def _write_static_content(
-    static_content: dict[str, str | bytes],
-    build_directory: pathlib.Path,
-) -> None:
-    """Write user-provided static content to the build directory."""
-    for relative_path, content in static_content.items():
-        output_path = build_directory / relative_path
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if isinstance(content, bytes):
-            output_path.write_bytes(content)
-        else:
-            output_path.write_text(content)
-
-
 def render(
     build_directory: pathlib.Path,
     materials_directory: pathlib.Path,
@@ -634,7 +616,7 @@ def render(
 
     # set up jinja environment and write extension static files
     jinja_environment = _create_jinja_environment(inputs.templates)
-    _write_static_files(inputs.static_files, build_directory)
+    _write_files(inputs.static_files, build_directory)
 
     # load materials. Their artifact paths are rewritten for each page's base
     # path, so the given materials are copied rather than modified
@@ -676,18 +658,18 @@ def render(
         context_for,
         render_markdown,
     )
-    _write_static_content(static_content, build_directory)
+    _write_files(static_content, build_directory)
 
-    # write binary extra content from on_render_extra_pages hooks
-    if pre_args.extra_content:
-        binary_extra: dict[str, str | bytes] = {}
-        for key, value in pre_args.extra_content.items():
-            if isinstance(value, bytes):
-                binary_extra[key] = value
-            elif isinstance(value, pathlib.Path):
-                binary_extra[key] = value.read_bytes()
-        if binary_extra:
-            _write_static_content(binary_extra, build_directory)
+    # write the binary extra content (bytes, and files to copy) from
+    # on_render_extra_pages hooks; its pages were rendered above
+    _write_files(
+        {
+            key: value
+            for key, value in (pre_args.extra_content or {}).items()
+            if not isinstance(value, str)
+        },
+        build_directory,
+    )
 
     # finalize build
     _copy_materials_to_build(
