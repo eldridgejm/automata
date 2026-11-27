@@ -70,6 +70,8 @@ def _parse_current_time(value: str) -> datetime.datetime:
     Supports two formats:
     - ISO datetime: "2024-09-15T12:00:00"
     - Relative days: "+5" (5 days in future), "-3" (3 days in past)
+
+    Raises Error if *value* is neither.
     """
     try:
         n_days = int(value)
@@ -83,11 +85,11 @@ def _parse_current_time(value: str) -> datetime.datetime:
         # with an offset to it
         return datetime.datetime.fromisoformat(value)
     except ValueError:
-        raise ValueError(
+        raise Error(
             f'Invalid --current-time value: "{value}". '
             f'Expected ISO datetime (e.g., "2024-09-15T12:00:00") '
             f'or relative days (e.g., "+5" or "-3").'
-        )
+        ) from None
 
 
 def _get_current_time(
@@ -101,10 +103,7 @@ def _get_current_time(
     """
     if current_time is None:
         return None
-    try:
-        parsed = project.course_time(_parse_current_time(current_time))
-    except ValueError as e:
-        raise Error(str(e)) from None
+    parsed = project.course_time(_parse_current_time(current_time))
     _say(f"[yellow]Running as if it is currently[/] [bold]{parsed}[/]", err=True)
     return parsed
 
