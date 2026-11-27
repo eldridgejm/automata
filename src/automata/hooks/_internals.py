@@ -4,7 +4,7 @@ import dataclasses
 import json
 import subprocess
 from collections.abc import Callable
-from typing import Any, get_origin, get_type_hints
+from typing import get_origin, get_type_hints
 
 from ..exceptions import Error
 
@@ -122,26 +122,11 @@ class PipelineHook[T]:
         return args
 
 
-def _hydrate_hook(
-    cls: type, name: str, hook_type: type[ObserverHook[Any] | PipelineHook[Any]]
-) -> ObserverHook[Any] | PipelineHook[Any]:
-    """Create a fresh hook instance with the same config as the class template."""
-    template = getattr(cls, name, None)
-    if isinstance(template, ObserverHook):
-        return ObserverHook(
-            allow_shell=template.allow_shell,
-            serializer=template.serializer,
-        )
-    elif isinstance(template, PipelineHook):
-        return PipelineHook()
-    return hook_type()
-
-
 class HooksBase:
     """Base class for hook containers.
 
-    Subclasses define hooks as class attributes. Each instance gets its own
-    fresh hook instances with separate implementation lists.
+    Subclasses declare hooks as annotated class attributes. Each instance gets
+    its own fresh hook instances with separate implementation lists.
     """
 
     def __init__(self) -> None:
@@ -149,5 +134,4 @@ class HooksBase:
         for name, hint in hints.items():
             origin = get_origin(hint)
             if origin in (ObserverHook, PipelineHook):
-                hook = _hydrate_hook(type(self), name, origin)
-                setattr(self, name, hook)
+                setattr(self, name, origin())
