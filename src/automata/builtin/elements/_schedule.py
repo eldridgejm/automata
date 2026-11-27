@@ -71,94 +71,59 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
         The resource schema.
 
     """
-    title: smartconfig.types.Schema = {
-        "type": "string",
-        "nullable": True,
-        "default": None,
-    }
-    icon: smartconfig.types.Schema = {
+    nullable_string: smartconfig.types.Schema = {
         "type": "string",
         "nullable": True,
         "default": None,
     }
 
-    html: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {"type": STRING, "html": STRING},
-        "optional_keys": {"title": title, "icon": icon},
-    }
+    def resource(
+        required_keys: dict[str, Any], style: str | None = None
+    ) -> smartconfig.types.Schema:
+        """A resource's schema: its *required_keys* besides ``type``, and an
+        optional title and icon, and a style defaulting to *style* if given."""
+        optional_keys = {"title": nullable_string, "icon": nullable_string}
+        if style is not None:
+            optional_keys["style"] = {
+                "type": "string",
+                "nullable": True,
+                "default": style,
+            }
+        return {
+            "type": "dict",
+            "required_keys": {"type": STRING, **required_keys},
+            "optional_keys": optional_keys,
+        }
 
-    markdown: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {"type": STRING, "markdown": STRING},
-        "optional_keys": {"title": title, "icon": icon},
-    }
+    def list_of(required_keys: dict[str, Any]) -> smartconfig.types.Schema:
+        return {
+            "type": "list",
+            "element_schema": {"type": "dict", "required_keys": required_keys},
+        }
 
-    # a list of links; style is e.g. "bulleted", "numbered" or "buttons"
-    links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "links": {
-                "type": "list",
-                "element_schema": {
-                    "type": "dict",
-                    "required_keys": {"text": STRING, "url": STRING},
-                },
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "numbered"},
-        },
-    }
-
-    # a link per entry of a publication's metadata; each is a template of the link
-    metadata_links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "metadata_key_for_links": STRING,
-            "for_each_link": {
-                "type": "dict",
-                "required_keys": {"text": LINK_TEMPLATE, "url": LINK_TEMPLATE},
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "numbered"},
-        },
-    }
-
-    # links to the publication's artifacts; style is e.g. "bulleted", "numbered" or
-    # "buttons"
-    artifact_links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "links": {
-                "type": "list",
-                "element_schema": {
-                    "type": "dict",
-                    "required_keys": {"text": STRING, "artifact": STRING},
-                },
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "buttons"},
-        },
-    }
-
+    # a style is e.g. "bulleted", "numbered" or "buttons"
     schemas = {
-        "html": html,
-        "markdown": markdown,
-        "links": links,
-        "metadata_links": metadata_links,
-        "artifact_links": artifact_links,
+        "html": resource({"html": STRING}),
+        "markdown": resource({"markdown": STRING}),
+        "links": resource(
+            {"links": list_of({"text": STRING, "url": STRING})}, style="numbered"
+        ),
+        # a link per entry of a publication's metadata; each is a template of
+        # the link
+        "metadata_links": resource(
+            {
+                "metadata_key_for_links": STRING,
+                "for_each_link": {
+                    "type": "dict",
+                    "required_keys": {"text": LINK_TEMPLATE, "url": LINK_TEMPLATE},
+                },
+            },
+            style="numbered",
+        ),
+        # links to the publication's artifacts
+        "artifact_links": resource(
+            {"links": list_of({"text": STRING, "artifact": STRING})}, style="buttons"
+        ),
     }
 
     # called with the value as written, both when the configuration is resolved
