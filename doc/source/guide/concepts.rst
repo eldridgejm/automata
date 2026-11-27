@@ -92,3 +92,19 @@ value, write it with ``!splice``:
 
 A template (see :doc:`materials`) is used with ``!use`` instead. Error
 messages call these by their function names, ``__splice__`` and ``__use__``.
+
+A ``${ ... }`` in ``automata.yaml`` is filled in once, when the file is read.
+Some values can't be: a schedule entry's title is different for each lecture,
+and a calendar label for each publication. Such a value is written with
+``!template``, which leaves it as written, to be filled in later by whatever
+uses it, once each time, with names of its own (such as ``publication``):
+
+.. code-block:: yaml
+
+    title: !template "Lecture ${ publication.metadata.number }"
+
+Only values meant to be templates can be written this way: ``!template`` on
+any other value whose type is known, such as a schedule resource's ``icon``, is
+an error. Some values must be templates, and others can be either: a plain
+value is used as it is read. See :ref:`schedule-templates` for
+the schedule's, and :doc:`configuration` for the calendar's.

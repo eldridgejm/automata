@@ -171,9 +171,10 @@ Fields:
   order and each has access to a ``previous`` variable. Default: ``false``.
 
 Collections may also define **templates**: values shared by their
-publications, filled in for each publication that uses them. Write each one
-with ``!template``, so that it isn't filled in when ``collection.yaml`` is
-read; in it, ``this`` is the publication using the template:
+publications, filled in for each publication that uses them. Each one must be
+written with ``!template``, so that it isn't filled in when ``collection.yaml``
+is read (an entry without it is an error); in it, ``this`` is the publication
+using the template:
 
 .. code-block:: yaml
 
@@ -196,7 +197,17 @@ A publication uses a template with ``!use``, in place of the value:
         recipe: !use templates.recipe   # "latexmk -pdf hw3.tex"
 
 A template can also be a mapping (for instance, a publication's whole
-``artifacts``), used with overrides:
+``artifacts``), written with ``!template`` after its key:
+
+.. code-block:: yaml
+
+    templates:
+      artifacts: !template
+        homework.pdf:
+          recipe: "latexmk -pdf hw${ this.metadata.number }.tex"
+          ready: false
+
+A publication uses it, overriding some of its values:
 
 .. code-block:: yaml
 
@@ -207,7 +218,10 @@ A template can also be a mapping (for instance, a publication's whole
           ready: true
 
 Use templates with ``!use``. Interpolating one, as in
-``${ templates.title }``, is an error.
+``${ templates.title }``, is an error, and so is a ``!template`` inside a
+template (the whole template is already filled in later). Templates are used
+only while the materials are discovered: they aren't written to
+``materials.json``.
 
 
 ``publication.yaml``

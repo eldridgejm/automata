@@ -134,6 +134,62 @@ Each entry maps a collection to a display format:
           resources: [...]                 # what to show
 
 
+.. _schedule-templates:
+
+Templates and plain values
+--------------------------
+
+Most of an activity's values are different for each publication: lecture 2's
+title isn't lecture 3's. Write such a value with ``!template``, and the
+schedule fills it in once for every publication in the collection, with
+``publication`` being that publication:
+
+.. code-block:: yaml
+
+    title: !template "Lecture ${ publication.metadata.number }"
+
+A value written without ``!template`` is *plain*: it is read when
+``automata.yaml`` is read, like the rest of the configuration, and is the same
+for every publication. A ``${ ... }`` in it can refer to ``vars``, ``course``
+and the rest of ``automata.yaml``, but not to ``publication``, which doesn't
+exist yet; automata reports ``publication`` as undefined, and suggests writing
+the value with ``!template``. So ``title: Lab`` gives every activity the title
+"Lab", and ``title: "${ course.name } lecture"`` the course's name.
+
+These values can be written either way:
+
+- an activity's ``title``, ``start_displaying_on``, ``week_range_start``,
+  ``week_range_end`` and ``due_datetime``;
+- a resource's ``title``, and the ``html`` and ``markdown`` of ``html`` and
+  ``markdown`` resources;
+- the ``text`` and ``url`` of each link in a ``links`` resource;
+- an announcement's ``content``, whose template has no ``publication``:
+
+  .. code-block:: yaml
+
+      announcements:
+        - week: 3
+          content: !template |
+            See the [syllabus](${ url_for("syllabus.html") }) for the exam policy.
+
+The ``text`` and ``url`` under a ``metadata_links`` resource's
+``for_each_link`` must be written with ``!template``, since they are filled in
+once for each link (as ``link``). Everything else (``type``, ``icon``,
+``style``, ``metadata_key_for_links``, the links of an ``artifact_links``
+resource, ``week_topics``, ``events``, and so on) is plain, and is an error to
+write with ``!template``.
+
+A template is filled in when the site is built, and can use what a page can:
+``vars``, ``course``, ``materials``, ``elements``, ``url_for``, and so on (see
+:ref:`interpolation`). A template that becomes a date (like
+``start_displaying_on``) can be a phrase, such as
+``!template "2 days before ${ publication.metadata.released }"``. A mistake in
+a template, such as a misspelled name, is reported when the site is built, with
+the template's file and line and the publication it was being filled in for.
+The value it fills in is used as it is: a ``${`` in a publication's metadata is
+not filled in again.
+
+
 Resource types
 --------------
 
@@ -238,6 +294,12 @@ Activities not tied to a collection:
           - type: markdown
             markdown: |
               Complete the bonus exercise for extra credit.
+
+An extra activity has no publication, so it can use only the ``html``,
+``markdown`` and ``links`` resource types, and its values are usually plain.
+A value can still be written with ``!template``, to fill it in when the site is
+built: for instance, to use ``url_for`` or ``elements``, which plain values
+can't. ``publication`` isn't available in it.
 
 
 Icons

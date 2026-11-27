@@ -157,10 +157,13 @@ the schedule: under ``for_each_publication``, it fills in each template once
 for every lecture, with ``publication`` being that lecture. So lecture 2's entry
 is titled "Lecture 2: Linear Regression", and is shown starting on its date.
 
-If you leave out a ``!template``, automata reports that ``publication`` is
-undefined, and suggests adding it. (The materials don't need ``!template`` for
-``this`` and ``previous``: automata fills those in for each publication
-itself.)
+A value without ``!template``, like the slides' ``title: Slides``, is
+filled in when the file is read, and is the same for every lecture. If you
+leave out a ``!template`` where a value uses ``publication``, automata reports
+that ``publication`` is undefined, and suggests adding it. (The materials don't
+need ``!template`` for ``this`` and ``previous``: automata fills those in for
+each publication itself.) :ref:`schedule-templates` lists the values that can
+be templates.
 
 **5. Edit the syllabus.** ``automata init`` created two pages in
 ``website/content``: ``index.md``, the home page, which shows the schedule, and

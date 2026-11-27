@@ -262,9 +262,9 @@ aren't publications (exams without files, holidays, and so on).
 
 Under ``collections``, for each collection, ``dates`` maps metadata keys to
 labels: each publication with a date (or date and time) under the key gets an
-entry on that day. A label is written with ``!template``, and can use
-``publication``, ``vars`` and ``course``; without one, the entry is labeled like
-``hw01 due``. ``color`` (optional) is the collection's color; otherwise one is
+entry on that day. A label must be written with ``!template``, since it is
+filled in for each publication, and can use ``publication``, ``vars`` and
+``course``; with no label, the entry is labeled like ``hw01 due``. ``color`` (optional) is the collection's color; otherwise one is
 chosen from a palette:
 
 .. code-block:: yaml
@@ -309,8 +309,14 @@ several days gives its last day as ``end``:
 Collections and event groups are the calendar's *categories*: each has its own
 color and legend item, and ``automata calendar exams holidays`` shows only the
 categories named. So a group can't have the same name as a collection in the
-calendar. Labels can be written with ``!template``, and use ``vars`` and
-``course``.
+calendar. An event's label is a plain value, read with the rest of
+``automata.yaml`` (so it can refer to ``vars`` and ``course``, as in
+``"${ course.name } final"``); writing it with ``!template`` is an error.
+
+A mistake in the calendar's shape, such as a misspelled key or a label that
+isn't a template, is reported when ``automata.yaml`` is read, by any command.
+A mistake inside a label, such as a misspelled name, is reported by
+``automata calendar``, with the file and line of the label.
 
 
 Including external files

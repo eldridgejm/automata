@@ -181,3 +181,33 @@ configuration resolution. smartconfig provides:
 
 The ``util/resolution.py`` module wraps smartconfig's ``resolve()`` with
 automata-specific defaults (the ``__include__`` function for file inclusion).
+
+``automata.yaml`` is read in two passes (``read_config_with_source_map`` in
+``config.py``, called twice by ``Automata.__init__``), because
+``website.elements`` is resolved against the elements' schemas, and the
+elements are known only once the theme and extensions, configured by the rest
+of the file, are loaded:
+
+1. Read the file with ``website.elements`` left as written (wrapped as
+   ``__raw__``). Load the theme and extensions, apply them, and collect the
+   elements with ``on_render_collect``.
+2. Read the whole file again, in the course's time zone, with
+   ``website.elements`` resolved against a schema made of each element's
+   ``schema`` (``element_schemas`` in ``website/_elements.py``). An unknown
+   element name, or a configuration that doesn't match, is an error here,
+   whether or not a page uses the element. Template fields become
+   ``smartconfig.types.Template`` objects, located at
+   ``website.elements.<name>...``.
+
+The whole document is resolved at once in each pass, so that references
+between sections keep working. The configured
+elements are then not resolved again at render: ``render_website`` passes
+``element_configs_resolved=True`` to ``website.render``, and an element's
+template fields are filled in with ``evaluate`` (``website/_elements.py``),
+which gives a template the render context's fields and its own parameters.
+
+The ``calendar`` section has a static schema (``CALENDAR_SCHEMA`` in
+``config.py``), so its shape is checked in both passes; its collection labels
+are templates, filled in by ``automata calendar``. The ``materials`` section
+isn't resolved with the rest: each publication is resolved when the materials
+are discovered.

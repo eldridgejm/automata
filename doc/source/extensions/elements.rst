@@ -16,9 +16,16 @@ The simplest element is a class that inherits from ``Element``:
     from automata.website import Element
 
     class Greeting(Element):
+        schema = {"type": "any"}
+
         def __call__(self, config):
             name = config.get("name", "World")
             return f'<p class="greeting">Hello, {name}!</p>'
+
+Every element declares a ``schema``: the smartconfig schema of its
+configuration, or ``{"type": "any"}`` if it takes any configuration. Its entry
+in ``website.elements`` is checked against it when the project is loaded (see
+:ref:`element-configuration`), so an element class without one is an error.
 
 Usage in a page:
 
@@ -58,6 +65,116 @@ The template (provided by the theme or extension):
 ``TemplateElement`` handles schema validation and default application
 automatically. The resolved config is available in the template as
 ``element_config``.
+
+
+.. _element-configuration:
+
+Configuration and template fields
+---------------------------------
+
+An element's entry in ``website.elements`` is resolved against its schema once,
+when the project is loaded: ``automata.yaml`` is read a second time, once the
+theme and extensions (and so the elements) are known. Types are converted,
+defaults filled in, and mistakes reported with their file and line, whether or
+not a page uses the element. A ``${ ... }`` in a value is filled in then, from
+``automata.yaml`` (``vars``, ``course``, and so on), and the value isn't
+filled in again when the element is rendered. A configuration passed in a page,
+as in ``${ elements.badge({"label": "New"}) }``, is resolved when the element is
+called.
+
+A value that can only be known when the element is rendered (because it uses
+``publication``, say, or ``url_for``) is a *template field*, declared in the
+schema with one of two helpers from ``automata.website``:
+
+- ``template_field(inner, parameters=())``: the value must be written with
+  ``!template``; without it, reading ``automata.yaml`` fails with an error
+  saying to add it.
+- ``value_or_template(inner, parameters=())``: the value may be plain, read
+  when ``automata.yaml`` is read and resolved against ``inner``, or written with
+  ``!template``.
+
+``inner`` is the schema of the filled-in value (``{"type": "string"}``,
+``{"type": "date"}``, ...). ``parameters`` are the names the template is given
+besides the render context's, which every template field gets: ``materials``,
+``url_for``, ``elements``, ``current_time``, ``vars``, ``course``,
+``base_path``, ``frontmatter``, ``theme`` and ``extensions``
+(``automata.website.RENDER_CONTEXT_NAMES``). Further keyword arguments, such as
+``nullable`` and ``default``, are added to the schema. In the resolved
+configuration, a template field is a ``smartconfig.types.Template``, or (with
+``value_or_template``) a plain value. ``evaluate(value, context, **parameters)``
+gives the value either way: a plain value as it is, or the template filled in
+with the render context's fields and the given parameters. A mistake in the
+template raises ``automata.util.resolution.TemplateError``, located where the
+template was written.
+
+For example, an element listing a collection's deadlines, with a label for
+each publication:
+
+.. code-block:: python
+
+    from automata.website import (
+        TemplateElement,
+        evaluate,
+        template_field,
+        value_or_template,
+    )
+
+    class Deadlines(TemplateElement):
+        template = "elements/deadlines.html"
+        schema = {
+            "type": "dict",
+            "required_keys": {
+                "collection": {"type": "string"},
+                # different for each publication, so always a template
+                "label": template_field({"type": "string"}, ("publication",)),
+            },
+            "optional_keys": {
+                # plain, or a template filled in at render time
+                "heading": value_or_template({"type": "string"}, default="Deadlines"),
+            },
+        }
+
+        def template_vars(self, config):
+            collection = self.context.materials.collections[config["collection"]]
+            return {
+                **super().template_vars(config),
+                "heading": evaluate(config["heading"], self.context),
+                "labels": [
+                    evaluate(config["label"], self.context, publication=publication)
+                    for publication in collection.publications.values()
+                ],
+            }
+
+configured with:
+
+.. code-block:: yaml
+
+    website:
+      elements:
+        deadlines:
+          collection: homeworks
+          heading: "${ course.name } deadlines"
+          label: !template "HW ${ publication.metadata.number }: ${ publication.metadata.due }"
+
+A few rules follow from templates being smartconfig templates:
+
+- A template is filled in only with its parameters: it can't refer to the
+  configuration's other keys, nor to other names of ``automata.yaml`` except
+  through ``vars`` and ``course``.
+- A template whose value is a mapping can refer to its own keys by name, so its
+  top-level keys can't be named like a parameter (``publication``, ``vars``,
+  ``url_for``, ...). Such a key is an error when ``automata.yaml`` is read.
+- Templates don't nest: a ``!template`` inside a template is an error.
+- A ``${`` in a filled-in value (a publication's metadata, say) is not filled
+  in again.
+- In an element whose schema is ``{"type": "any"}``, a ``!template`` value is
+  a template with no parameters, which ``evaluate`` can't fill in. Declare a
+  template field for it instead.
+
+Element templates used to have a ``resolve()`` helper, which filled in a
+``${ ... }`` in a value a second time, at render. It has been removed, and
+calling it is an error: declare a template field instead, and use the
+evaluated value directly in the template.
 
 
 Registering elements as an extension
@@ -138,6 +255,7 @@ construction. This gives access to:
 
 - ``self.context.materials`` --- the materials universe
 - ``self.context.vars`` --- the ``vars`` section of ``automata.yaml``
+- ``self.context.course`` --- the ``course`` section of ``automata.yaml``
 - ``self.context.url_for`` --- URL generation
 - ``self.context.current_time`` --- the current datetime
 - ``self.context.base_path`` --- the site's base URL path
