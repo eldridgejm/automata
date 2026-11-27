@@ -6,10 +6,14 @@ repository given by its URL. The gh-pages strategy is this, for a GitHub
 repository's ``gh-pages`` branch.
 """
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,12 +25,66 @@ from ._options import check_options
 _STATUSES: dict[str, Status] = {"A": "added", "M": "modified", "D": "deleted"}
 
 
+def prepare(
+    config: dict[str, Any],
+    project_directory: Path,
+    *,
+    dry_run: bool = False,
+) -> "Checkout":
+    """Start fetching the branch :func:`publish` will publish to, so that it
+    can be fetched while the site builds.
+
+    The configuration (and, unless *dry_run*, the commit identity) is checked
+    at once; the fetch runs in the background, and its errors are raised by
+    :func:`publish`. Pass the result to :func:`publish` as *prepared*, and
+    close it afterwards (it is a context manager).
+
+    Raises
+    ------
+    automata.exceptions.Error
+        If the configuration is wrong (see :func:`publish`), or no commit
+        identity can be found.
+
+    """
+    url, source = _repository(config, project_directory)
+    if not dry_run:
+        identity(config, project_directory, "git")
+    return Checkout(url, source, config["branch"], "git")
+
+
+def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, str]:
+    """The URL of the repository the git strategy's *config* publishes to, and
+    how errors describe it, after checking the config."""
+    check_options(
+        "git",
+        config,
+        ("branch", "message", "remote", "url", "user_email", "user_name"),
+    )
+    if "remote" in config and "url" in config:
+        raise Error(
+            'The git publish strategy takes "remote" (a remote of the project\'s git '
+            'repository) or "url" (any repository), not both.'
+        )
+    if "branch" not in config:
+        raise Error(
+            'The git publish strategy needs a "branch" to publish to (whose '
+            "contents it replaces)."
+        )
+    if "url" in config:
+        url = relative_to(project_directory, config["url"])
+        return url, url
+    remote = config.get("remote", "origin")
+    url = remote_url(remote, project_directory, "git")
+    return url, f'remote "{remote}" ({url})'
+
+
 def publish(
     build_directory: Path,
     config: dict[str, Any],
     project_directory: Path,
     *,
     dry_run: bool = False,
+    prepared: "Checkout | None" = None,
 ) -> list[Change]:
     """Replace the contents of a branch of a git repository with the built site.
 
@@ -54,6 +112,9 @@ def publish(
     dry_run : bool
         Instead of publishing, return what publishing would change (see
         :func:`push`).
+    prepared : Checkout | None
+        The branch, already being fetched by :func:`prepare` with the same
+        *config*; by default, it is fetched now.
 
     Returns
     -------
@@ -67,66 +128,207 @@ def publish(
         publishing fails.
 
     """
-    check_options(
-        "git",
-        config,
-        ("branch", "message", "remote", "url", "user_email", "user_name"),
-    )
-    if "remote" in config and "url" in config:
-        raise Error(
-            'The git publish strategy takes "remote" (a remote of the project\'s git '
-            'repository) or "url" (any repository), not both.'
-        )
-    if "branch" not in config:
-        raise Error(
-            'The git publish strategy needs a "branch" to publish to (whose '
-            "contents it replaces)."
-        )
-    if "url" in config:
-        url = relative_to(project_directory, config["url"])
-        source = url
-    else:
-        remote = config.get("remote", "origin")
-        url = remote_url(remote, project_directory, "git")
-        source = f'remote "{remote}" ({url})'
+    if prepared is None:
+        with prepare(config, project_directory, dry_run=dry_run) as checkout:
+            return publish(
+                build_directory,
+                config,
+                project_directory,
+                dry_run=dry_run,
+                prepared=checkout,
+            )
     return push(
         build_directory,
         project_directory,
-        url=url,
-        source=source,
-        branch=config["branch"],
+        prepared,
         message=config.get("message", "Publish the site"),
         config=config,
-        strategy="git",
         dry_run=dry_run,
     )
+
+
+class Checkout:
+    """A temporary repository into which *branch* of the repository at *url*
+    is fetched, in a background thread, ready for :func:`push`.
+
+    Only the branch's latest commit and its trees are fetched, not its history
+    or file contents, and the tree is put in the index (not the working tree).
+    A branch that doesn't exist becomes an orphan branch, to be made by the
+    push; but only one that doesn't exist: if the repository can't be read,
+    :meth:`wait` raises, and nothing is pushed.
+
+    *source* describes the repository in errors (e.g. ``remote "origin"
+    (<url>)``), and *strategy* names the strategy publishing. Commands are
+    started with *popen* (default :class:`subprocess.Popen`; tests pass a
+    fake).
+
+    :meth:`close` stops the fetch, if it is still running, and removes the
+    repository; a ``with`` block closes it on leaving.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        source: str,
+        branch: str,
+        strategy: str,
+        *,
+        popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+    ):
+        self.url = url
+        self.source = source
+        self.branch = branch
+        self.strategy = strategy
+        self.directory = Path(tempfile.mkdtemp(prefix="automata-publish-"))
+        # the branch's commit when it was fetched, or "" if it didn't exist
+        self.fetched = ""
+        self._popen = popen
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen | None = None
+        self._closed = False
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._fetch, daemon=True)
+        self._thread.start()
+
+    def __enter__(self) -> "Checkout":
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def wait(self) -> None:
+        """Wait for the fetch to finish, raising its error if it failed."""
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+
+    def close(self) -> None:
+        """Stop the fetch if it is running, and remove the repository."""
+        with self._lock:
+            self._closed = True
+            if self._process is not None:
+                _stop(self._process)
+        self._thread.join()
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+    def run(self, *args: str) -> subprocess.CompletedProcess:
+        """Run a command in the repository, raising an Error if it fails."""
+        result = self._run(*args)
+        if result.returncode != 0:
+            raise Error(
+                f"{self.strategy} publishing failed: `{' '.join(args)}` exited "
+                f"with status {result.returncode}: {result.stderr.strip()}"
+            )
+        return result
+
+    def _run(self, *args: str) -> subprocess.CompletedProcess:
+        with self._lock:
+            if self._closed:
+                raise _Closed()
+            # in a session of its own, so that stopping it stops the processes
+            # it starts (e.g. ssh)
+            process = self._popen(
+                list(args),
+                cwd=self.directory,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+            self._process = process
+        try:
+            stdout, stderr = process.communicate()
+        finally:
+            with self._lock:
+                self._process = None
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+
+    def _fetch(self) -> None:
+        try:
+            self.run("git", "init")
+            self.run("git", "remote", "add", "origin", self.url)
+
+            # Check whether the branch exists. Only a branch that doesn't exist
+            # may start over as an orphan: if the remote can't be read, the
+            # push would replace the branch's history.
+            listed = self._run(
+                "git", "ls-remote", "--heads", "origin", f"refs/heads/{self.branch}"
+            )
+            if listed.returncode != 0:
+                raise Error(
+                    f"{self.strategy} publishing could not read branch "
+                    f'"{self.branch}" from {self.source}: {listed.stderr.strip()}'
+                )
+            if listed.stdout.strip():
+                # Fetch only the branch's latest commit and its trees, not the
+                # file contents (blobs) or history: comparing the site needs
+                # only the paths and hashes in the trees, and downloading the
+                # files is slow. A server that can't filter sends everything
+                # instead.
+                self.run(
+                    "git",
+                    "fetch",
+                    "--depth",
+                    "1",
+                    "--filter=blob:none",
+                    "origin",
+                    self.branch,
+                )
+                # Put the branch's tree in the index but nothing in the working
+                # tree (which would need the blobs). The build copied in by
+                # push() then becomes the whole working tree, and `git add -A`
+                # stages deletions for paths it lacks.
+                self.run("git", "symbolic-ref", "HEAD", f"refs/heads/{self.branch}")
+                self.run("git", "reset", "--quiet", "FETCH_HEAD")
+                self.fetched = self.run("git", "rev-parse", "FETCH_HEAD").stdout.strip()
+            else:
+                # Branch doesn't exist yet — start with an orphan
+                self.run("git", "checkout", "--orphan", self.branch)
+        except BaseException as error:  # raised by wait(), in the main thread
+            self._error = error
+
+
+class _Closed(Exception):
+    """Raised in a Checkout's fetch when the Checkout has been closed."""
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """Stop *process* and the processes it started (its session)."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
 
 
 def push(
     build_directory: Path,
     project_directory: Path,
-    url: str,
-    source: str,
-    branch: str,
+    checkout: Checkout,
     message: str,
     config: dict[str, Any],
-    strategy: str,
     dry_run: bool = False,
 ) -> list[Change]:
-    """Replace the contents of *branch* of the repository at *url* with the
+    """Replace the contents of the branch fetched into *checkout* with the
     build directory, in a single commit (none if nothing changed), and return
     the changes the commit made, in order of path.
 
     If *dry_run*, everything is done short of committing and pushing (the
-    branch is fetched, but the repository is left as it is), and the changes
-    the commit would make are returned; no identity is needed.
+    repository is left as it is), and the changes the commit would make are
+    returned; no identity is needed.
 
-    *source* describes the repository in errors (e.g. ``remote "origin"
-    (<url>)``), and *strategy* names the strategy publishing. The commit's
-    message is *message*, and its author is ``user_name`` and ``user_email``
-    from *config*, or else the project's git identity (``git config user.name``
-    and ``user.email``, local or global), or else the ``GIT_COMMITTER_NAME``
-    and ``GIT_COMMITTER_EMAIL`` environment variables.
+    The commit's message is *message*, and its author is ``user_name`` and
+    ``user_email`` from *config*, or else the project's git identity (``git
+    config user.name`` and ``user.email``, local or global), or else the
+    ``GIT_COMMITTER_NAME`` and ``GIT_COMMITTER_EMAIL`` environment variables.
+
+    The push replaces the branch only if it is still as it was fetched (or
+    still doesn't exist), so commits pushed since then aren't lost.
 
     Raises
     ------
@@ -135,98 +337,50 @@ def push(
         command fails.
 
     """
+    strategy, branch, tmp = checkout.strategy, checkout.branch, checkout.directory
     if not dry_run:
-        user_name, user_email = _identity(config, project_directory, strategy)
+        user_name, user_email = identity(config, project_directory, strategy)
 
-    def _run(*args, **kw):
-        result = subprocess.run(args, capture_output=True, text=True, **kw)
-        if result.returncode != 0:
-            raise Error(
-                f"{strategy} publishing failed: `{' '.join(args)}` exited with "
-                f"status {result.returncode}: {result.stderr.strip()}"
-            )
-        return result
+    checkout.wait()
 
-    # Work in a temporary directory so we don't disturb the working tree
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
+    # Copy build contents into the temp repo. A .git in the build directory
+    # (e.g. if it is a checkout) would replace the temp repo's.
+    shutil.copytree(
+        build_directory,
+        tmp,
+        dirs_exist_ok=True,
+        ignore=lambda directory, names: (
+            [".git"] if Path(directory) == Path(build_directory) else []
+        ),
+    )
 
-        # Initialize a fresh repo and fetch just the target branch (if it exists)
-        _run("git", "init", cwd=tmp)
-        _run("git", "remote", "add", "origin", url, cwd=tmp)
+    # Commit and push
+    checkout.run("git", "add", "-A")
 
-        # Check whether the branch exists. Only a branch that doesn't exist may
-        # start over as an orphan: if the remote can't be read, the force-push
-        # below would replace the branch's history.
-        listed = subprocess.run(
-            ["git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"],
-            cwd=tmp,
-            capture_output=True,
-            text=True,
-        )
-        if listed.returncode != 0:
-            raise Error(
-                f'{strategy} publishing could not read branch "{branch}" from '
-                f"{source}: {listed.stderr.strip()}"
-            )
-        if listed.stdout.strip():
-            # Fetch only the branch's latest commit and its trees, not the
-            # file contents (blobs) or history: comparing the site needs only
-            # the paths and hashes in the trees, and downloading the files is
-            # slow. A server that can't filter sends everything instead.
-            _run(
-                "git",
-                "fetch",
-                "--depth",
-                "1",
-                "--filter=blob:none",
-                "origin",
-                branch,
-                cwd=tmp,
-            )
-            # Put the branch's tree in the index but nothing in the working
-            # tree (which would need the blobs). The build copied in below
-            # then becomes the whole working tree, and `git add -A` stages
-            # deletions for paths it lacks.
-            _run("git", "symbolic-ref", "HEAD", f"refs/heads/{branch}", cwd=tmp)
-            _run("git", "reset", "--quiet", "FETCH_HEAD", cwd=tmp)
-        else:
-            # Branch doesn't exist yet — start with an orphan
-            _run("git", "checkout", "--orphan", branch, cwd=tmp)
+    staged = checkout.run(
+        "git", "diff", "--cached", "--name-status", "--no-renames", "-z"
+    )
+    changes = _staged_changes(staged.stdout)
+    if dry_run or not changes:
+        return changes
 
-        # Copy build contents into the temp repo. A .git in the build directory
-        # (e.g. if it is a checkout) would replace the temp repo's.
-        shutil.copytree(
-            build_directory,
-            tmp,
-            dirs_exist_ok=True,
-            ignore=lambda directory, names: (
-                [".git"] if Path(directory) == Path(build_directory) else []
-            ),
-        )
-
-        # Commit and push
-        _run("git", "add", "-A", cwd=tmp)
-
-        staged = _run(
-            "git", "diff", "--cached", "--name-status", "--no-renames", "-z", cwd=tmp
-        )
-        changes = _staged_changes(staged.stdout)
-        if dry_run or not changes:
-            return changes
-
-        _run(
-            "git",
-            "-c",
-            f"user.name={user_name}",
-            "-c",
-            f"user.email={user_email}",
-            "commit",
-            "-m",
-            message,
-            cwd=tmp,
-        )
-        _run("git", "push", "origin", branch, "--force", cwd=tmp)
+    checkout.run(
+        "git",
+        "-c",
+        f"user.name={user_name}",
+        "-c",
+        f"user.email={user_email}",
+        "commit",
+        "-m",
+        message,
+    )
+    checkout.run(
+        "git",
+        "push",
+        f"--force-with-lease=refs/heads/{branch}:{checkout.fetched}",
+        "origin",
+        branch,
+    )
     return changes
 
 
@@ -242,7 +396,7 @@ def _staged_changes(listed: str) -> list[Change]:
     return sorted(changes, key=lambda change: change.path)
 
 
-def _identity(
+def identity(
     config: dict[str, Any], project_directory: Path, strategy: str
 ) -> tuple[str, str]:
     """The name and email to commit with (see :func:`push`)."""

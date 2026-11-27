@@ -12,7 +12,7 @@ from typing import Any
 
 from ..exceptions import Error
 from ._changes import Change
-from ._git import push, remote_url
+from ._git import Checkout, identity, push, remote_url
 from ._options import check_options
 
 # where GitHub repositories are pushed to, over SSH
@@ -31,6 +31,7 @@ def publish(
     github: str = GITHUB,
     *,
     dry_run: bool = False,
+    prepared: Checkout | None = None,
 ) -> list[Change]:
     """Deploy the built site to GitHub Pages.
 
@@ -60,6 +61,9 @@ def publish(
     dry_run : bool
         Instead of publishing, return what publishing would change (see
         :func:`automata.publish._git.push`).
+    prepared : Checkout | None
+        The branch, already being fetched by :func:`prepare` with the same
+        *config*; by default, it is fetched now.
 
     Returns
     -------
@@ -71,6 +75,43 @@ def publish(
     automata.exceptions.Error
         If ``repository`` isn't like ``org/name``, no commit identity can be
         found, or publishing fails.
+
+    """
+    if prepared is None:
+        with prepare(config, project_directory, github, dry_run=dry_run) as checkout:
+            return publish(
+                build_directory,
+                config,
+                project_directory,
+                dry_run=dry_run,
+                prepared=checkout,
+            )
+    return push(
+        build_directory,
+        project_directory,
+        prepared,
+        message=config.get("message", "Deploy to GitHub Pages"),
+        config=config,
+        dry_run=dry_run,
+    )
+
+
+def prepare(
+    config: dict[str, Any],
+    project_directory: Path,
+    github: str = GITHUB,
+    *,
+    dry_run: bool = False,
+) -> Checkout:
+    """Start fetching the branch :func:`publish` will publish to, so that it
+    can be fetched while the site builds (see
+    :func:`automata.publish._git.prepare`).
+
+    Raises
+    ------
+    automata.exceptions.Error
+        If the configuration is wrong (see :func:`publish`), or no commit
+        identity can be found.
 
     """
     check_options(
@@ -94,14 +135,6 @@ def publish(
     else:
         url = remote_url("origin", project_directory, "gh-pages")
         source = f'remote "origin" ({url})'
-    return push(
-        build_directory,
-        project_directory,
-        url=url,
-        source=source,
-        branch=config.get("branch", "gh-pages"),
-        message=config.get("message", "Deploy to GitHub Pages"),
-        config=config,
-        strategy="gh-pages",
-        dry_run=dry_run,
-    )
+    if not dry_run:
+        identity(config, project_directory, "gh-pages")
+    return Checkout(url, source, config.get("branch", "gh-pages"), "gh-pages")

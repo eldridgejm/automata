@@ -82,6 +82,12 @@ Built-in strategies:
   is set --- typical on a fresh CI machine --- publishing stops with an error
   saying how to set one; on GitHub Actions, setting ``user_name`` and
   ``user_email`` as above is the simplest fix.
+
+  The config and identity are checked before the site is built, and the
+  branch is fetched while it builds; an error fetching it (no network, say)
+  is reported once the site is built. The push replaces the branch only if it
+  is still as it was fetched, so a commit pushed to it in the meantime isn't
+  lost: publishing stops with an error instead, and can be run again.
 - ``rsync`` --- mirrors the build directory to ``host:remote_path`` over SSH,
   deleting files on the server that are no longer in the build, so withdrawn
   materials and deleted pages don't linger. Requires ``rsync`` to be installed.
@@ -102,6 +108,14 @@ or ``None`` if it doesn't say. To support ``--dry-run``, it also takes a
 ``dry_run`` keyword argument, and when that is ``True``, it publishes nothing
 and returns the list of changes it would make. (A strategy without
 ``dry_run`` can't do a dry run.)
+
+A strategy can start work that doesn't need the built site before the site is
+built, as git fetches its branch: give the function a ``prepare`` attribute,
+called before building as ``prepare(config, project_directory,
+dry_run=dry_run)``, that returns a context manager. The strategy is then
+called with what the context manager gives (its ``__enter__``'s result) as
+its ``prepared`` keyword argument, and the context manager is exited at the
+end, even if building or publishing failed.
 
 .. code-block:: python
 

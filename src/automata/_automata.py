@@ -1,5 +1,6 @@
 """Public API for working with an automata project."""
 
+import contextlib
 import datetime
 import functools
 import re
@@ -42,6 +43,7 @@ from .materials import (
 )
 from .materials._filter import ArtifactType, Predicate
 from .publish import PublishResult, supports_dry_run
+from .publish import registry as publish_registry
 from .util.resolution import local_time, now, times_in
 from .util.yaml import SourceMap
 from .website import load_content_directory
@@ -309,7 +311,12 @@ class Automata:
         """Run the full pipeline and deploy the built site.
 
         Checks the target and strategy names, calls :meth:`build`, then invokes
-        the configured publish strategy (or strategies).
+        the configured publish strategy (or strategies). What a strategy can do
+        without the built site is started before building, and done while the
+        site builds: the gh-pages and git strategies check their config and
+        fetch the branch they publish to (errors in the config are raised
+        before building; errors fetching, after, when the target is published
+        to).
 
         For a dry run, nothing is published: each target's strategy does
         everything a publish does short of publishing (the gh-pages and git
@@ -346,39 +353,54 @@ class Automata:
 
         """
         targets, publishers = self._publish_targets(target, dry_run=dry_run)
-
-        self.build(current_time=current_time, verbose=verbose)
-
         build_dir = self.path / self.config.website.build_directory
 
-        results = {}
-        for name, entry in targets.items():
-            strategy_name = entry["strategy"]
-            strategy_config = entry.get("config", {})
-
-            if dry_run:
-                changes = publishers[name](
-                    build_dir, strategy_config, self.path, dry_run=True
-                )
-            else:
-                self.hooks.on_publish_pre(
-                    PublishPreHookArgs(
-                        build_directory=build_dir, strategy=strategy_name
+        with contextlib.ExitStack() as preparations:
+            # start what each strategy can do without the built site (e.g.
+            # fetching the branch published to) while the site builds
+            prepared = {}
+            for name, entry in targets.items():
+                prepare = publish_registry.preparer(publishers[name])
+                if prepare is not None:
+                    prepared[name] = preparations.enter_context(
+                        prepare(entry.get("config", {}), self.path, dry_run=dry_run)
                     )
-                )
-                changes = publishers[name](build_dir, strategy_config, self.path)
-                self.hooks.on_publish_post(
-                    PublishPostHookArgs(
-                        build_directory=build_dir, strategy=strategy_name
-                    )
+
+            self.build(current_time=current_time, verbose=verbose)
+
+            results = {}
+            for name, entry in targets.items():
+                strategy_name = entry["strategy"]
+                strategy_config = entry.get("config", {})
+                options: dict[str, Any] = (
+                    {"prepared": prepared[name]} if name in prepared else {}
                 )
 
-            results[name] = PublishResult(
-                target=name,
-                strategy=strategy_name,
-                dry_run=dry_run,
-                changes=None if changes is None else list(changes),
-            )
+                if dry_run:
+                    changes = publishers[name](
+                        build_dir, strategy_config, self.path, dry_run=True, **options
+                    )
+                else:
+                    self.hooks.on_publish_pre(
+                        PublishPreHookArgs(
+                            build_directory=build_dir, strategy=strategy_name
+                        )
+                    )
+                    changes = publishers[name](
+                        build_dir, strategy_config, self.path, **options
+                    )
+                    self.hooks.on_publish_post(
+                        PublishPostHookArgs(
+                            build_directory=build_dir, strategy=strategy_name
+                        )
+                    )
+
+                results[name] = PublishResult(
+                    target=name,
+                    strategy=strategy_name,
+                    dry_run=dry_run,
+                    changes=None if changes is None else list(changes),
+                )
         return results
 
     def _publish_targets(

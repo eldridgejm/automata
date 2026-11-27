@@ -91,6 +91,136 @@ def test_init_initializes_hooks(project_dir):
     assert a.hooks is not None
 
 
+# preparing to publish while building ==================================================
+
+
+def _record_preparing_publishes(project):
+    """Register a 'recording' strategy that prepares before the build (as git
+    fetches its branch); return its log. Each preparation is a context manager
+    whose exit is logged as "close"."""
+    log = []
+    build_directory = project.path / "_build"
+
+    @contextlib.contextmanager
+    def prepare(config, project_dir, *, dry_run=False):
+        log.append(("prepare", config["label"], dry_run, build_directory.exists()))
+        try:
+            yield f"prepared {config['label']}"
+        finally:
+            log.append(("close", config["label"]))
+
+    def recording(build_dir, config, project_dir, *, dry_run=False, prepared=None):
+        log.append(("publish", config["label"], dry_run, prepared))
+        return []
+
+    recording.prepare = prepare  # type: ignore[attr-defined]
+
+    @project.hooks.on_register_publishers.register()
+    def add_recording(args):
+        args.publishers["recording"] = recording
+        return args
+
+    @project.hooks.on_publish_pre.register()
+    def pre(args):
+        log.append(("pre", args.strategy))
+
+    @project.hooks.on_publish_post.register()
+    def post(args):
+        log.append(("post", args.strategy))
+
+    return log
+
+
+def test_publish_prepares_every_target_before_building(project_dir):
+    # given
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    # when
+    project.publish()
+
+    # then: both are prepared before the build (which makes _build), each is
+    # published with its preparation between the publish hooks, and each
+    # preparation is closed at the end
+    assert log == [
+        ("prepare", "one", False, False),
+        ("prepare", "two", False, False),
+        ("pre", "recording"),
+        ("publish", "one", False, "prepared one"),
+        ("post", "recording"),
+        ("pre", "recording"),
+        ("publish", "two", False, "prepared two"),
+        ("post", "recording"),
+        ("close", "two"),
+        ("close", "one"),
+    ]
+
+
+def test_a_dry_run_prepares_for_a_dry_run(project_dir):
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    project.publish("second", dry_run=True)
+
+    assert log == [
+        ("prepare", "two", True, False),
+        ("publish", "two", True, "prepared two"),
+        ("close", "two"),
+    ]
+
+
+def test_a_failed_build_closes_the_preparations_and_reports_the_build_error(
+    project_dir,
+):
+    # given: a build that fails
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    @project.hooks.on_render_pre.register()
+    def fail(args):
+        raise Error("the build broke")
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish()
+
+    # then: nothing is published, and every preparation is closed
+    assert str(excinfo.value) == "the build broke"
+    assert log == [
+        ("prepare", "one", False, False),
+        ("prepare", "two", False, False),
+        ("close", "two"),
+        ("close", "one"),
+    ]
+
+
+def test_a_failed_preparation_closes_the_ones_before_it(project_dir):
+    # given: the second target's preparation fails (e.g. its config is wrong)
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+    prepare = project._publishers()["recording"].prepare
+
+    def failing_for_two(config, project_dir, *, dry_run=False):
+        if config["label"] == "two":
+            raise Error("two is misconfigured")
+        return prepare(config, project_dir, dry_run=dry_run)
+
+    project._publishers()["recording"].prepare = failing_for_two
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish()
+
+    # then: before building
+    assert str(excinfo.value) == "two is misconfigured"
+    assert log == [("prepare", "one", False, False), ("close", "one")]
+    assert not (project_dir / "_build").exists()
+
+
 # discover() ===========================================================================
 
 
