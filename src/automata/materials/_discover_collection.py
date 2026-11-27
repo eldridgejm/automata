@@ -110,39 +110,6 @@ COLLECTION_SCHEMA = {
 }
 
 
-def _validate_metadata_schema(
-    metadata_schema: Optional[Mapping[str, str]],
-    source: pathlib.Path,
-):
-    """Ensures that the publication metadata schema provided is valid.
-
-    If the function runs without raising an exception, the schema is valid.
-    Otherwise, it raises a DiscoveryError.
-
-    Parameters
-    ----------
-    metadata_schema : Optional[Mapping[str, str]]
-        The metadata schema to validate. If the schema is None, this function
-        automatically returns.
-    source : Path
-        The file that the data was read from, used for error messages.
-
-    Raises
-    ------
-    DiscoveryError
-        If the metadata schema is invalid.
-
-    """
-    if metadata_schema is None:
-        return
-
-    try:
-        smartconfig.validate_schema({"type": "dict", **metadata_schema})
-    except smartconfig.exceptions.InvalidSchemaError as exc:
-        keypath = ("publication_schema", "metadata_schema", *exc.keypath)
-        raise DiscoveryError.at(exc.reason, keypath, source) from None
-
-
 def parse_collection(
     raw_contents: dict,
     *,
@@ -212,7 +179,14 @@ def parse_collection(
         )
         raise DiscoveryError.at(reason, tuple(exc.keypath), source) from None
 
-    _validate_metadata_schema(resolved["publication_schema"]["metadata_schema"], source)
+    # the schema each publication's metadata is resolved with must be valid
+    metadata_schema = resolved["publication_schema"]["metadata_schema"]
+    if metadata_schema is not None:
+        try:
+            smartconfig.validate_schema({"type": "dict", **metadata_schema})
+        except smartconfig.exceptions.InvalidSchemaError as exc:
+            keypath = ("publication_schema", "metadata_schema", *exc.keypath)
+            raise DiscoveryError.at(exc.reason, keypath, source) from None
 
     publication_schema = PublicationSchema(**resolved["publication_schema"])
     templates = resolved.get("templates")
