@@ -205,13 +205,6 @@ class _Task:
     error: BuildError | None = None
 
 
-@dataclasses.dataclass
-class _Node:
-    """A node of the tree, for its on_build_materials_node hook."""
-
-    hook_args: BuildMaterialsNodeHookArgs
-
-
 def _skip_reason(
     artifact: UnbuiltArtifact,
     ignore_release_time: bool,
@@ -233,11 +226,12 @@ def _plan(
     node: Any,
     key_path: list[str],
     publication: Any,
-    steps: list[_Node | _Task],
+    steps: list[BuildMaterialsNodeHookArgs | _Task],
     skip: Any,
 ) -> None:
     """Add the steps of building *node* to *steps*, in the order a serial build
-    takes them."""
+    takes them: its tasks, and, before each node, its on_build_materials_node
+    hook's arguments."""
     if isinstance(node, UnbuiltArtifact):
         task = _Task(artifact=node, key_path=key_path, skip=skip(node))
         # (an artifact built on its own is its own group)
@@ -250,9 +244,7 @@ def _plan(
         if isinstance(child, (BuiltArtifact, ExportedArtifact)):
             raise ValueError("Cannot build an already built artifact.")
         assert isinstance(child, (Collection, Publication, UnbuiltArtifact))
-        steps.append(
-            _Node(BuildMaterialsNodeHookArgs(child_key, node_type_name(child)))
-        )
+        steps.append(BuildMaterialsNodeHookArgs(child_key, node_type_name(child)))
         # (a key of "." names no level of the path)
         child_path = key_path if child_key == "." else [*key_path, child_key]
         _plan(child, child_path, publication, steps, skip)
@@ -299,7 +291,7 @@ class _Builder:
 
     def __init__(
         self,
-        steps: list[_Node | _Task],
+        steps: list[BuildMaterialsNodeHookArgs | _Task],
         *,
         jobs: int,
         verbose: bool,
@@ -354,10 +346,10 @@ class _Builder:
     def tasks_in_order(self) -> Iterator[_Task]:
         """The tasks, in order, firing the hooks of the nodes between them."""
         for step in self.steps:
-            if isinstance(step, _Node):
-                self.hooks.on_build_materials_node(step.hook_args)
-            else:
+            if isinstance(step, _Task):
                 yield step
+            else:
+                self.hooks.on_build_materials_node(step)
 
     # scheduling -----------------------------------------------------------------------
 
@@ -670,7 +662,7 @@ def build(
     def skip(artifact: UnbuiltArtifact) -> str | None:
         return _skip_reason(artifact, ignore_release_time, ignore_ready, current_time)
 
-    steps: list[_Node | _Task] = []
+    steps: list[BuildMaterialsNodeHookArgs | _Task] = []
     _plan(root, [], None, steps, skip)
     tasks = [step for step in steps if isinstance(step, _Task)]
     _group_tasks(tasks)
