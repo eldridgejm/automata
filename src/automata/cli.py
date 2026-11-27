@@ -26,7 +26,7 @@ from ._status import Status
 from ._template import render_publication_template
 from .config import CONFIGURATION_FILENAME, course_variables, find_config
 from .exceptions import Error
-from .extensions import ScriptCommand
+from .extensions import Extension
 from .extensions._apply import all_extensions
 from .materials import Publication, serialize
 from .materials._build import output_is_live, resolve_jobs
@@ -149,34 +149,23 @@ def _find_project_root() -> pathlib.Path | None:
     return None if config_path is None else config_path.parent
 
 
-# the project main() loaded (to find its extensions' commands), which the
-# commands reuse rather than loading it again
-_startup_project: Automata | None = None
-
-
 def _project(jobs: int | None = None) -> Automata:
     """Load the project enclosing the current directory, raising Error if it can't.
 
-    Searches upward from the current directory for automata.yaml (unless
-    main() already loaded the project), and says (on stderr) which project is
-    used when it is not the current directory. If *jobs* (the --jobs option) is
-    given, the materials are built with that many recipes at once, whatever
-    ``build.jobs`` says.
+    Searches upward from the current directory for automata.yaml, and says (on
+    stderr) which project is used when it is not the current directory. If
+    *jobs* (the --jobs option) is given, the materials are built with that many
+    recipes at once, whatever ``build.jobs`` says.
     """
-    if _startup_project is not None:
-        project = _startup_project
-        if project.path != pathlib.Path.cwd():
-            typer.echo(f"Using project at {project.path}", err=True)
-    else:
-        root = _find_project_root()
-        if root is None:
-            raise Error(
-                f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
-                f"parent directory."
-            )
-        if root != pathlib.Path.cwd():
-            typer.echo(f"Using project at {root}", err=True)
-        project = Automata(root)
+    root = _find_project_root()
+    if root is None:
+        raise Error(
+            f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
+            f"parent directory."
+        )
+    if root != pathlib.Path.cwd():
+        typer.echo(f"Using project at {root}", err=True)
+    project = Automata(root)
 
     if jobs is not None:
         project.config.build.jobs = jobs
@@ -1173,89 +1162,46 @@ def _builtin_command_names() -> set[str]:
     return names | {group.name for group in app.registered_groups if group.name}
 
 
-def _check_command_names(extension: str, path: list[str], command: Any) -> None:
-    """Check the name at the end of *path* (a command's, or a group's), and
-    those of the group's commands, if *command* is a group."""
-    name = " ".join(path)
-    if not re.fullmatch(r"[a-z][a-z0-9-]*", path[-1]):
+_COMMAND_NAME = re.compile(r"[a-z][a-z0-9-]*")
+
+
+def _extension_group(extension: Extension, project: Automata) -> typer.Typer:
+    """The group of *extension*'s commands (``automata EXTENSION NAME``),
+    raising Error if a name is bad."""
+    if not _COMMAND_NAME.fullmatch(extension.name):
         raise Error(
-            f'Extension "{extension}" adds a command named "{name}": command '
-            f"names must be lowercase letters, digits and hyphens, starting with "
-            f"a letter."
+            f'Extension "{extension.name}" adds commands, but its name can\'t be '
+            f"a command's: command names are lowercase letters, digits and "
+            f"hyphens, starting with a letter. Rename the extension."
         )
-    if isinstance(command, dict):
-        subcommands = {key: value for key, value in command.items() if key != "__doc__"}
-        if not subcommands:
+    if extension.name in _builtin_command_names():
+        raise Error(
+            f'Extension "{extension.name}" adds commands as "automata '
+            f'{extension.name}", but automata has a command of that name. Rename '
+            f"the extension."
+        )
+    group = typer.Typer(
+        no_args_is_help=True,
+        help=extension.help or f'Commands from extension "{extension.name}".',
+    )
+    for name, command in extension.commands.items():
+        if not _COMMAND_NAME.fullmatch(name):
             raise Error(
-                f'Extension "{extension}" adds an empty command group "{name}".'
+                f'Extension "{extension.name}" adds a command named "{name}": '
+                f"command names are lowercase letters, digits and hyphens, "
+                f"starting with a letter."
             )
-        for subname, subcommand in subcommands.items():
-            _check_command_names(extension, [*path, subname], subcommand)
-
-
-def _extension_commands(project: Automata) -> dict[str, tuple[str, Any]]:
-    """The commands (and groups of them) the project's extensions add, by
-    name, with the name of the extension adding each."""
-    builtins = _builtin_command_names()
-    commands: dict[str, tuple[str, Any]] = {}
-    extensions = all_extensions([project.theme, *project.extensions])
-    for extension in extensions.values():
-        for name, command in extension.commands.items():
-            _check_command_names(extension.name, [name], command)
-            if name in builtins:
-                raise Error(
-                    f'Extension "{extension.name}" adds a command named "{name}", '
-                    f"but automata has a command of that name. Rename it."
-                )
-            if name in commands:
-                raise Error(
-                    f'Extensions "{commands[name][0]}" and "{extension.name}" both '
-                    f'add a command named "{name}". Rename one.'
-                )
-            commands[name] = (extension.name, command)
-    return commands
+        _add_extension_command(group, name, command, project)
+    return group
 
 
 def _add_extension_command(
-    target: typer.Typer,
-    name: str,
-    extension: str,
-    command: Any,
-    project: Automata,
-    panel: str | None = "Extensions",
+    group: typer.Typer, name: str, command: Callable, project: Automata
 ) -> None:
-    """Add an extension's command to *target*: a function, a script, or a
-    group of commands (a dict of them, with its help under "__doc__")."""
-    if isinstance(command, dict):
-        group = typer.Typer(
-            no_args_is_help=True,
-            help=command.get("__doc__") or f'Commands from extension "{extension}".',
-        )
-        for subname, subcommand in command.items():
-            if subname != "__doc__":
-                _add_extension_command(
-                    group, subname, extension, subcommand, project, panel=None
-                )
-        target.add_typer(group, name=name, rich_help_panel=panel)
-        return
-
-    if isinstance(command, ScriptCommand):
-        # the command line's arguments (and options, and --help) all go to it
-        def run_script(ctx: typer.Context) -> None:
-            raise typer.Exit(command(ctx.args))
-
-        target.command(
-            name,
-            help=command.help or f'Run extension "{extension}"\'s {name} command.',
-            context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-            add_help_option=False,
-            rich_help_panel=panel,
-        )(run_script)
-        return
-
+    """Add an extension's command (a function) to *group*."""
     # a parameter named "project" is given the project, rather than being an
     # option
-    signature = inspect.signature(command)
+    signature = inspect.signature(command, eval_str=True)
     takes_project = "project" in signature.parameters
 
     @functools.wraps(command)
@@ -1268,30 +1214,22 @@ def _add_extension_command(
             _error(str(e))
             raise typer.Exit(code=1)
 
-    if takes_project:
-        run.__signature__ = signature.replace(  # type: ignore[attr-defined]
-            parameters=[p for p in signature.parameters.values() if p.name != "project"]
-        )
-        run.__annotations__ = {
-            key: value
-            for key, value in getattr(command, "__annotations__", {}).items()
-            if key != "project"
-        }
-    target.command(name, rich_help_panel=panel)(run)
+    # Typer reads the signature and annotations; on Python 3.14, wraps copies
+    # __annotate__ rather than __annotations__, so they are set here (resolved,
+    # in case the extension postpones them)
+    parameters = [p for p in signature.parameters.values() if p.name != "project"]
+    run.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
+    run.__annotations__ = {
+        p.name: p.annotation for p in parameters if p.annotation is not p.empty
+    }
+    group.command(name)(run)
 
 
 def app_for_directory(directory: pathlib.Path) -> tuple[typer.Typer, Error | None]:
     """The CLI for the project at or above *directory*: automata's commands,
-    and its extensions' commands. If the project or its extensions' commands
-    can't be loaded, only automata's commands, and the problem."""
-    full, _, problem = _load_app(directory)
-    return full, problem
-
-
-def _load_app(
-    directory: pathlib.Path,
-) -> tuple[typer.Typer, Automata | None, Error | None]:
-    """As :func:`app_for_directory`, and also the project, if it loaded."""
+    and a group of each of its extensions' commands. If the project or its
+    extensions' commands can't be loaded, only automata's commands, and the
+    problem."""
     full = typer.Typer(no_args_is_help=True)
     full.registered_commands = list(app.registered_commands)
     full.registered_groups = list(app.registered_groups)
@@ -1300,18 +1238,20 @@ def _load_app(
         problem = Error(
             f"No {CONFIGURATION_FILENAME} found in {directory} or any parent directory."
         )
-        return full, None, problem
+        return full, problem
     try:
         project = Automata(config_path.parent)
+        extensions = all_extensions([project.theme, *project.extensions])
+        groups = {
+            extension.name: _extension_group(extension, project)
+            for extension in extensions.values()
+            if extension.commands
+        }
     except Error as e:
-        return full, None, e
-    try:
-        commands = _extension_commands(project)
-    except Error as e:
-        return full, project, e
-    for name, (extension, command) in commands.items():
-        _add_extension_command(full, name, extension, command, project)
-    return full, project, None
+        return full, e
+    for name, group in groups.items():
+        full.add_typer(group, name=name, rich_help_panel="Extensions")
+    return full, None
 
 
 def requested_command(argv: list[str]) -> str | None:
@@ -1320,24 +1260,20 @@ def requested_command(argv: list[str]) -> str | None:
     return next((arg for arg in argv if not arg.startswith("-")), None)
 
 
-def main(argv: list[str] | None = None, cwd: pathlib.Path | None = None):
-    global _startup_project
+def main(argv: list[str] | None = None):
+    """Run the CLI. automata's own commands load the project themselves; only
+    another command (an extension's), or the help, loads the project's
+    extensions first, to add their commands."""
     argv = sys.argv[1:] if argv is None else argv
-    full, project, problem = _load_app(cwd or pathlib.Path.cwd())
     command = requested_command(argv)
-    if (
-        problem is not None
-        and command is not None
-        and command not in _builtin_command_names()
-    ):
-        # it may be an extension's command, which couldn't be loaded
-        _error(str(problem))
-        raise SystemExit(1)
-    _startup_project = project
-    try:
-        full(argv)
-    finally:
-        _startup_project = None
+    cli = app
+    if command not in _builtin_command_names():
+        cli, problem = app_for_directory(pathlib.Path.cwd())
+        if problem is not None and command is not None:
+            # it may be an extension's command, which couldn't be loaded
+            _error(str(problem))
+            raise SystemExit(1)
+    cli(argv)
 
 
 if __name__ == "__main__":
