@@ -7,12 +7,10 @@ import datetime
 from typing import TYPE_CHECKING, Any
 
 import jinja2
-import smartconfig.exceptions
 
-from .config import CONFIGURATION_FILENAME
 from .exceptions import Error
 from .hooks import WebsiteInputs
-from .util.resolution import describe_config_error, local_time, resolve
+from .util.resolution import local_time
 from .website import Page, load_content_directory
 from .website._frontmatter import FrontmatterError, read_frontmatter
 
@@ -28,7 +26,9 @@ class Problem:
     ----------
     area : str
         What has the problem: ``"configuration"``, ``"materials"``,
-        ``"pages"``, ``"templates"``, ``"elements"``, or ``"publish"``.
+        ``"pages"``, ``"templates"``, or ``"publish"``. (Problems in
+        ``website.elements`` are found when the project is read, like any in
+        ``automata.yaml``.)
     message : str
         The problem, as the command that would fail on it reports it.
 
@@ -48,7 +48,6 @@ def run_checks(project: Automata, current_time: datetime.datetime) -> list[Probl
     problems += _check_pages(project)
     inputs = project.hooks.on_render_collect(WebsiteInputs())
     problems += _check_templates(inputs)
-    problems += _check_elements(project, inputs)
     problems += _check_publish(project)
     return problems
 
@@ -157,7 +156,7 @@ def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
     return None
 
 
-# templates and elements ===============================================================
+# templates ============================================================================
 
 
 def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
@@ -176,39 +175,6 @@ def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
             problems.append(
                 Problem("templates", f"template {name}, line {e.lineno}: {e.message}")
             )
-    return problems
-
-
-def _check_elements(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
-    """Problems in website.elements: unknown elements, and configurations that
-    don't match their element's schema (whether or not a page uses them)."""
-    configs = project.config.website.elements
-    unknown = sorted(set(configs) - set(inputs.elements))
-    problems = []
-    if unknown:
-        available = ", ".join(sorted(inputs.elements)) or "none"
-        problems.append(
-            Problem(
-                "elements",
-                f"website.elements configures unknown element(s): "
-                f"{', '.join(unknown)}. Available elements: {available}.",
-            )
-        )
-
-    for name, config in configs.items():
-        schema = getattr(inputs.elements.get(name), "schema", None)
-        if schema is None:
-            continue
-        try:
-            resolve(config, schema)
-        except smartconfig.exceptions.ResolutionError as e:
-            message = describe_config_error(
-                e.reason,
-                ("website", "elements", name, *e.keypath),
-                file=project.path / CONFIGURATION_FILENAME,
-                source_map=project.source_map,
-            )
-            problems.append(Problem("elements", message))
     return problems
 
 

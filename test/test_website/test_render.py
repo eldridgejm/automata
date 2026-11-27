@@ -3,6 +3,7 @@ import shutil
 import jinja2
 import pytest
 from pytest import fixture, raises
+from smartconfig.types import Template
 
 import automata.website
 from automata.exceptions import Error
@@ -19,6 +20,7 @@ from automata.hooks import (
     RenderPostHookArgs,
     WebsiteInputs,
 )
+from automata.util.resolution import evaluate_template
 from automata.util.yaml import parse_yaml_with_source_map
 
 
@@ -1367,6 +1369,78 @@ def test_configured_element_errors_give_the_file_and_line_of_the_config(
     assert str(excinfo.value) == (
         f"{source}:1: {config_file}:4: website.elements.badge.label: Expected a "
         "string, but got a list."
+    )
+
+
+def test_pre_resolved_configured_configs_are_not_resolved_again(tmpsite):
+    # Automata resolves website.elements when it reads automata.yaml
+    tmpsite.make_page("index.html", "${ elements.badge() }")
+
+    _render(
+        tmpsite,
+        hooks=_badge_hooks(),
+        element_configs={"badge": {"label": "${ nobody }", "tone": "info"}},
+        element_configs_resolved=True,
+    )
+
+    output = tmpsite.get_output("index.html")
+    assert '<span class="badge info">${ nobody }</span>' in output
+
+
+def test_pre_resolved_configs_do_not_apply_to_configs_passed_in_a_page(tmpsite):
+    tmpsite.make_page("index.html", '${ elements.badge({"label": "${ 2 + 3 }"}) }')
+
+    _render(
+        tmpsite,
+        hooks=_badge_hooks(),
+        element_configs={"badge": {"label": "From YAML", "tone": "warning"}},
+        element_configs_resolved=True,
+    )
+
+    output = tmpsite.get_output("index.html")
+    assert '<span class="badge info">5</span>' in output
+
+
+def test_a_template_error_in_a_pre_resolved_config_is_located_once(tmpsite, tmp_path):
+    # the template was read from automata.yaml, so its keypath is already
+    # website.elements.<name>...
+    config_file = tmp_path / "automata.yaml"
+    _, source_map = parse_yaml_with_source_map(
+        'website:\n  elements:\n    note:\n      text: !template "${ nope }"\n',
+        source=config_file,
+    )
+    text = Template(
+        "${ nope }",
+        {"type": "string"},
+        keypath=("website", "elements", "note", "text"),
+    )
+
+    class Note(automata.website.BasicElement):
+        schema = {"type": "dict", "required_keys": {"text": {"type": "any"}}}
+
+        def render(self, config):
+            return evaluate_template(config["text"], {})
+
+    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
+        inputs.templates["page.html"] = "${ content }"
+        inputs.elements["note"] = Note
+        return inputs
+
+    hooks = RenderHooks()
+    apply_extension(Extension(name="t", hooks={"on_render_collect": collect}), hooks)
+    tmpsite.make_page("index.md", "${ elements.note() }")
+    source = tmpsite.content_directory / "index.md"
+
+    message = _page_error(
+        tmpsite,
+        hooks=hooks,
+        element_configs={"note": {"text": text}},
+        element_configs_resolved=True,
+        config_source_map=source_map,
+    )
+
+    assert message.startswith(
+        f"{source}:1: {config_file}:4: website.elements.note.text: 'nope' is undefined."
     )
 
 

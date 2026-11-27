@@ -281,19 +281,21 @@ CONVERTERS: dict[str, typing.Callable] = {
 }
 
 
-def _relative_includes(data: typing.Any, directory: Path) -> typing.Any:
+# public, since automata.config also reads includes itself (website.elements
+# may be in an included file, and is looked at before it is resolved)
+def relative_includes(data: typing.Any, directory: Path) -> typing.Any:
     """*data* with each ``__include__`` path made relative to *directory*."""
     if isinstance(data, dict):
         return {
             key: (
                 str(directory / value)
                 if key == "__include__" and isinstance(value, str)
-                else _relative_includes(value, directory)
+                else relative_includes(value, directory)
             )
             for key, value in data.items()
         }
     if isinstance(data, list):
-        return [_relative_includes(item, directory) for item in data]
+        return [relative_includes(item, directory) for item in data]
     return data
 
 
@@ -465,7 +467,7 @@ def resolve(
                 ) from None
             if source_map is not None:
                 source_map.add_include(args.keypath, included_map)
-            return _relative_includes(data, include_path.parent)
+            return relative_includes(data, include_path.parent)
 
         functions["include"] = include
 

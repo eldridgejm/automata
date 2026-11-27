@@ -659,6 +659,158 @@ def test_build_runs_script_hooks_from_project_root(project_dir, tmp_path):
     assert "Generated" in (project_dir / "_build" / "generated.html").read_text()
 
 
+# website.elements =====================================================================
+
+
+def _configure_elements(project, elements: str, top: str = "") -> Path:
+    """Add website.elements (*elements*, indented by 4) to the project's
+    automata.yaml, starting on line 17 (if *top* is empty); return its path."""
+    config = project / "automata.yaml"
+    config.write_text(
+        top + config.read_text() + "  elements:\n" + indent(dedent(elements), "    ")
+    )
+    return config
+
+
+def _add_element_extension(project, element_class: str) -> str:
+    """A directory extension providing the element "clock", of *element_class*
+    (Python source); returns the line listing it, for automata.yaml."""
+    directory = project / "extensions" / "clock"
+    directory.mkdir(parents=True)
+    (directory / "extension.py").write_text(
+        dedent(element_class)
+        + dedent("""\
+
+            def make_extension(config):
+                def collect(inputs):
+                    inputs.elements["clock"] = Clock
+                    return inputs
+
+                return Extension(name="clock", hooks={"on_render_collect": collect})
+        """)
+    )
+    return "extensions: [extensions/clock]\n"
+
+
+def test_init_fails_for_an_invalid_element_config_no_page_uses(project_dir):
+    config = _configure_elements(project_dir, "button:\n  label: Go\n")
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir)
+
+    assert str(excinfo.value) == (
+        f"{config}:17: website.elements.button.url: "
+        'Dictionary is missing required key "url".'
+    )
+
+
+def test_init_fails_for_an_unknown_element(project_dir):
+    config = _configure_elements(project_dir, "buton:\n  label: Go\n")
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir)
+
+    assert str(excinfo.value).startswith(
+        f"{config}:17: website.elements configures unknown element(s): buton. "
+        "Available elements: "
+    )
+
+
+def test_element_configs_read_times_in_the_course_time_zone(project_dir):
+    top = _add_element_extension(
+        project_dir,
+        """\
+        from automata.extensions import Extension
+        from automata.website import TemplateElement
+
+        class Clock(TemplateElement):
+            template = "clock.html"
+            schema = {
+                "type": "dict",
+                "required_keys": {"when": {"type": "datetime"}},
+            }
+        """,
+    )
+    config = _configure_elements(
+        project_dir, 'clock:\n  when: "2025-01-10T17:00:00+00:00"\n', top=top
+    )
+    config.write_text(config.read_text().replace("America/Los_Angeles", "Asia/Tokyo"))
+
+    a = Automata(project_dir)
+
+    # 17:00 UTC is 02:00 the next day in Tokyo
+    assert a.config.website.elements["clock"]["when"] == datetime(2025, 1, 11, 2, 0)
+
+
+def test_an_element_without_a_schema_is_an_error(project_dir):
+    top = _add_element_extension(
+        project_dir,
+        """\
+        from automata.extensions import Extension
+        from automata.website import Element
+
+        class Clock(Element):
+            def __call__(self, config):
+                return "tick"
+        """,
+    )
+    (project_dir / "automata.yaml").write_text(
+        top + (project_dir / "automata.yaml").read_text()
+    )
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir)
+
+    message = str(excinfo.value)
+    assert '"clock"' in message
+    assert "Clock" in message
+    assert '{"type": "any"}' in message
+
+
+def test_a_configured_element_config_is_not_resolved_again_at_render(project_dir):
+    _configure_elements(
+        project_dir, 'button:\n  label: !raw "${ nobody }"\n  url: go.html\n'
+    )
+    (project_dir / "content" / "index.md").write_text("${ elements.button() }")
+
+    Automata(project_dir).build()
+
+    html = (project_dir / "_build" / "index.html").read_text()
+    assert "${ nobody }" in html
+
+
+def test_a_config_passed_in_a_page_is_resolved_at_the_call(project_dir):
+    (project_dir / "content" / "index.md").write_text(
+        '${ elements.button({"label": "Sum ${ 2 + 3 }", "url": "go.html"}) }'
+    )
+
+    Automata(project_dir).build()
+
+    html = (project_dir / "_build" / "index.html").read_text()
+    assert "Sum 5" in html
+
+
+def test_a_template_error_in_a_configured_element_is_reported_once(project_dir):
+    config = _configure_elements(
+        project_dir,
+        """\
+        listing:
+          collection: homeworks
+          columns:
+            - heading: Name
+              cell_content: !template "${ publication.metadata.nme }"
+        """,
+    )
+    (project_dir / "content" / "index.md").write_text("${ elements.listing() }")
+
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).build()
+
+    message = str(excinfo.value)
+    assert f"{config}:21: website.elements.listing.columns.0.cell_content: " in message
+    assert message.count("website.elements") == 1
+
+
 # finding the project ==================================================================
 
 

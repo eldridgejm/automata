@@ -1121,9 +1121,9 @@ def check(
 ):
     """Check the project for problems, without building anything.
 
-    Reports every problem found (in the configuration, materials, pages,
-    templates, element configuration, and publish targets), and exits with
-    status 1 if there are any.
+    Reports every problem found (in the configuration, including element
+    configuration, materials, pages, templates, and publish targets), and exits
+    with status 1 if there are any.
     """
     try:
         with _stdout_to_stderr(json_output):

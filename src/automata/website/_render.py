@@ -23,60 +23,19 @@ from ..hooks import (
 )
 from ..materials import ExportedArtifact, Universe, deserialize
 from ..util import markdown as markdown_util
-from ..util.resolution import describe_config_error, format_keypath, now
+from ..util.resolution import (
+    TemplateError,
+    describe_config_error,
+    format_keypath,
+    now,
+)
 from ..util.undefined import StrictUndefined
 from ..util.yaml import SourceMap
 from ._content import Page
-from ._frontmatter import Frontmatter, FrontmatterError, read_frontmatter
+from ._context import RenderContext
+from ._elements import BasicElement
+from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
-
-
-@dataclasses.dataclass
-class RenderContext:
-    """Context available at the time of rendering."""
-
-    # the course materials universe
-    materials: Universe[ExportedArtifact]
-
-    # function to generate URLs for given paths
-    url_for: Callable[[str], str]
-
-    # elements avaiable during rendering. These should be already bound to the render
-    # context, so that they take at most one argument: the element configuration.
-    # If the configuration is omitted, the element's configured default is used.
-    elements: dict[str, Callable[..., str]] = dataclasses.field(default_factory=dict)
-
-    # the current date and time
-    current_time: datetime.datetime = dataclasses.field(default_factory=now)
-
-    # variables available for interpolation in the content
-    vars: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-    # the course (name, title, term, first week), from automata.yaml
-    course: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-    # base URL path for the site
-    base_path: str = "/"
-
-    # frontmatter for the current page
-    frontmatter: Frontmatter = dataclasses.field(
-        default_factory=lambda: Frontmatter(vars={})
-    )
-
-    # the site's theme, if known; templates read its config as theme.config
-    theme: Extension | None = None
-
-    # all loaded extensions (including the theme and dependencies), keyed by name
-    extensions: dict[str, Extension] = dataclasses.field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert the context to a dictionary for use in Jinja2.
-
-        This performs a shallow conversion of the context's fields, which is
-        necessary to avoid deepcopy issues with Jinja2 objects and callables
-        that occur with 'dataclasses.asdict'.
-        """
-        return {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}
 
 
 def _interpolate(
@@ -266,14 +225,18 @@ class _BoundElement:
     def __init__(
         self,
         name: str,
-        element: Callable[[smartconfig.types.Configuration], str],
+        element: Callable[..., str],
         configured: smartconfig.types.Configuration | None,
         config_source_map: SourceMap | None = None,
+        configured_resolved: bool = False,
     ):
         self.name = name
         self.element = element
         self.configured = configured
         self.config_source_map = config_source_map
+        # whether *configured* is already resolved against the element's schema
+        # (as Automata does when it reads automata.yaml)
+        self.configured_resolved = configured_resolved
 
     def __call__(self, *args: smartconfig.types.Configuration) -> str:
         if len(args) > 1:
@@ -287,6 +250,7 @@ class _BoundElement:
         # where the configuration came from, as a prefix for error messages
         note = ""
         source_map = None
+        resolved = False
         if config is not None:
             where = f"the configuration passed to elements.{self.name}"
             prefix: tuple = ()
@@ -302,6 +266,7 @@ class _BoundElement:
             source_map = self.config_source_map
             if self.configured is not None:
                 config = self.configured
+                resolved = self.configured_resolved
             else:
                 config = {}
                 note = (
@@ -310,11 +275,20 @@ class _BoundElement:
                 )
 
         try:
+            # a BasicElement resolves its configuration, unless told it already
+            # is; other elements take it as it is
+            if resolved and isinstance(self.element, BasicElement):
+                return self.element(config, resolved=True)
             return self.element(config)
         except smartconfig.exceptions.ResolutionError as e:
-            message = describe_config_error(
-                e.reason, (*prefix, *e.keypath), source_map=source_map
-            )
+            # the templates of a resolved configuration were made when
+            # automata.yaml was read, so a TemplateError's keypath is already
+            # from its root (website.elements.<name>...)
+            if resolved and isinstance(e, TemplateError):
+                keypath = tuple(e.keypath)
+            else:
+                keypath = (*prefix, *e.keypath)
+            message = describe_config_error(e.reason, keypath, source_map=source_map)
             if where is not None:
                 message = f"{where}: {message}"
             raise WebsiteError(message + note) from None
@@ -337,6 +311,7 @@ def _create_render_context(
     extensions: dict[str, Extension],
     config_source_map: SourceMap | None = None,
     course: dict[str, Any] | None = None,
+    element_configs_resolved: bool = False,
 ) -> RenderContext:
     """Create the render context with elements bound."""
     context = RenderContext(
@@ -356,6 +331,7 @@ def _create_render_context(
             element(jinja_environment, context),
             element_configs.get(name),
             config_source_map,
+            element_configs_resolved,
         )
         for name, element in elements.items()
     }
@@ -536,6 +512,7 @@ def render(
     theme: Extension | None = None,
     extensions: Sequence[Extension] = (),
     materials: Universe[ExportedArtifact] | None = None,
+    element_configs_resolved: bool = False,
 ):
     """Generates a static website from course materials.
 
@@ -590,6 +567,12 @@ def render(
     materials : Universe[ExportedArtifact], optional
         The exported materials to render with, in place of reading
         ``materials.json`` from *materials_directory*. It is not modified.
+    element_configs_resolved : bool, optional
+        Whether *element_configs* are already resolved against their elements'
+        schemas, as :class:`automata.Automata` resolves ``website.elements``
+        when it reads ``automata.yaml``; if so, an element called without a
+        configuration does not resolve its configured one again. A
+        configuration passed in a page is resolved either way. Default False.
 
     """
     # set default values for optional parameters
@@ -669,6 +652,7 @@ def render(
                 all_extensions(loaded),
                 config_source_map,
                 course=course,
+                element_configs_resolved=element_configs_resolved,
             )
         return contexts[page_base_path]
 

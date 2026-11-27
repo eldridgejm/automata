@@ -33,6 +33,7 @@ from .hooks import (
     PublishPostHookArgs,
     PublishPreHookArgs,
     RenderPreHookArgs,
+    WebsiteInputs,
 )
 from .materials import (
     BuiltArtifact,
@@ -44,7 +45,7 @@ from .materials._filter import ArtifactType, Predicate
 from .publish import PublishResult, supports_dry_run
 from .util.resolution import local_time, now, times_in
 from .util.yaml import SourceMap
-from .website import load_content_directory
+from .website import element_schemas, load_content_directory
 from .website import render as _website_render
 
 _P = ParamSpec("_P")
@@ -112,17 +113,27 @@ class Automata:
         # the line of each keypath in automata.yaml (and the files it includes),
         # for errors found after the configuration is read
         self.source_map: SourceMap
+        # automata.yaml is read twice: website.elements is resolved against the
+        # elements' schemas, which are known only once the theme and extensions
+        # (configured by the rest of it) are loaded. The first pass leaves
+        # website.elements as written
         self.config, self.source_map = read_config_with_source_map(config_path)
         # the course's time zone: times are read and compared in it
         self.timezone: zoneinfo.ZoneInfo = course_timezone(self.config.course)
         self.theme: Extension
         self.extensions: list[Extension]
+        self.hooks: Hooks = Hooks()
         with times_in(self.timezone):
             self.theme, self.extensions = load_extensions(
                 self.config, cwd=path, source_map=self.source_map
             )
-        self.hooks: Hooks = Hooks()
-        apply_extensions([self.theme, *self.extensions], self.hooks)
+            apply_extensions([self.theme, *self.extensions], self.hooks)
+            # the second pass, in the course's time zone (like any reading of
+            # times), resolves website.elements, whether or not a page uses them
+            elements = self.hooks.on_render_collect(WebsiteInputs()).elements
+            self.config, self.source_map = read_config_with_source_map(
+                config_path, element_schemas=element_schemas(elements)
+            )
 
     def course_time(self, when: datetime.datetime | None = None) -> datetime.datetime:
         """*when* (default: now) as a naive time in the course's time zone.
@@ -606,8 +617,6 @@ class Automata:
           released artifacts without a recipe whose file doesn't exist;
         - each page's frontmatter and template syntax;
         - the syntax of the theme's and extensions' templates;
-        - ``website.elements``: unknown elements, and configurations that don't
-          match their element's schema, whether or not a page uses them;
         - the publish targets and their strategies.
 
         Runs no recipes or hooks, and writes nothing.
@@ -940,6 +949,8 @@ class Automata:
             base_path=self.config.website.base_path,
             materials_directory_name=self.config.website.materials_directory_name,
             element_configs=self.config.website.elements,
+            # resolved when automata.yaml was read, so not resolved again
+            element_configs_resolved=True,
             config_source_map=self.source_map,
             theme=self.theme,
             extensions=self.extensions,

@@ -326,13 +326,13 @@ problem found, not just the first. Exits with status 1 if there are any.
 
 It checks, each on its own:
 
-- ``automata.yaml``;
+- ``automata.yaml``, including ``website.elements`` (unknown elements, and
+  configurations that don't match their element's schema, whether or not a
+  page uses them);
 - the materials, one collection at a time, and released artifacts without a
   recipe whose file doesn't exist;
 - each page's frontmatter and template syntax;
 - the syntax of the theme's and extensions' templates;
-- ``website.elements``: unknown elements, and configurations that don't match
-  their element's schema, whether or not a page uses them;
 - the publish targets and their strategies.
 
 Some problems can only be found by building (a failing recipe, for example).

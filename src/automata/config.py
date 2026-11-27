@@ -3,6 +3,7 @@ import datetime
 import fnmatch
 import re
 import zoneinfo
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from .util.resolution import (
     describe_config_error,
     expand_includes,
     explain_undefined,
+    relative_includes,
     resolve,
 )
 from .util.yaml import SourceMap, parse_yaml_with_source_map
@@ -375,13 +377,20 @@ def find_config(start_path: Path) -> Path | None:
     return None
 
 
-def read_config(path: Path) -> Config:
+# the elements' schemas, keyed by element name, as given by
+# automata.website.element_schemas
+ElementSchemas = Mapping[str, smartconfig.types.Schema]
+
+
+def read_config(path: Path, element_schemas: ElementSchemas | None = None) -> Config:
     """Read the configuration from the given yaml file.
 
     Parameters
     ----------
     path : Path
         Path to the YAML configuration file.
+    element_schemas : Mapping[str, Schema] | None
+        As in :func:`read_config_with_source_map`.
 
     Returns
     -------
@@ -394,21 +403,37 @@ def read_config(path: Path) -> Config:
         If the configuration is invalid or does not match the schema.
 
     """
-    config, _ = read_config_with_source_map(path)
+    config, _ = read_config_with_source_map(path, element_schemas=element_schemas)
     return config
 
 
-def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
+def read_config_with_source_map(
+    path: Path, element_schemas: ElementSchemas | None = None
+) -> tuple[Config, SourceMap]:
     """Read the configuration, also returning the line of each of its keypaths.
 
     The source map includes the files included with ``__include__``, so that
     errors found later (e.g., in extension or element configuration) can give
     the file and line.
 
+    The configuration is read in two passes, since the elements, and so the
+    schemas ``website.elements`` is resolved against, are known only once the
+    theme and extensions are loaded, which takes the rest of the configuration.
+    Without *element_schemas* (the first pass), ``website.elements`` is left as
+    written. With them (the second), each element's configuration is resolved
+    against its schema: its types are converted, its defaults filled in, and its
+    template fields become :class:`smartconfig.types.Template` objects located
+    at ``website.elements.<name>...``. Read times in the course's time zone
+    (see :func:`automata.util.resolution.times_in`) for the second pass.
+
     Parameters
     ----------
     path : Path
         Path to the YAML configuration file.
+    element_schemas : Mapping[str, Schema] | None
+        The schema of each element's configuration, keyed by element name (see
+        :func:`automata.website.element_schemas`), or None to leave
+        ``website.elements`` as written.
 
     Returns
     -------
@@ -418,13 +443,25 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
     Raises
     ------
     automata.exceptions.Error
-        If the configuration is invalid or does not match the schema.
+        If the configuration is invalid or does not match the schema, or (with
+        *element_schemas*) configures an element not among them.
 
     """
     yaml_content = path.read_text()
     config_dict, source_map = parse_yaml_with_source_map(yaml_content, source=path)
     if config_dict is None:
         raise Error(f"{path} is empty.")
+
+    # website.elements may be in an included file (or website, or the whole
+    # configuration, may be); its includes are read here, so that it can be left
+    # as written, or its element names checked, before it is resolved
+    config_dict = _inline_includes(config_dict, _ELEMENTS, path.parent, source_map)
+    if element_schemas is None:
+        config_dict = _elements_as_written(config_dict)
+        schema = CONFIG_SCHEMA
+    else:
+        _check_element_names(config_dict, element_schemas, path, source_map)
+        schema = _config_schema(element_schemas)
 
     # the materials are resolved when they are discovered, publication by
     # publication (so that each can refer to itself, as "this", and to the one
@@ -433,14 +470,19 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
 
     try:
         resolved = resolve(
-            config_dict, CONFIG_SCHEMA, base_path=path.parent, source_map=source_map
+            config_dict, schema, base_path=path.parent, source_map=source_map
         )
     except (
         smartconfig.exceptions.ResolutionError,
         smartconfig.exceptions.InvalidSchemaError,
     ) as e:
-        # "materials" is the (empty) default, while the rest is resolved
-        if re.match(r"""'materials' is undefined|"materials" has no key""", e.reason):
+        # "materials" is the (empty) default, while the rest is resolved. An
+        # element's configuration is different: it can use the materials in a
+        # template, which explain_undefined suggests
+        in_elements = tuple(e.keypath[: len(_ELEMENTS)]) == _ELEMENTS
+        if not in_elements and re.match(
+            r"""'materials' is undefined|"materials" has no key""", e.reason
+        ):
             reason = _REFERENCE_TO_MATERIALS
         else:
             reason = explain_undefined(
@@ -479,6 +521,125 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
         )
     config.materials = materials
     return config, source_map
+
+
+# where the elements' configurations are
+_ELEMENTS = ("website", "elements")
+
+
+def _inline_includes(
+    data: Any,
+    keys: tuple[str, ...],
+    directory: Path,
+    source_map: SourceMap,
+    keypath: tuple[str, ...] = (),
+) -> Any:
+    """*data* with each ``__include__`` on the way to *keys* (and at *keys*)
+    replaced by the contents of the file it names, as the ``include`` function
+    of :func:`automata.util.resolution.resolve` would, recording each in
+    *source_map*.
+
+    An include that can't be read here (its path has ``${ ... }``, or the file
+    is missing or invalid) is left as is, for resolution to report.
+
+    """
+    included = _inline_include(data, directory, source_map, keypath)
+    while included is not data:
+        data = included
+        included = _inline_include(data, directory, source_map, keypath)
+    if not keys or not isinstance(data, dict) or keys[0] not in data:
+        return data
+    key = keys[0]
+    return {
+        **data,
+        key: _inline_includes(
+            data[key], keys[1:], directory, source_map, (*keypath, key)
+        ),
+    }
+
+
+def _inline_include(
+    data: Any, directory: Path, source_map: SourceMap, keypath: tuple[str, ...]
+) -> Any:
+    """The contents of the file *data* includes, or *data* itself if it isn't an
+    include that can be read here (see :func:`_inline_includes`)."""
+    if not (isinstance(data, dict) and list(data) == ["__include__"]):
+        return data
+    target = data["__include__"]
+    if not isinstance(target, str) or "${" in target:
+        return data
+    include_path = (directory / target).absolute()
+    try:
+        included, included_map = parse_yaml_with_source_map(
+            include_path.read_text(), source=include_path
+        )
+    except (OSError, Error):
+        return data
+    source_map.add_include(keypath, included_map)
+    # includes in the included file are relative to it
+    return relative_includes(included, include_path.parent)
+
+
+def _elements_as_written(config_dict: Any) -> Any:
+    """*config_dict* with website.elements marked raw, so that resolving it
+    leaves the elements' configurations as written."""
+    website = config_dict.get("website") if isinstance(config_dict, dict) else None
+    if not isinstance(website, dict) or "elements" not in website:
+        return config_dict
+    return {
+        **config_dict,
+        "website": {**website, "elements": {"__raw__": website["elements"]}},
+    }
+
+
+def _check_element_names(
+    config_dict: Any,
+    element_schemas: ElementSchemas,
+    path: Path,
+    source_map: SourceMap,
+) -> None:
+    """Raise an Error if website.elements, as written, configures an element
+    not in *element_schemas*.
+
+    (Resolving would also find it, as an unexpected key, but without saying
+    which elements there are.)
+
+    """
+    website = config_dict.get("website") if isinstance(config_dict, dict) else None
+    elements = website.get("elements") if isinstance(website, dict) else None
+    # an include not read by _inline_includes is left to resolution
+    if not isinstance(elements, dict) or "__include__" in elements:
+        return
+    unknown = sorted(set(elements) - set(element_schemas))
+    if not unknown:
+        return
+    available = ", ".join(sorted(element_schemas)) or "none"
+    file, line = source_map.locate((*_ELEMENTS, unknown[0]))
+    raise Error(
+        describe_config_error(
+            f"website.elements configures unknown element(s): "
+            f"{', '.join(unknown)}. Available elements: {available}.",
+            file=file or path,
+            line=line,
+        )
+    )
+
+
+def _config_schema(element_schemas: ElementSchemas) -> smartconfig.types.Schema:
+    """CONFIG_SCHEMA, with website.elements resolved against *element_schemas*."""
+    elements: smartconfig.types.Schema = {
+        "type": "dict",
+        "optional_keys": dict(element_schemas),
+        "default": {},
+    }
+    website: smartconfig.types.Schema = {
+        **WEBSITE_SCHEMA,
+        "optional_keys": {**WEBSITE_SCHEMA["optional_keys"], "elements": elements},
+    }
+    return {
+        **CONFIG_SCHEMA,
+        "required_keys": {**CONFIG_SCHEMA["required_keys"], "website": website},
+    }
 
 
 _REFERENCE_TO_MATERIALS = (

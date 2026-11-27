@@ -126,35 +126,6 @@ def test_a_template_syntax_error_in_an_extension_is_a_problem(tmp_path):
     assert messages[0].startswith("template bad.html, line 2: ")
 
 
-def test_invalid_element_config_is_a_problem_even_if_no_page_uses_it(tmp_path):
-    project = _write_project(
-        tmp_path / "project",
-        website_extra="  elements:\n    button:\n      label: Go\n",
-    )
-
-    problems = Automata(project).check(current_time=_JAN_15)
-
-    assert _messages(problems, "elements") == [
-        f"{project / 'automata.yaml'}:14: website.elements.button.url: "
-        'Dictionary is missing required key "url".'
-    ]
-
-
-def test_an_unknown_element_is_a_problem(tmp_path):
-    project = _write_project(
-        tmp_path / "project",
-        website_extra="  elements:\n    buton:\n      label: Go\n",
-    )
-
-    problems = Automata(project).check(current_time=_JAN_15)
-
-    messages = _messages(problems, "elements")
-    assert len(messages) == 1
-    assert messages[0].startswith(
-        "website.elements configures unknown element(s): buton."
-    )
-
-
 def test_an_unknown_publish_strategy_is_a_problem(tmp_path):
     project = _write_project(
         tmp_path / "project", top_extra="publish:\n  site:\n    strategy: ftp\n"

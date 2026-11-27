@@ -13,11 +13,14 @@ from automata.util.resolution import TemplateError, resolve
 from automata.website import (
     RENDER_CONTEXT_NAMES,
     BasicElement,
+    Element,
     RenderContext,
+    element_schemas,
     evaluate,
     template_field,
     value_or_template,
 )
+from automata.website.exceptions import WebsiteError
 
 
 @fixture
@@ -55,6 +58,58 @@ def test_basic_element_raises_if_config_does_not_fit_schema(render_context, jinj
 
     with raises(Exception):
         element({"wrong_key": "value"})
+
+
+def test_basic_element_does_not_resolve_a_resolved_config(render_context, jinja_env):
+    # a configured element's config was resolved when automata.yaml was read
+    class MyElement(BasicElement):
+        schema = {"type": "dict", "required_keys": {"title": {"type": "string"}}}
+
+        def render(self, config: ConfigurationDict) -> str:
+            return f"Title: {config['title']}"
+
+    element = MyElement(jinja_env, render_context)
+
+    assert element({"title": "${ nobody }"}, resolved=True) == "Title: ${ nobody }"
+
+
+# element schemas ======================================================================
+
+
+def test_element_schemas_are_the_schemas_of_the_element_classes():
+    class Plain(Element):
+        schema = {"type": "any"}
+
+        def __call__(self, config):
+            return ""
+
+    class Basic(BasicElement):
+        schema = {"type": "string"}
+
+        def render(self, config):
+            return ""
+
+    assert element_schemas({"plain": Plain, "basic": Basic}) == {
+        "plain": {"type": "any"},
+        "basic": {"type": "string"},
+    }
+
+
+@pytest.mark.parametrize("declare_none", [False, True])
+def test_an_element_without_a_schema_is_an_error(declare_none):
+    class Greeting(Element):
+        def __call__(self, config):
+            return ""
+
+    if declare_none:
+        Greeting.schema = None
+
+    with raises(WebsiteError) as excinfo:
+        element_schemas({"greeting": Greeting})
+
+    message = str(excinfo.value)
+    assert message.startswith('The element "greeting" (Greeting) has no schema.')
+    assert '{"type": "any"}' in message
 
 
 # template fields ======================================================================

@@ -1,8 +1,9 @@
 """Tests for automata.config module."""
 
 import contextlib
+import datetime
 from pathlib import Path
-from textwrap import dedent
+from textwrap import dedent, indent
 
 import pytest
 from smartconfig.types import Template
@@ -14,6 +15,7 @@ from automata.config import (
     read_config,
     read_config_with_source_map,
 )
+from automata.website import RENDER_CONTEXT_NAMES, template_field
 
 
 def test_read_config_reads_valid_config(tmp_path: Path) -> None:
@@ -320,9 +322,10 @@ def test_read_config_website_elements_defaults_to_empty(tmp_path: Path) -> None:
     assert config.website.elements == {}
 
 
-def test_read_config_reads_website_elements(tmp_path: Path) -> None:
-    """Test that website.elements is read, interpolating vars but preserving
-    !template strings for resolution at render time."""
+def test_read_config_leaves_website_elements_as_written(tmp_path: Path) -> None:
+    """Without element schemas (the first pass), website.elements is not
+    resolved: it is read again, against the elements' schemas, once they are
+    known."""
     config_file = tmp_path / "config.yaml"
     config_file.write_text(
         dedent(
@@ -350,11 +353,12 @@ def test_read_config_reads_website_elements(tmp_path: Path) -> None:
 
     config = read_config(config_file)
 
-    listing = config.website.elements["listing"]
-    assert listing["title"] == "DSC 101"
-    # smartconfig 0.6 makes a !template a Template, holding the value as written
-    assert isinstance(listing["cell"], Template)
-    assert listing["cell"].source == "${ publication.metadata.name }"
+    assert config.website.elements == {
+        "listing": {
+            "title": "${ vars.course_name }",
+            "cell": {"__template__": "${ publication.metadata.name }"},
+        }
+    }
 
 
 def test_read_config_has_no_calendar_by_default(tmp_path: Path) -> None:
@@ -801,8 +805,9 @@ def test_an_undefined_name_suggests_a_typo_or_a_template(tmp_path: Path) -> None
         + '          cell_content: "${ publication.metadata.topic }"\n'
     )
 
+    # (an element taking any configuration, so that the value is resolved)
     with pytest.raises(exceptions.Error) as excinfo:
-        read_config(config_file)
+        read_config(config_file, element_schemas={"listing": {"type": "any"}})
 
     assert str(excinfo.value) == (
         f"{config_file}:16: website.elements.listing.columns.0.cell_content: "
@@ -829,8 +834,9 @@ def test_an_undefined_name_in_an_included_file_shows_its_value(tmp_path: Path) -
         + "      __include__: schedule.yaml\n"
     )
 
+    # (an element taking any configuration, so that the value is resolved)
     with pytest.raises(exceptions.Error) as excinfo:
-        read_config(config_file)
+        read_config(config_file, element_schemas={"schedule": {"type": "any"}})
 
     assert str(excinfo.value) == (
         f"{tmp_path / 'schedule.yaml'}:4: website.elements.schedule."
@@ -1000,3 +1006,231 @@ def test_materials_can_be_included_with_the_tag(tmp_path: Path) -> None:
     config = read_config(config_file)
 
     assert list(config.materials) == ["exams"]
+
+
+# website.elements: the two passes =====================================================
+
+# the elements' schemas, as the second pass is given them
+_BADGE_SCHEMAS = {
+    "badge": {
+        "type": "dict",
+        "required_keys": {"when": {"type": "date"}},
+        "optional_keys": {
+            "label": {"type": "string", "default": "Due"},
+            "note": template_field({"type": "string"}, parameters=("publication",)),
+        },
+    },
+}
+
+
+def _write_elements(tmp_path: Path, elements: str) -> Path:
+    """An automata.yaml whose website.elements is *elements* (indented by 4),
+    starting on line 12, with vars.course_name "DSC 101"."""
+    return _write_yaml(
+        tmp_path / "automata.yaml",
+        dedent(_WEBSITE)
+        + "  elements:\n"
+        + indent(dedent(elements), "    ")
+        + 'vars:\n  course_name: "DSC 101"\n',
+    )
+
+
+def test_without_element_schemas_invalid_element_configs_are_not_errors(
+    tmp_path: Path,
+) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          when: [not, a, date]
+          label: "${ publication.metadata.name }"
+        bagde:
+          when: 2025-01-10
+        """,
+    )
+
+    config = read_config(config_file)
+
+    assert config.website.elements["badge"]["label"] == (
+        "${ publication.metadata.name }"
+    )
+    assert "bagde" in config.website.elements
+
+
+def test_without_element_schemas_elements_in_an_included_website_are_as_written(
+    tmp_path: Path,
+) -> None:
+    _write_yaml(
+        tmp_path / "website.yaml",
+        """\
+        theme: default
+        content_directory: content
+        build_directory: _build
+        elements:
+          badge:
+            label: "${ publication.metadata.name }"
+        """,
+    )
+    config_file = _write_yaml(
+        tmp_path / "automata.yaml",
+        dedent(_WEBSITE).split("website:")[0] + "website: !include website.yaml\n",
+    )
+
+    config = read_config(config_file)
+
+    assert config.website.elements == {
+        "badge": {"label": "${ publication.metadata.name }"}
+    }
+    assert config.website.build_directory == "_build"
+
+
+def test_with_element_schemas_element_configs_are_resolved(tmp_path: Path) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          when: 2025-01-10
+        """,
+    )
+
+    config = read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    # types converted, and defaults filled in
+    assert config.website.elements == {
+        "badge": {"when": datetime.date(2025, 1, 10), "label": "Due"}
+    }
+
+
+def test_with_element_schemas_plain_values_can_use_vars(tmp_path: Path) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          when: 2025-01-10
+          label: "${ vars.course_name } due"
+        """,
+    )
+
+    config = read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    assert config.website.elements["badge"]["label"] == "DSC 101 due"
+
+
+def test_with_element_schemas_template_fields_are_templates(tmp_path: Path) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          when: 2025-01-10
+          note: !template "${ publication.metadata.name }"
+        """,
+    )
+
+    config = read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    note = config.website.elements["badge"]["note"]
+    assert isinstance(note, Template)
+    assert note.source == "${ publication.metadata.name }"
+    # located where it was written, from the root of automata.yaml
+    assert note.keypath == ("website", "elements", "badge", "note")
+    assert note.parameters == ("publication", *RENDER_CONTEXT_NAMES)
+
+
+def test_with_element_schemas_an_unknown_element_is_an_error(tmp_path: Path) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        bagde:
+          when: 2025-01-10
+        """,
+    )
+
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    assert str(excinfo.value) == (
+        f"{config_file}:12: website.elements configures unknown element(s): "
+        "bagde. Available elements: badge."
+    )
+
+
+def test_with_element_schemas_an_unknown_element_in_an_included_website_is_located(
+    tmp_path: Path,
+) -> None:
+    website = _write_yaml(
+        tmp_path / "website.yaml",
+        """\
+        theme: default
+        content_directory: content
+        build_directory: _build
+        elements:
+          bagde: {}
+        """,
+    )
+    config_file = _write_yaml(
+        tmp_path / "automata.yaml",
+        dedent(_WEBSITE).split("website:")[0] + "website: !include website.yaml\n",
+    )
+
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    assert str(excinfo.value).startswith(
+        f"{website}:5: website.elements configures unknown element(s): bagde."
+    )
+
+
+def test_with_element_schemas_an_invalid_config_is_located(tmp_path: Path) -> None:
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          label: Due
+        """,
+    )
+
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    assert str(excinfo.value) == (
+        f"{config_file}:12: website.elements.badge.when: "
+        'Dictionary is missing required key "when".'
+    )
+
+
+def test_with_element_schemas_an_invalid_config_in_an_included_file_is_located(
+    tmp_path: Path,
+) -> None:
+    badge = _write_yaml(tmp_path / "badge.yaml", "label: Due\nwhen: [a, list]\n")
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge: !include badge.yaml
+        """,
+    )
+
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config_file, element_schemas=_BADGE_SCHEMAS)
+
+    assert str(excinfo.value).startswith(f"{badge}:2: website.elements.badge.when: ")
+
+
+def test_materials_in_an_element_config_do_not_suggest_vars(tmp_path: Path) -> None:
+    # an element's config can use the materials in a template (evaluated at
+    # render), so the hint for the rest of automata.yaml (use vars) is wrong
+    # there
+    config_file = _write_elements(
+        tmp_path,
+        """\
+        badge:
+          label: "${ materials.homeworks }"
+        """,
+    )
+
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config_file, element_schemas={"badge": {"type": "any"}})
+
+    assert str(excinfo.value) == (
+        f'{config_file}:13: website.elements.badge.label: "materials" has no key '
+        '"homeworks".'
+    )

@@ -69,6 +69,8 @@ _GREETING_ELEMENT = """\
 
 
     class Greeting(Element):
+        schema = {"type": "any"}
+
         def __call__(self, config=None):
             return f"<p class='greeting'>Hello, {config['name']}!</p>"
 
