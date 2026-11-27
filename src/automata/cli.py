@@ -473,17 +473,13 @@ def _build_progress(
     if stream.isatty() and not verbose:
         status = _TerminalStatus(Console(stderr=err, highlight=False))
         # (through the spinner's console, so that the lines go above it)
-        progress = _BuildProgress(
-            project, echo=status.print, status=status, current_time=current_time
-        )
+        echo = status.print
     else:
         status = None
-        progress = _BuildProgress(
-            project,
-            echo=lambda markup: _say(markup, err=err),
-            verbose=verbose,
-            current_time=current_time,
-        )
+        echo = functools.partial(_say, err=err)
+    progress = _BuildProgress(
+        project, echo=echo, status=status, verbose=verbose, current_time=current_time
+    )
     try:
         yield progress
     finally:
