@@ -47,7 +47,24 @@ def run_shell_hook(
         )
 
 
-class ObserverHook[T]:
+class _Hook[F: Callable[..., Any]]:
+    """A hook point: its implementations, of type *F*, sorted by priority."""
+
+    def __init__(self) -> None:
+        self.implementations: list[tuple[int, F]] = []
+
+    def register(self, *, priority: int = 0) -> Callable[[F], F]:
+        """Register a hook implementation with the given priority."""
+
+        def decorator(fn: F) -> F:
+            self.implementations.append((priority, fn))
+            self.implementations.sort(key=lambda entry: entry[0])
+            return fn
+
+        return decorator
+
+
+class ObserverHook[T](_Hook[Callable[[T], None]]):
     """A hook that notifies multiple observers when an event occurs.
 
     Observer hooks take a single argument (typically a dataclass) and do not
@@ -61,21 +78,9 @@ class ObserverHook[T]:
         allow_shell: bool = True,
         serializer: Callable[[T], str] | None = None,
     ) -> None:
+        super().__init__()
         self.allow_shell = allow_shell
         self.serializer = _default_serializer if serializer is None else serializer
-        self.implementations: list[tuple[int, Callable[[T], None]]] = []
-
-    def register(
-        self, *, priority: int = 0
-    ) -> Callable[[Callable[[T], None]], Callable[[T], None]]:
-        """Register a hook implementation with the given priority."""
-
-        def decorator(fn: Callable[[T], None]) -> Callable[[T], None]:
-            self.implementations.append((priority, fn))
-            self.implementations.sort(key=lambda entry: entry[0])
-            return fn
-
-        return decorator
 
     def register_shell_script(self, command: str, *, priority: int = 0) -> None:
         """Register a shell script as a hook implementation."""
@@ -94,27 +99,12 @@ class ObserverHook[T]:
             fn(args)
 
 
-class PipelineHook[T]:
+class PipelineHook[T](_Hook[Callable[[T], T]]):
     """A hook that transforms a value through a chain of implementations.
 
     Each registered implementation receives the output of the previous one.
     The final transformed value is returned.
     """
-
-    def __init__(self) -> None:
-        self.implementations: list[tuple[int, Callable[[T], T]]] = []
-
-    def register(
-        self, *, priority: int = 0
-    ) -> Callable[[Callable[[T], T]], Callable[[T], T]]:
-        """Register a hook implementation with the given priority."""
-
-        def decorator(fn: Callable[[T], T]) -> Callable[[T], T]:
-            self.implementations.append((priority, fn))
-            self.implementations.sort(key=lambda entry: entry[0])
-            return fn
-
-        return decorator
 
     def __call__(self, args: T) -> T:
         for _, fn in self.implementations:

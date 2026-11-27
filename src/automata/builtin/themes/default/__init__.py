@@ -9,34 +9,17 @@ from typing import Any
 
 from automata.builtin.elements import listing_extension, schedule_extension
 from automata.extensions import Extension
+from automata.extensions._directory import files_in
 from automata.hooks import RenderPostHookArgs, WebsiteInputs
 
 from . import _tailwind
 from .elements import elements
 
-
-def _collect_files(directory, as_text=False):
-    """Walk a Traversable directory and return a {relative_path: content} dict."""
-    result = {}
-
-    def _walk(node, parts=()):
-        for entry in node.iterdir():
-            entry_parts = parts + (entry.name,)
-            if any(p.startswith(".") for p in entry_parts):
-                continue
-            if entry.is_dir():
-                _walk(entry, entry_parts)
-            else:
-                key = "/".join(entry_parts)
-                result[key] = entry.read_text() if as_text else entry
-
-    _walk(directory)
-    return result
-
-
 _root = importlib.resources.files(__package__)
-_templates = _collect_files(_root / "templates", as_text=True)
-_static_files = _collect_files(_root / "static")
+_templates = {
+    key: file.read_text() for key, file in files_in(_root / "templates").items()
+}
+_static_files = files_in(_root / "static")
 
 schema = json.loads((_root / "schema.json").read_text())
 

@@ -38,22 +38,23 @@ from ._elements import TEMPLATE_ONLY_NAMES, BasicElement
 from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
+# the syntax of pages and of theme templates
+_JINJA_OPTIONS: dict[str, Any] = {
+    # automata's own copy, since smartconfig 0.6.0 no longer exports one
+    "undefined": StrictUndefined,
+    "variable_start_string": "${",
+    "variable_end_string": "}",
+    "block_start_string": "{%",
+    "block_end_string": "%}",
+}
+
 
 def _interpolate(
     content: str,
     context: RenderContext,
 ) -> str:
     """Uses Jinja2 to interpolate content with the given rendering context."""
-
-    return jinja2.Template(
-        content,
-        # automata's own copy, since smartconfig 0.6.0 no longer exports one
-        undefined=StrictUndefined,
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    ).render(**context.to_dict())
+    return jinja2.Template(content, **_JINJA_OPTIONS).render(**context.to_dict())
 
 
 class _NamedDictLoader(jinja2.DictLoader):
@@ -92,15 +93,7 @@ def _template_line(
 
 def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
-    return jinja2.Environment(
-        loader=_NamedDictLoader(templates),
-        # automata's own copy, since smartconfig 0.6.0 no longer exports one
-        undefined=StrictUndefined,
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    )
+    return jinja2.Environment(loader=_NamedDictLoader(templates), **_JINJA_OPTIONS)
 
 
 def _load_materials(
@@ -122,29 +115,26 @@ def _load_materials(
     )
 
 
-def _write_static_files(
-    static_files: dict[str, str | bytes | Traversable],
+def _write_files(
+    files: Mapping[str, str | bytes | Traversable],
     build_directory: pathlib.Path,
 ) -> None:
-    """Write static files to the build directory.
+    """Write files to the build directory, keyed by their path in it.
 
-    Handles three types of static file content:
-    - str: written as text
-    - bytes: written as binary
-    - Traversable (or any object with read_bytes()): read then written as binary
+    A str is written as text and bytes as they are; anything else (a
+    Traversable, or a pathlib.Path) is a file whose bytes are copied.
 
     """
-    for static_path, static_content in static_files.items():
-        output_path = build_directory / static_path
+    for relative_path, content in files.items():
+        output_path = build_directory / relative_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if isinstance(static_content, bytes):
-            output_path.write_bytes(static_content)
-        elif isinstance(static_content, str):
-            output_path.write_text(static_content)
+        if isinstance(content, bytes):
+            output_path.write_bytes(content)
+        elif isinstance(content, str):
+            output_path.write_text(content)
         else:
-            # Traversable - read and write bytes
-            output_path.write_bytes(static_content.read_bytes())
+            output_path.write_bytes(content.read_bytes())
 
 
 def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
@@ -317,47 +307,6 @@ class _BoundElement:
             ) from e
 
 
-def _create_render_context(
-    materials: Universe[ExportedArtifact],
-    url_for: Callable[[str], str],
-    current_time: datetime.datetime,
-    vars: dict[str, Any],
-    base_path: str,
-    elements: dict[str, type],
-    jinja_environment: jinja2.Environment,
-    element_configs: dict[str, smartconfig.types.Configuration],
-    theme: Extension | None,
-    extensions: dict[str, Extension],
-    config_source_map: SourceMap | None = None,
-    course: dict[str, Any] | None = None,
-    element_configs_resolved: bool = False,
-) -> RenderContext:
-    """Create the render context with elements bound."""
-    context = RenderContext(
-        materials=materials,
-        url_for=url_for,
-        current_time=current_time,
-        vars=vars,
-        course=course if course is not None else {},
-        base_path=base_path,
-        theme=theme,
-        extensions=extensions,
-    )
-
-    context.elements = {
-        name: _BoundElement(
-            name,
-            element(jinja_environment, context),
-            element_configs.get(name),
-            config_source_map,
-            element_configs_resolved,
-        )
-        for name, element in elements.items()
-    }
-
-    return context
-
-
 def _copy_materials_to_build(
     materials_directory: pathlib.Path,
     build_directory: pathlib.Path,
@@ -499,21 +448,6 @@ def _process_pages(
         output_path.write_text(rendered)
 
 
-def _write_static_content(
-    static_content: dict[str, str | bytes],
-    build_directory: pathlib.Path,
-) -> None:
-    """Write user-provided static content to the build directory."""
-    for relative_path, content in static_content.items():
-        output_path = build_directory / relative_path
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-
-        if isinstance(content, bytes):
-            output_path.write_bytes(content)
-        else:
-            output_path.write_text(content)
-
-
 def render(
     build_directory: pathlib.Path,
     materials_directory: pathlib.Path,
@@ -641,7 +575,7 @@ def render(
 
     # set up jinja environment and write extension static files
     jinja_environment = _create_jinja_environment(inputs.templates)
-    _write_static_files(inputs.static_files, build_directory)
+    _write_files(inputs.static_files, build_directory)
 
     # load materials. Their artifact paths are rewritten for each page's base
     # path, so the given materials are copied rather than modified
@@ -658,21 +592,28 @@ def render(
             url_for = _create_url_for(page_base_path)
             page_materials = copy.deepcopy(materials)
             _fix_artifact_paths(page_materials, url_for)
-            contexts[page_base_path] = _create_render_context(
-                page_materials,
-                url_for,
-                current_time,
-                vars,
-                page_base_path,
-                inputs.elements,
-                jinja_environment,
-                element_configs,
-                theme,
-                all_extensions(loaded),
-                config_source_map,
-                course=course,
-                element_configs_resolved=element_configs_resolved,
+            context = RenderContext(
+                materials=page_materials,
+                url_for=url_for,
+                current_time=current_time,
+                vars=vars,
+                course=course if course is not None else {},
+                base_path=page_base_path,
+                theme=theme,
+                extensions=all_extensions(loaded),
             )
+            # the elements are bound to the context they are in
+            context.elements = {
+                name: _BoundElement(
+                    name,
+                    element(jinja_environment, context),
+                    element_configs.get(name),
+                    config_source_map,
+                    element_configs_resolved,
+                )
+                for name, element in inputs.elements.items()
+            }
+            contexts[page_base_path] = context
         return contexts[page_base_path]
 
     # process pages and static content
@@ -683,18 +624,18 @@ def render(
         context_for,
         render_markdown,
     )
-    _write_static_content(static_content, build_directory)
+    _write_files(static_content, build_directory)
 
-    # write binary extra content from on_render_extra_pages hooks
-    if pre_args.extra_content:
-        binary_extra: dict[str, str | bytes] = {}
-        for key, value in pre_args.extra_content.items():
-            if isinstance(value, bytes):
-                binary_extra[key] = value
-            elif isinstance(value, pathlib.Path):
-                binary_extra[key] = value.read_bytes()
-        if binary_extra:
-            _write_static_content(binary_extra, build_directory)
+    # write the binary extra content (bytes, and files to copy) from
+    # on_render_extra_pages hooks; its pages were rendered above
+    _write_files(
+        {
+            key: value
+            for key, value in (pre_args.extra_content or {}).items()
+            if not isinstance(value, str)
+        },
+        build_directory,
+    )
 
     # finalize build
     _copy_materials_to_build(

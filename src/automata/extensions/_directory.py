@@ -18,7 +18,13 @@ import smartconfig.exceptions
 import smartconfig.types
 
 from ..exceptions import Error
-from ..hooks import WebsiteInputs
+from ..hooks import Hooks, WebsiteInputs
+from ..hooks._internals import (
+    ObserverHook,
+    PipelineHook,
+    _default_serializer,
+    run_shell_hook,
+)
 from ..util.resolution import describe_config_error
 from ..util.yaml import parse_yaml_with_source_map
 from ._common import extension_from_module, resolve_config
@@ -164,44 +170,9 @@ def _extension_from_files(
 ) -> Extension:
     """Create an Extension from a directory's files (no Python is imported).
 
-    The directory must contain a ``templates/`` subdirectory with template
-    files (unless *require_templates* is False). It may optionally contain:
-
-    - ``static/`` --- static files served alongside the website.
-    - ``schema.json`` --- JSON schema for validating extension config.
-    - ``hooks/`` --- shell script hooks. Each file is named after an
-      observer hook point (e.g., ``on_render_post``). The file content
-      is the shell command; hook args are piped as JSON on stdin. The
-      command runs in *project_directory* (if given), with the environment
-      variables ``AUTOMATA_PROJECT_DIR`` and ``AUTOMATA_EXTENSION_DIR`` set.
-    - ``commands/`` --- commands for the CLI. Each file adds ``automata
-      NAME``, named after the file; its content is a shell command, run as
-      script hooks are, with the command line's arguments appended. A first
-      line starting with ``#`` is the command's help. Each subdirectory is a
-      group of commands (``automata NAME SUBNAME``).
-
-    Parameters
-    ----------
-    name : str
-        A human-readable name for the extension.
-    directory : Traversable
-        The directory containing the theme files.
-    config : dict[str, Any] | None
-        Optional configuration for the extension.
-    require_templates : bool
-        If True (default), the directory must contain a ``templates/``
-        subdirectory.
-    dependencies : list[Extension] | None
-        Extensions that must be applied before this one.
-    project_directory : pathlib.Path | None
-        The project root (the directory containing ``automata.yaml``). Script
-        hooks run there, so relative paths in their commands are relative to
-        the project. If None, they run in the current working directory.
-
-    Returns
-    -------
-    Extension
-        The created Extension.
+    This is :func:`extension_from_directory` without ``extension.py``: the
+    directory's ``templates/``, ``static/``, ``schema.json``, ``hooks/`` and
+    ``commands/``, as described there, and so are the parameters.
 
     """
     if not directory.is_dir():
@@ -217,16 +188,14 @@ def _extension_from_files(
 
     static_dir = directory / "static"
 
-    templates: dict[str, str] = {}
-    static_files: dict[str, str | bytes | Traversable] = {}
-
-    if templates_dir.is_dir():
-        _walk(
-            templates_dir,
-            lambda key, entry: templates.__setitem__(key, entry.read_text()),
-        )
-    if static_dir.is_dir():
-        _walk(static_dir, lambda key, entry: static_files.__setitem__(key, entry))
+    templates = (
+        {key: file.read_text() for key, file in files_in(templates_dir).items()}
+        if templates_dir.is_dir()
+        else {}
+    )
+    static_files: dict[str, str | bytes | Traversable] = (
+        dict(files_in(static_dir)) if static_dir.is_dir() else {}
+    )
 
     # Load schema from schema.json if present
     schema_file = directory / "schema.json"
@@ -309,9 +278,6 @@ def _import_local_extension(name: str, directory: pathlib.Path) -> Any:
 
 def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
     """Combine two callables for the same hook point, running *first* first."""
-    from ..hooks import Hooks
-    from ..hooks._internals import PipelineHook
-
     if get_origin(get_type_hints(Hooks)[hook_name]) is PipelineHook:
 
         def pipeline(value: Any) -> Any:
@@ -326,24 +292,21 @@ def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
     return observer
 
 
-def _walk(
-    node: Traversable,
-    on_file,
-    rel_parts: list[str] | None = None,
-) -> None:
-    """Walk a directory tree, passing file keys and entries to a handler."""
-    if rel_parts is None:
-        rel_parts = []
+def files_in(directory: Traversable) -> dict[str, Traversable]:
+    """The files in a directory tree, keyed by their path in it (``a/b.txt``).
 
-    for entry in node.iterdir():
-        entry_parts = rel_parts + [entry.name]
-        if any(part.startswith(".") for part in entry_parts):
+    Hidden files, and the files in hidden directories, are left out.
+    """
+    files = {}
+    for entry in directory.iterdir():
+        if entry.name.startswith("."):
             continue
         if entry.is_dir():
-            _walk(entry, on_file, entry_parts)
+            for key, file in files_in(entry).items():
+                files[f"{entry.name}/{key}"] = file
         else:
-            key = "/".join(entry_parts)
-            on_file(key, entry)
+            files[entry.name] = entry
+    return files
 
 
 def _script_environment(
@@ -404,9 +367,6 @@ def _load_script_hooks(
 
     Returns a dict mapping hook point names to callables.
     """
-    from ..hooks import Hooks
-    from ..hooks._internals import ObserverHook, _default_serializer, run_shell_hook
-
     observer_hooks = sorted(
         name
         for name, hint in get_type_hints(Hooks).items()
