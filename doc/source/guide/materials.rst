@@ -219,7 +219,8 @@ A publication uses it, overriding some of its values:
 
 Use templates with ``!use``. Interpolating one, as in
 ``${ templates.title }``, is an error, and so is a ``!template`` inside a
-template (the whole template is already filled in later). Templates are used
+template: the whole template is already filled in later, and what it copies
+into ``publication.yaml`` can't be a template. Templates are used
 only while the materials are discovered: they aren't written to
 ``materials.json``.
 

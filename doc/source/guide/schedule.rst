@@ -59,9 +59,9 @@ The schedule configuration is typically in a separate YAML file included with
 
     primary_activity_collections:
       - collection: lectures
-        for_each_publication:
-          start_displaying_on: !template "${ publication.metadata.date }"
-          title: !template "Lecture ${ publication.metadata.number } - ${ publication.metadata.topic }"
+        for_each_publication: !template
+          start_displaying_on: "${ publication.metadata.date }"
+          title: "Lecture ${ publication.metadata.number } - ${ publication.metadata.topic }"
           resources:
             - type: artifact_links
               title: Slides
@@ -71,10 +71,10 @@ The schedule configuration is typically in a separate YAML file included with
 
     secondary_activity_collections:
       - collection: homeworks
-        for_each_publication:
-          start_displaying_on: !template "${ publication.metadata.released }"
-          due_datetime: !template "${ publication.metadata.due }"
-          title: !template "Homework ${ publication.metadata.number }"
+        for_each_publication: !template
+          start_displaying_on: "${ publication.metadata.released }"
+          due_datetime: "${ publication.metadata.due }"
+          title: "Homework ${ publication.metadata.number }"
           resources:
             - type: artifact_links
               links:
@@ -128,7 +128,7 @@ Each entry maps a collection to a display format:
 
     primary_activity_collections:
       - collection: lectures               # which collection
-        for_each_publication:              # how to display each publication
+        for_each_publication: !template    # how to display each publication
           start_displaying_on: ...         # when to show it
           title: ...                       # display title
           resources: [...]                 # what to show
@@ -136,65 +136,68 @@ Each entry maps a collection to a display format:
 
 .. _schedule-templates:
 
-Templates and plain values
---------------------------
+Templates
+---------
 
-Most of an activity's values are different for each publication: lecture 2's
-title isn't lecture 3's. Write such a value with ``!template``, and the
-schedule fills it in once for every publication in the collection, with
-``publication`` being that publication:
+An activity is different for each publication: lecture 2's title isn't lecture
+3's. So ``for_each_publication`` is a template: it is written with
+``!template`` after the key, and the schedule fills it in once for every
+publication in the collection, with ``publication`` being that publication:
 
 .. code-block:: yaml
 
-    title: !template "Lecture ${ publication.metadata.number }"
+    for_each_publication: !template
+      start_displaying_on: "1 day before ${ publication.metadata.date }"
+      title: "Lecture ${ publication.metadata.number }"
+      resources:
+        - type: artifact_links
+          title: Slides
+          links:
+            - text: PDF
+              artifact: slides.pdf
 
-A value written without ``!template`` is *plain*: it is read when
-``automata.yaml`` is read, like the rest of the configuration, and is the same
-for every publication. A ``${ ... }`` in it can refer to ``vars``, ``course``
-and the rest of ``automata.yaml``, but not to ``publication``, which doesn't
-exist yet; automata reports ``publication`` as undefined, and suggests writing
-the value with ``!template``. So ``title: Lab`` gives every activity the title
-"Lab", and ``title: "${ course.name } lecture"`` the course's name.
+Everything inside it is filled in that way, so nothing inside it is written
+with ``!template`` (except ``for_each_link``, below); a ``!template`` there is
+an error, which says to remove it. A value with no ``${ ... }``, like
+``title: Slides``, is the same for every publication. ``for_each_publication``
+written without ``!template`` is an error too, which says where to add it.
 
-These values can be written either way:
+A template is filled in when the site is built, and can use ``publication``
+and what a page can: ``vars``, ``course``, ``materials``, ``elements``,
+``url_for``, and so on (see :ref:`interpolation`). It can't use the other keys
+of ``automata.yaml``, such as ``week_topics``. A value that becomes a date
+(like ``start_displaying_on``) can be a phrase, such as
+``"2 days before ${ publication.metadata.released }"``.
 
-- an activity's ``title``, ``start_displaying_on``, ``week_range_start``,
-  ``week_range_end`` and ``due_datetime``;
-- a resource's ``title``, and the ``html`` and ``markdown`` of ``html`` and
-  ``markdown`` resources;
-- the ``text`` and ``url`` of each link in a ``links`` resource;
-- an announcement's ``content``, whose template has no ``publication``:
-
-  .. code-block:: yaml
-
-      announcements:
-        - week: 3
-          content: !template |
-            See the [syllabus](${ url_for("syllabus.html") }) for the exam policy.
+When ``automata.yaml`` is read, the template's structure is checked: an
+unknown key, a resource without a ``type`` or with an unsupported one, or a
+missing ``title`` is reported then. Its ``${ ... }`` and its dates are not:
+a misspelled name, or a value that isn't a date, is reported when the site is
+built, with the template's file and line and the publication it was being
+filled in for (and so not at all while the collection has no publications).
+The value it fills in is used as it is: a ``${`` in a publication's metadata
+is not filled in again.
 
 The ``text`` and ``url`` under a ``metadata_links`` resource's
-``for_each_link`` must be written with ``!template``, since they are filled in
-once for each link (as ``link``). Everything else (``type``, ``icon``,
-``style``, ``metadata_key_for_links``, the links of an ``artifact_links``
-resource, ``week_topics``, ``events``, and so on) is plain, and is an error to
-write with ``!template``.
+``for_each_link`` are templates of their own, inside
+``for_each_publication``'s, written with ``!template``: they are filled in once
+for each link (as ``link``). They can use ``publication`` and the other names
+too.
 
-A template is filled in when the site is built, and can use what a page can:
-``vars``, ``course``, ``materials``, ``elements``, ``url_for``, and so on (see
-:ref:`interpolation`). A template that becomes a date (like
-``start_displaying_on``) can be a phrase, such as
-``!template "2 days before ${ publication.metadata.released }"``. A mistake in
-a template, such as a misspelled name, is reported when the site is built, with
-the template's file and line and the publication it was being filled in for.
-The value it fills in is used as it is: a ``${`` in a publication's metadata is
-not filled in again.
+Everything else in the schedule (``week_topics``, ``events``,
+``announcements``, and so on) is read when ``automata.yaml`` is read, like the
+rest of the configuration. A ``${ ... }`` there can refer to ``vars``,
+``course`` and the rest of ``automata.yaml``, but not to ``publication``,
+``url_for`` or ``elements``, which only a template has.
 
 
 Resource types
 --------------
 
 Each activity can have multiple resources. The ``type`` field determines how
-the resource is displayed:
+the resource is displayed. The examples are entries of ``resources`` inside
+``for_each_publication``, so their ``${ ... }`` is filled in for each
+publication:
 
 ``artifact_links``
 ^^^^^^^^^^^^^^^^^^
@@ -225,7 +228,7 @@ Rendered Markdown content:
     - type: markdown
       title: Reading
       icon: book-open
-      markdown: !template |
+      markdown: |
         [${ publication.metadata.reading.title }](${ publication.metadata.reading.url })
 
 ``html``
@@ -236,7 +239,7 @@ Raw HTML content:
 .. code-block:: yaml
 
     - type: html
-      html: !template |
+      html: |
         ${ elements.button({"label": "Join Session", "url": "https://example.com"}) }
 
 ``links``
@@ -278,7 +281,7 @@ Activities not tied to a collection:
 
 .. code-block:: yaml
 
-    extra_primary_activities:
+    extra_primary_activities: !template
       - title: Exam Review Session
         start_displaying_on: "2026-04-18"
         resources:
@@ -286,7 +289,7 @@ Activities not tied to a collection:
             markdown: |
               Join us for a review session!
 
-    extra_secondary_activities:
+    extra_secondary_activities: !template
       - title: Extra Credit
         start_displaying_on: "2026-04-22"
         due_datetime: "2026-04-30 23:59:00"
@@ -295,11 +298,13 @@ Activities not tied to a collection:
             markdown: |
               Complete the bonus exercise for extra credit.
 
-An extra activity has no publication, so it can use only the ``html``,
-``markdown`` and ``links`` resource types, and its values are usually plain.
-A value can still be written with ``!template``, to fill it in when the site is
-built: for instance, to use ``url_for`` or ``elements``, which plain values
-can't. ``publication`` isn't available in it.
+Each list is one template, written with ``!template`` after the key, and
+filled in once when the site is built. So, as in ``for_each_publication``,
+nothing inside it is written with ``!template``, and it can use ``url_for``,
+``elements`` and the other names a page can, but not ``publication``: an extra
+activity has none. For the same reason it can use only the ``html``,
+``markdown`` and ``links`` resource types. Leaving a list out means no extra
+activities of that kind.
 
 
 Icons

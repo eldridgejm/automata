@@ -84,14 +84,11 @@ called.
 
 A value that can only be known when the element is rendered (because it uses
 ``publication``, say, or ``url_for``) is a *template field*, declared in the
-schema with one of two helpers from ``automata.website``:
-
-- ``template_field(inner, parameters=())``: the value must be written with
-  ``!template``; without it, reading ``automata.yaml`` fails with an error
-  saying to add it.
-- ``value_or_template(inner, parameters=())``: the value may be plain, read
-  when ``automata.yaml`` is read and resolved against ``inner``, or written with
-  ``!template``.
+schema with ``template_field(inner, parameters=())`` from
+``automata.website``. Its value must be written with ``!template``; without it,
+reading ``automata.yaml`` fails with an error saying to add it. Every other
+field is plain: it is read when ``automata.yaml`` is read, and a ``!template``
+on it is an error.
 
 ``inner`` is the schema of the filled-in value (``{"type": "string"}``,
 ``{"type": "date"}``, ...). ``parameters`` are the names the template is given
@@ -100,24 +97,31 @@ besides the render context's, which every template field gets: ``materials``,
 ``base_path``, ``frontmatter``, ``theme`` and ``extensions``
 (``automata.website.RENDER_CONTEXT_NAMES``). Further keyword arguments, such as
 ``nullable`` and ``default``, are added to the schema. In the resolved
-configuration, a template field is a ``smartconfig.types.Template``, or (with
-``value_or_template``) a plain value. ``evaluate(value, context, **parameters)``
-gives the value either way: a plain value as it is, or the template filled in
-with the render context's fields and the given parameters. A mistake in the
-template raises ``automata.util.resolution.TemplateError``, located where the
-template was written.
+configuration, a template field is a ``smartconfig.types.Template``.
+``evaluate(template, context, **parameters)`` fills it in with the render
+context's fields and the given parameters. A mistake in the template raises
+``automata.util.resolution.TemplateError``, located where the template was
+written.
+
+``inner`` can be a whole mapping or list, so one template can hold a whole
+block of configuration, as the schedule's ``for_each_publication`` does. Its
+structure (keys, types of entries, dynamic schemas) is checked when
+``automata.yaml`` is read; its ``${ ... }`` and its conversions (a string to a
+date, say) when it is evaluated. A template field inside ``inner`` is a
+template of its own, written with its own ``!template``. Evaluating the outer
+template gives a ``Template`` there, which sees the outer template's parameters
+(and the render context's names) with the values of that evaluation. So its
+schema is a plain smartconfig template schema, ``{"type": "template",
+"schema": ..., "parameters": [...]}``, whose parameters are only its own, and
+it is filled in with ``automata.util.resolution.evaluate_template(template,
+{name: value, ...})``, given only those.
 
 For example, an element listing a collection's deadlines, with a label for
 each publication:
 
 .. code-block:: python
 
-    from automata.website import (
-        TemplateElement,
-        evaluate,
-        template_field,
-        value_or_template,
-    )
+    from automata.website import TemplateElement, evaluate, template_field
 
     class Deadlines(TemplateElement):
         template = "elements/deadlines.html"
@@ -129,8 +133,8 @@ each publication:
                 "label": template_field({"type": "string"}, ("publication",)),
             },
             "optional_keys": {
-                # plain, or a template filled in at render time
-                "heading": value_or_template({"type": "string"}, default="Deadlines"),
+                # plain: read when automata.yaml is read
+                "heading": {"type": "string", "default": "Deadlines"},
             },
         }
 
@@ -138,7 +142,7 @@ each publication:
             collection = self.context.materials.collections[config["collection"]]
             return {
                 **super().template_vars(config),
-                "heading": evaluate(config["heading"], self.context),
+                "heading": config["heading"],
                 "labels": [
                     evaluate(config["label"], self.context, publication=publication)
                     for publication in collection.publications.values()
@@ -164,7 +168,9 @@ A few rules follow from templates being smartconfig templates:
 - A template whose value is a mapping can refer to its own keys by name, so its
   top-level keys can't be named like a parameter (``publication``, ``vars``,
   ``url_for``, ...). Such a key is an error when ``automata.yaml`` is read.
-- Templates don't nest: a ``!template`` inside a template is an error.
+- Inside a template, a ``!template`` is allowed only on a template field of
+  ``inner`` (see above); on any other field it is an error, which says that the
+  template around it is already filled in as a whole.
 - A ``${`` in a filled-in value (a publication's metadata, say) is not filled
   in again.
 - In an element whose schema is ``{"type": "any"}``, a ``!template`` value is
