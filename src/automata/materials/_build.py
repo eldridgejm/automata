@@ -409,29 +409,18 @@ class _Builder:
             task.output = proc.stdout
         # (otherwise, not captured (verbose): it went to the terminal)
 
+        path = artifact.workdir / artifact.path
         if proc.returncode:
-            task.error = BuildError(
-                f"Building {{name}} failed (exit status {proc.returncode}).",
-                fallback_name=_escape(artifact.workdir / artifact.path),
-                details=(
-                    f"\n  recipe: {artifact.recipe}"
-                    f"\n  in working directory: {artifact.workdir}"
-                    + _describe_output(self._output_to_describe(task))
-                ),
+            task.error = self._recipe_error(
+                task, f"Building {{name}} failed (exit status {proc.returncode})."
             )
         else:
-            task.exists = self.exists(artifact.workdir / artifact.path)
+            task.exists = self.exists(path)
             if not task.exists and not artifact.missing_ok:
-                path = artifact.workdir / artifact.path
-                task.error = BuildError(
+                task.error = self._recipe_error(
+                    task,
                     f"Recipe for {{name}} finished, but {_escape(artifact.path)} "
                     f"was not created (expected at {_escape(path)}).",
-                    fallback_name=_escape(path),
-                    details=(
-                        f"\n  recipe: {artifact.recipe}"
-                        f"\n  in working directory: {artifact.workdir}"
-                        + _describe_output(self._output_to_describe(task))
-                    ),
                 )
         if task.error is not None:
             task.error.key_path[:] = task.key_path
@@ -451,9 +440,20 @@ class _Builder:
             )
         )
 
-    def _output_to_describe(self, task: _Task) -> str | None:
+    def _recipe_error(self, task: _Task, summary: str) -> BuildError:
+        """The error for *task*'s recipe, which failed as *summary* says."""
+        artifact = task.artifact
         # with verbose, the output is shown in full, so an error points to it
-        return None if self.verbose else task.output
+        output = None if self.verbose else task.output
+        return BuildError(
+            summary,
+            fallback_name=_escape(artifact.workdir / artifact.path),
+            details=(
+                f"\n  recipe: {artifact.recipe}"
+                f"\n  in working directory: {artifact.workdir}"
+                + _describe_output(output)
+            ),
+        )
 
     def _first_failure(self) -> BuildError:
         return next(t.error for t in self.tasks if t.error is not None)
