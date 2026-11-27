@@ -57,7 +57,7 @@ def _interpolate(
     return jinja2.Template(content, **_JINJA_OPTIONS).render(**context.to_dict())
 
 
-class _NamedDictLoader(jinja2.DictLoader):
+class NamedDictLoader(jinja2.DictLoader):
     """A DictLoader that gives each template its name as its filename.
 
     Jinja reports errors in a template at its filename, so this lets error
@@ -70,7 +70,7 @@ class _NamedDictLoader(jinja2.DictLoader):
         return source, template, uptodate
 
 
-def _template_line(
+def template_line(
     traceback: Any, filenames: Container[str], outermost: bool = False
 ) -> tuple[str, int] | None:
     """The template and line at which a Jinja rendering error occurred.
@@ -93,7 +93,7 @@ def _template_line(
 
 def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
-    return jinja2.Environment(loader=_NamedDictLoader(templates), **_JINJA_OPTIONS)
+    return jinja2.Environment(loader=NamedDictLoader(templates), **_JINJA_OPTIONS)
 
 
 def _load_materials(
@@ -361,7 +361,7 @@ def _render_page(
         raise PageError(e.message or str(e), path, e.lineno + offset) from e
     except Exception as e:
         # the page is the outermost template; elements render their own inside it
-        where = _template_line(e.__traceback__, {"<template>"}, outermost=True)
+        where = template_line(e.__traceback__, {"<template>"}, outermost=True)
         line = where[1] + offset if where is not None else None
         raise PageError(str(e), path, line) from e
 
@@ -387,7 +387,7 @@ def _render_page(
         message = f"template {e.name}, line {e.lineno}: {e.message}"
         raise PageError(message, path) from e
     except Exception as e:
-        where = _template_line(e.__traceback__, jinja_environment.list_templates())
+        where = template_line(e.__traceback__, jinja_environment.list_templates())
         message = str(e)
         if where is not None:
             message = f"template {where[0]}, line {where[1]}: {message}"
