@@ -12,7 +12,11 @@ from collections.abc import Callable, Iterator
 from typing import Any, Optional
 
 import typer
+from rich.console import Console
 from rich.markup import escape
+from rich.padding import Padding
+from rich.table import Table
+from rich.text import Text
 
 from ._automata import Automata
 from ._calendar import Calendar
@@ -66,6 +70,8 @@ def _parse_current_time(value: str) -> datetime.datetime:
     Supports two formats:
     - ISO datetime: "2024-09-15T12:00:00"
     - Relative days: "+5" (5 days in future), "-3" (3 days in past)
+
+    Raises Error if *value* is neither.
     """
     try:
         n_days = int(value)
@@ -79,14 +85,14 @@ def _parse_current_time(value: str) -> datetime.datetime:
         # with an offset to it
         return datetime.datetime.fromisoformat(value)
     except ValueError:
-        raise ValueError(
+        raise Error(
             f'Invalid --current-time value: "{value}". '
             f'Expected ISO datetime (e.g., "2024-09-15T12:00:00") '
             f'or relative days (e.g., "+5" or "-3").'
-        )
+        ) from None
 
 
-def _current_time_or_error(
+def _get_current_time(
     current_time: str | None, project: Automata
 ) -> datetime.datetime | None:
     """Parse the --current-time option, as a time in *project*'s course time
@@ -97,23 +103,9 @@ def _current_time_or_error(
     """
     if current_time is None:
         return None
-    try:
-        parsed = project.course_time(_parse_current_time(current_time))
-    except ValueError as e:
-        raise Error(str(e)) from None
+    parsed = project.course_time(_parse_current_time(current_time))
     _say(f"[yellow]Running as if it is currently[/] [bold]{parsed}[/]", err=True)
     return parsed
-
-
-def _get_current_time(
-    current_time: str | None, project: Automata
-) -> datetime.datetime | None:
-    """Parse the --current-time option, exiting on error."""
-    try:
-        return _current_time_or_error(current_time, project)
-    except Error as e:
-        _error(str(e))
-        raise typer.Exit(code=1)
 
 
 _current_time_option = typer.Option(
@@ -162,42 +154,30 @@ def _find_project_root() -> pathlib.Path | None:
 _startup_project: Automata | None = None
 
 
-def _load_project() -> Automata:
+def _project(jobs: int | None = None) -> Automata:
     """Load the project enclosing the current directory, raising Error if it can't.
 
     Searches upward from the current directory for automata.yaml (unless
     main() already loaded the project), and says (on stderr) which project is
-    used when it is not the current directory.
+    used when it is not the current directory. If *jobs* (the --jobs option) is
+    given, the materials are built with that many recipes at once, whatever
+    ``build.jobs`` says.
     """
     if _startup_project is not None:
-        if _startup_project.path != pathlib.Path.cwd():
-            typer.echo(f"Using project at {_startup_project.path}", err=True)
-        return _startup_project
+        project = _startup_project
+        if project.path != pathlib.Path.cwd():
+            typer.echo(f"Using project at {project.path}", err=True)
+    else:
+        root = _find_project_root()
+        if root is None:
+            raise Error(
+                f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
+                f"parent directory."
+            )
+        if root != pathlib.Path.cwd():
+            typer.echo(f"Using project at {root}", err=True)
+        project = Automata(root)
 
-    root = _find_project_root()
-    if root is None:
-        raise Error(
-            f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
-            f"parent directory."
-        )
-
-    if root != pathlib.Path.cwd():
-        typer.echo(f"Using project at {root}", err=True)
-
-    return Automata(root)
-
-
-def _project(jobs: int | None = None) -> Automata:
-    """Load the project enclosing the current directory, exiting on error.
-
-    If *jobs* (the --jobs option) is given, the materials are built with that
-    many recipes at once, whatever ``build.jobs`` says.
-    """
-    try:
-        project = _load_project()
-    except Error as e:
-        _error(str(e))
-        raise typer.Exit(code=1)
     if jobs is not None:
         project.config.build.jobs = jobs
     return project
@@ -210,8 +190,6 @@ def _error(message: str) -> None:
 
 def _say(markup: str, err: bool = False) -> None:
     """Print *markup* (rich's), styled on a terminal, and plain otherwise."""
-    from rich.console import Console
-
     Console(stderr=err, highlight=False).print(markup, soft_wrap=True)
 
 
@@ -410,18 +388,14 @@ class _TerminalStatus:
     be printed with :meth:`print` while it shows, so that they go above it,
     rather than over it."""
 
-    def __init__(self, console: Any = None) -> None:
-        from rich.console import Console
-
-        self._console = console or Console(highlight=False)
+    def __init__(self, console: Console) -> None:
+        self._console = console
         self._status: Any = None
 
     def print(self, markup: str) -> None:
         self._console.print(markup, soft_wrap=True)
 
     def __call__(self, message: str | None) -> None:
-        from rich.text import Text
-
         if message is None:
             if self._status is not None:
                 self._status.stop()
@@ -469,6 +443,22 @@ def _stdout_to_stderr(redirect: bool = True) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def _json_output(enabled: bool) -> Iterator[None]:
+    """Within, if *enabled* (by a command's --json), send stdout to stderr (see
+    :func:`_stdout_to_stderr`), and print an Error as JSON, ``{"error": ...}``,
+    exiting with status 1."""
+    if not enabled:
+        yield
+        return
+    try:
+        with _stdout_to_stderr():
+            yield
+    except Error as e:
+        typer.echo(json.dumps({"error": str(e)}, indent=2))
+        raise typer.Exit(code=1)
+
+
+@contextlib.contextmanager
 def _build_progress(
     project: Automata,
     verbose: bool,
@@ -481,21 +471,15 @@ def _build_progress(
     output (e.g. JSON)."""
     stream = sys.stderr if err else sys.stdout
     if stream.isatty() and not verbose:
-        from rich.console import Console
-
         status = _TerminalStatus(Console(stderr=err, highlight=False))
         # (through the spinner's console, so that the lines go above it)
-        progress = _BuildProgress(
-            project, echo=status.print, status=status, current_time=current_time
-        )
+        echo = status.print
     else:
         status = None
-        progress = _BuildProgress(
-            project,
-            echo=lambda markup: _say(markup, err=err),
-            verbose=verbose,
-            current_time=current_time,
-        )
+        echo = functools.partial(_say, err=err)
+    progress = _BuildProgress(
+        project, echo=echo, status=status, verbose=verbose, current_time=current_time
+    )
     try:
         yield progress
     finally:
@@ -572,19 +556,13 @@ def publish(
     """Run the full pipeline and deploy the built site."""
     project = _project(jobs)
     now = _get_current_time(current_time, project)
-    try:
-        with (
-            _stdout_to_stderr(json_output),
-            _build_progress(project, verbose, now, err=json_output),
-        ):
-            results = project.publish(
-                target=target, dry_run=dry_run, current_time=now, verbose=verbose
-            )
-    except Error as e:
-        if not json_output:
-            raise
-        typer.echo(json.dumps({"error": str(e)}, indent=2))
-        raise typer.Exit(code=1)
+    with (
+        _json_output(json_output),
+        _build_progress(project, verbose, now, err=json_output),
+    ):
+        results = project.publish(
+            target=target, dry_run=dry_run, current_time=now, verbose=verbose
+        )
 
     if json_output:
         targets = {name: result.to_dict() for name, result in results.items()}
@@ -899,9 +877,7 @@ def _release(when: datetime.datetime, now: datetime.datetime) -> tuple[str, str]
     )
 
 
-def _artifacts_table() -> Any:
-    from rich.table import Table
-
+def _artifacts_table() -> Table:
     table = Table(box=None, show_header=False, pad_edge=False, padding=(0, 0, 0, 3))
     # each artifact on one line: on a narrow terminal, cut short
     for _ in range(4):
@@ -909,11 +885,10 @@ def _artifacts_table() -> Any:
     return table
 
 
-def _print_status(status: Status, verbose: bool, console: Any = None) -> None:
+def _print_status(
+    status: Status, verbose: bool, console: Console | None = None
+) -> None:
     """Print *status* for people: styled, on a terminal."""
-    from rich.console import Console
-    from rich.padding import Padding
-
     if console is None:
         console = Console(highlight=False)
         if not console.is_terminal:
@@ -985,20 +960,12 @@ def status(
     Reports what the materials say; it doesn't look at any build, and builds
     nothing.
     """
-    if json_output:
-        try:
-            with _stdout_to_stderr():
-                project = _load_project()
-                result = project.status(
-                    current_time=_current_time_or_error(current_time, project)
-                )
-        except Error as e:
-            typer.echo(json.dumps({"error": str(e)}, indent=2))
-            raise typer.Exit(code=1)
-        typer.echo(json.dumps(result.to_dict(), indent=2))
-    else:
+    with _json_output(json_output):
         project = _project()
         result = project.status(current_time=_get_current_time(current_time, project))
+    if json_output:
+        typer.echo(json.dumps(result.to_dict(), indent=2))
+    else:
         _print_status(result, verbose)
 
 
@@ -1079,10 +1046,9 @@ def calendar(
     Each category (a collection or event group) has its own color.
     Prints a table, or writes the calendar as HTML or PDF. Builds nothing.
     """
-
-    def make() -> Calendar:
-        project = _load_project()
-        return project.calendar(
+    with _json_output(json_output):
+        project = _project()
+        result = project.calendar(
             categories=categories or None,
             keys=key or None,
             start=_parse_date(start, "--from"),
@@ -1090,20 +1056,12 @@ def calendar(
             week_start=week_start,
             all_weeks=all_weeks,
             highlight_today=highlight_today,
-            current_time=_current_time_or_error(current_time, project),
+            current_time=_get_current_time(current_time, project),
         )
-
     if json_output:
-        try:
-            with _stdout_to_stderr():
-                result = make()
-        except Error as e:
-            typer.echo(json.dumps({"error": str(e)}, indent=2))
-            raise typer.Exit(code=1)
         typer.echo(json.dumps(result.to_dict(), indent=2))
         return
 
-    result = make()
     if html_path is not None:
         html_path.write_text(result.to_html())
         typer.echo(f"Wrote {html_path}")
@@ -1122,8 +1080,6 @@ def calendar(
                 )
             )
         else:
-            from rich.console import Console
-
             Console().print(result.rich_table())
 
 
@@ -1182,9 +1138,9 @@ def check(
     """
     try:
         with _stdout_to_stderr(json_output):
-            project = _load_project()
+            project = _project()
             problems = project.check(
-                current_time=_current_time_or_error(current_time, project)
+                current_time=_get_current_time(current_time, project)
             )
     except Error as e:
         problems = [Problem("configuration", str(e))]
@@ -1206,8 +1162,6 @@ def check(
 
 
 # commands from extensions ============================================================
-
-_EXTENSIONS_PANEL = "Extensions"
 
 
 def _builtin_command_names() -> set[str]:
@@ -1268,7 +1222,7 @@ def _add_extension_command(
     extension: str,
     command: Any,
     project: Automata,
-    panel: str | None = _EXTENSIONS_PANEL,
+    panel: str | None = "Extensions",
 ) -> None:
     """Add an extension's command to *target*: a function, a script, or a
     group of commands (a dict of them, with its help under "__doc__")."""

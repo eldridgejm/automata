@@ -6,6 +6,7 @@ over SSH, or else of the project's ``origin``. To publish to any other git
 repository (over HTTPS, say), use the git strategy.
 """
 
+import contextlib
 import re
 from pathlib import Path
 from typing import Any
@@ -77,23 +78,21 @@ def publish(
         found, or publishing fails.
 
     """
-    if prepared is None:
-        with prepare(config, project_directory, github, dry_run=dry_run) as checkout:
-            return publish(
-                build_directory,
-                config,
-                project_directory,
-                dry_run=dry_run,
-                prepared=checkout,
-            )
-    return push(
-        build_directory,
-        project_directory,
-        prepared,
-        message=config.get("message", "Deploy to GitHub Pages"),
-        config=config,
-        dry_run=dry_run,
+    # a checkout prepared by the caller is closed by the caller
+    fetching = (
+        prepare(config, project_directory, github, dry_run=dry_run)
+        if prepared is None
+        else contextlib.nullcontext(prepared)
     )
+    with fetching as checkout:
+        return push(
+            build_directory,
+            project_directory,
+            checkout,
+            message=config.get("message", "Deploy to GitHub Pages"),
+            config=config,
+            dry_run=dry_run,
+        )
 
 
 def prepare(

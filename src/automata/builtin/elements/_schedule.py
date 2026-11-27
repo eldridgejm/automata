@@ -2,7 +2,7 @@
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 import smartconfig
 
@@ -13,16 +13,6 @@ from automata.util.resolution import TemplateError, evaluate_template
 from automata.website import RenderContext, TemplateElement, evaluate, template_field
 
 from ._common import get_collection
-
-# helpers ==============================================================================
-
-T = TypeVar("T")
-
-
-def flatten(list_of_lists: list[list[T]]) -> list[T]:
-    """Flatten a list of lists into a single list."""
-    return [item for sublist in list_of_lists for item in sublist]
-
 
 # schemas ==============================================================================
 
@@ -71,94 +61,63 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
         The resource schema.
 
     """
-    title: smartconfig.types.Schema = {
-        "type": "string",
-        "nullable": True,
-        "default": None,
-    }
-    icon: smartconfig.types.Schema = {
+    nullable_string: smartconfig.types.Schema = {
         "type": "string",
         "nullable": True,
         "default": None,
     }
 
-    html: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {"type": STRING, "html": STRING},
-        "optional_keys": {"title": title, "icon": icon},
-    }
+    def resource(
+        required_keys: dict[str, Any], style: str | None = None
+    ) -> smartconfig.types.Schema:
+        """A resource's schema: its *required_keys* besides ``type``, and an
+        optional title and icon, and a style defaulting to *style* if given.
 
-    markdown: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {"type": STRING, "markdown": STRING},
-        "optional_keys": {"title": title, "icon": icon},
-    }
+        A style is e.g. "bulleted", "numbered" or "buttons".
+        """
+        optional_keys = {"title": nullable_string, "icon": nullable_string}
+        if style is not None:
+            optional_keys["style"] = {
+                "type": "string",
+                "nullable": True,
+                "default": style,
+            }
+        return {
+            "type": "dict",
+            "required_keys": {"type": STRING, **required_keys},
+            "optional_keys": optional_keys,
+        }
 
-    # a list of links; style is e.g. "bulleted", "numbered" or "buttons"
-    links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "links": {
-                "type": "list",
-                "element_schema": {
-                    "type": "dict",
-                    "required_keys": {"text": STRING, "url": STRING},
-                },
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "numbered"},
-        },
-    }
-
-    # a link per entry of a publication's metadata; each is a template of the link
-    metadata_links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "metadata_key_for_links": STRING,
-            "for_each_link": {
-                "type": "dict",
-                "required_keys": {"text": LINK_TEMPLATE, "url": LINK_TEMPLATE},
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "numbered"},
-        },
-    }
-
-    # links to the publication's artifacts; style is e.g. "bulleted", "numbered" or
-    # "buttons"
-    artifact_links: smartconfig.types.Schema = {
-        "type": "dict",
-        "required_keys": {
-            "type": STRING,
-            "links": {
-                "type": "list",
-                "element_schema": {
-                    "type": "dict",
-                    "required_keys": {"text": STRING, "artifact": STRING},
-                },
-            },
-        },
-        "optional_keys": {
-            "title": title,
-            "icon": icon,
-            "style": {"type": "string", "nullable": True, "default": "buttons"},
-        },
-    }
+    def list_of_dicts(required_keys: dict[str, Any]) -> smartconfig.types.Schema:
+        """The schema of a list of dicts, each with these *required_keys*."""
+        return {
+            "type": "list",
+            "element_schema": {"type": "dict", "required_keys": required_keys},
+        }
 
     schemas = {
-        "html": html,
-        "markdown": markdown,
-        "links": links,
-        "metadata_links": metadata_links,
-        "artifact_links": artifact_links,
+        "html": resource({"html": STRING}),
+        "markdown": resource({"markdown": STRING}),
+        "links": resource(
+            {"links": list_of_dicts({"text": STRING, "url": STRING})}, style="numbered"
+        ),
+        # a link per entry of a publication's metadata; each is a template of
+        # the link
+        "metadata_links": resource(
+            {
+                "metadata_key_for_links": STRING,
+                "for_each_link": {
+                    "type": "dict",
+                    "required_keys": {"text": LINK_TEMPLATE, "url": LINK_TEMPLATE},
+                },
+            },
+            style="numbered",
+        ),
+        # links to the publication's artifacts
+        "artifact_links": resource(
+            {"links": list_of_dicts({"text": STRING, "artifact": STRING})},
+            style="buttons",
+        ),
     }
 
     # called with the value as written, both when the configuration is resolved
@@ -327,95 +286,20 @@ class Activity:
 # make_activity ------------------------------------------------------------------------
 
 
-def fixup_metadata_links_resource_config(
-    config: dict, publication: automata.materials.Publication
-) -> dict:
-    """Converts an evaluated metadata links resource into a simple links resource.
-
-    Each link's text and url are templates of their own, evaluated once per entry
-    of the publication's metadata, with that entry as ``link``. They see the
-    publication and the render context's names from the template they are in.
-
-    Any markdown-to-html conversion is handled in the schedule.html template.
-
-    Parameters
-    ----------
-    config : dict
-        The metadata links resource, from the evaluated activity.
-    publication : automata.materials.Publication
-        The publication from which to source the links.
-
-    Returns
-    -------
-    dict
-        The links resource configuration.
-
-    Raises
-    ------
-    automata.util.resolution.TemplateError
-        If a link's template cannot be evaluated.
-
-    """
-    links = publication.metadata.get(config["metadata_key_for_links"], [])
-    for_each_link = config["for_each_link"]
-    return {
-        "type": "links",
-        "title": config["title"],
-        "icon": config["icon"],
-        "style": config["style"],
-        "links": [
-            {
-                "text": evaluate_template(for_each_link["text"], {"link": link}),
-                "url": evaluate_template(for_each_link["url"], {"link": link}),
-            }
-            for link in links
-        ],
-    }
-
-
-def fixup_artifact_links_resource_config(
-    config: dict, publication: automata.materials.Publication
-) -> dict:
-    """Converts artifact links resource configuration into links resource configuration.
-
-    This function converts artifact references to actual URLs by looking up the artifact
-    paths in the publication. If the artifact doesn't exist (i.e., it hasn't yet been
-    released), that link is omitted.
-
-    Parameters
-    ----------
-    config : dict
-        The artifact links resource configuration.
-    publication : automata.materials.Publication
-        The publication from which to resolve artifact paths.
-
-    Returns
-    -------
-    dict
-        The resolved links resource configuration.
-
-    """
-    return {
-        "type": "links",
-        "title": config["title"],
-        "icon": config["icon"],
-        "style": config["style"],
-        "links": [
-            {
-                "text": link["text"],
-                "url": publication.artifacts[link["artifact"]].path,
-            }
-            for link in config["links"]
-            if link["artifact"] in publication.artifacts
-        ],
-    }
-
-
 def make_resource(
     config: dict, publication: automata.materials.Publication | None = None
 ) -> dict:
     """Converts an evaluated resource into one of type ``html``, ``markdown`` or
     ``links``.
+
+    A ``metadata_links`` resource becomes a link per entry of the publication's
+    metadata under ``metadata_key_for_links``: each link's text and url are
+    templates of their own, evaluated once per entry, with that entry as
+    ``link``. They see the publication and the render context's names from the
+    template they are in. An ``artifact_links`` resource becomes a link to each
+    of its artifacts in the publication; an artifact that doesn't exist (it
+    hasn't been released yet) is left out. Any markdown-to-html conversion is
+    handled in the schedule.html template.
 
     Parameters
     ----------
@@ -437,15 +321,36 @@ def make_resource(
 
     """
     resource_type = config["type"]
+    if resource_type not in ("metadata_links", "artifact_links"):
+        return config
+
+    # the schema allows these two types only where there is a publication
+    publication = cast(automata.materials.Publication, publication)
     if resource_type == "metadata_links":
-        return fixup_metadata_links_resource_config(
-            config, cast(automata.materials.Publication, publication)
-        )
-    if resource_type == "artifact_links":
-        return fixup_artifact_links_resource_config(
-            config, cast(automata.materials.Publication, publication)
-        )
-    return config
+        for_each_link = config["for_each_link"]
+        links = [
+            {
+                "text": evaluate_template(for_each_link["text"], {"link": link}),
+                "url": evaluate_template(for_each_link["url"], {"link": link}),
+            }
+            for link in publication.metadata.get(config["metadata_key_for_links"], [])
+        ]
+    else:
+        links = [
+            {
+                "text": link["text"],
+                "url": publication.artifacts[link["artifact"]].path,
+            }
+            for link in config["links"]
+            if link["artifact"] in publication.artifacts
+        ]
+    return {
+        "type": "links",
+        "title": config["title"],
+        "icon": config["icon"],
+        "style": config["style"],
+        "links": links,
+    }
 
 
 def make_activity(
@@ -591,18 +496,16 @@ def make_activities(
 
     # the errors here are TemplateErrors, whose keypaths are already the
     # templates' own, so they are not prefixed
-    primary_activities = flatten(
-        [
-            make_activities_from_collection_config(entry, context)
-            for entry in config["primary_activity_collections"]
-        ]
-    )
-    secondary_activities = flatten(
-        [
-            make_activities_from_collection_config(entry, context)
-            for entry in config["secondary_activity_collections"]
-        ]
-    )
+    primary_activities = [
+        activity
+        for entry in config["primary_activity_collections"]
+        for activity in make_activities_from_collection_config(entry, context)
+    ]
+    secondary_activities = [
+        activity
+        for entry in config["secondary_activity_collections"]
+        for activity in make_activities_from_collection_config(entry, context)
+    ]
     # each list of extra activities is one template, evaluated once
     primary_activities += [
         make_activity(entry)
@@ -613,25 +516,17 @@ def make_activities(
         for entry in evaluate(config["extra_secondary_activities"], context)
     ]
 
-    week_to_primary_activities = automata.util.weeks.place_into_display_weeks(
-        primary_activities,
-        weeks,
-        current_date=context.current_time.date(),
-        start_displaying_on=lambda a: a.start_displaying_on,
-        week_range_start=lambda a: a.week_range_start,
-        week_range_end=lambda a: a.week_range_end,
-    )
+    def place(activities: list[Activity]) -> dict[int | None, list[Activity]]:
+        return automata.util.weeks.place_into_display_weeks(
+            activities,
+            weeks,
+            current_date=context.current_time.date(),
+            start_displaying_on=lambda a: a.start_displaying_on,
+            week_range_start=lambda a: a.week_range_start,
+            week_range_end=lambda a: a.week_range_end,
+        )
 
-    week_to_secondary_activities = automata.util.weeks.place_into_display_weeks(
-        secondary_activities,
-        weeks,
-        current_date=context.current_time.date(),
-        start_displaying_on=lambda a: a.start_displaying_on,
-        week_range_start=lambda a: a.week_range_start,
-        week_range_end=lambda a: a.week_range_end,
-    )
-
-    return week_to_primary_activities, week_to_secondary_activities
+    return place(primary_activities), place(secondary_activities)
 
 
 # make_events() ========================================================================

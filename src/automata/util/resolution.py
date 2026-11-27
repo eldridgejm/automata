@@ -18,21 +18,18 @@ import smartconfig.stdlib.datetime
 from ..exceptions import Error
 from .yaml import Located, SourceMap, parse_yaml_with_source_map
 
-T = typing.TypeVar("T")
-
 
 class TemplateError(smartconfig.exceptions.ResolutionError):
     """An error evaluating a template.
 
     Its keypath is already the template's own full keypath (where it was
-    written, followed by the path inside it), so callers must not prefix it.
+    written, followed by the path inside it), so callers must not prefix it: a
+    distinct type lets callers that prefix the keypaths of other
+    ResolutionErrors leave these alone.
 
     """
 
 
-# a template's errors are smartconfig ResolutionErrors, whose keypath is already
-# where the template was written; a distinct type lets callers that prefix the
-# keypaths of other ResolutionErrors leave these alone
 def evaluate_template(
     template: smartconfig.types.Template, parameters: typing.Mapping[str, typing.Any]
 ) -> typing.Any:
@@ -356,7 +353,7 @@ def _parse_date(value: str) -> datetime.date | datetime.datetime:
         ) from None
 
 
-def _smarten(
+def _smarten[T](
     convert: typing.Callable[[typing.Any], T],
 ) -> typing.Callable[[typing.Any], T]:
     """*convert*, but reading strings with :func:`_parse_date` first.
@@ -561,21 +558,17 @@ def resolve(
         If the configuration cannot be resolved against the schema.
 
     """
-    # Set up built-in functions
     functions = dict(smartconfig.DEFAULT_FUNCTIONS)
 
     if base_path is not None:
 
         def include(args: smartconfig.types.FunctionArgs) -> typing.Any:
             """Include another YAML file and return its contents."""
-            schema = {"type": "string"}
-            include_path = resolve(args.input, schema)
-            include_path = typing.cast(str, include_path)
-
+            target = typing.cast(str, resolve(args.input, {"type": "string"}))
             # absolute, since includes within the included file are made
             # relative to its directory (and a relative base_path would be
             # prefixed again)
-            include_path = (base_path / include_path).absolute()
+            include_path = (base_path / target).absolute()
             # raised as smartconfig's own error, at the include: smartconfig
             # wraps any other exception a function raises, prefixing its
             # reason with the exception's type ("Error: Included file ...")
@@ -599,10 +592,8 @@ def resolve(
 
         functions["include"] = include
 
-    # Merge with any user-provided functions
-    if "functions" in kwargs:
-        user_functions = kwargs.pop("functions")
-        functions.update(user_functions)
+    # merged with any functions given
+    functions.update(kwargs.pop("functions", {}))
 
     kwargs.setdefault("converters", CONVERTERS)
     return smartconfig.resolve(config, schema, functions=functions, **kwargs)

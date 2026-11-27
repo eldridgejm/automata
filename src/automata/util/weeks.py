@@ -1,28 +1,27 @@
 """Utilities for working with weeks in a course schedule."""
 
+import dataclasses
 import datetime
-from typing import Any, Callable, Collection, TypeVar
+from typing import Any, Callable, Collection
 
 from .. import materials
-from .resolution import now
 
 
+@dataclasses.dataclass(eq=False)
 class Week:
-    """Represents a single week in the schedule."""
+    """A single week in the schedule.
 
-    def __init__(self, number: int, start_date: datetime.date):
-        """
-        Initialize the Week.
+    Attributes
+    ----------
+    number : int
+        The week number.
+    start_date : datetime.date
+        The starting date of the week.
 
-        Parameters
-        ----------
-        number : int
-            The week number.
-        start_date : datetime.date
-            The starting date of the week.
-        """
-        self.number = number
-        self.start_date = start_date
+    """
+
+    number: int
+    start_date: datetime.date
 
     def filter(
         self, collection: materials.Collection, date_key: str
@@ -44,7 +43,6 @@ class Week:
         automata.materials.Collection
             A new collection containing only publications falling within this week.
         """
-        end_date = self.start_date + datetime.timedelta(weeks=1)
 
         def _publication_within_week(key: str, node: Any) -> bool:
             if not isinstance(node, materials.Publication):
@@ -57,7 +55,7 @@ class Week:
             if isinstance(date_value, datetime.datetime):
                 date_value = date_value.date()
 
-            return bool(self.start_date <= date_value < end_date)
+            return self.contains(date_value)
 
         return materials.filter(collection, predicate=_publication_within_week)
 
@@ -93,15 +91,10 @@ def make_n_weeks(start_date: datetime.date, n: int, first_week_number=1) -> list
     list[Week]
         List of Week objects.
     """
-    weeks = []
-    for i in range(n):
-        week = Week(
-            number=first_week_number + i,
-            start_date=start_date + datetime.timedelta(weeks=i),
-        )
-        weeks.append(week)
-
-    return weeks
+    return [
+        Week(first_week_number + i, start_date + datetime.timedelta(weeks=i))
+        for i in range(n)
+    ]
 
 
 def order_weeks_by_recency(
@@ -124,12 +117,10 @@ def order_weeks_by_recency(
         the second listing future weeks (soonest first).
 
     """
-    past_weeks = [w for w in weeks if w.start_date <= current_date]
-    future_weeks = [w for w in weeks if w.start_date > current_date]
-
-    past = sorted(past_weeks, key=lambda w: w.start_date, reverse=True)
-    future = sorted(future_weeks, key=lambda w: w.start_date)
-
+    past = [w for w in weeks if w.start_date <= current_date]
+    future = [w for w in weeks if w.start_date > current_date]
+    past.sort(key=lambda w: w.start_date, reverse=True)
+    future.sort(key=lambda w: w.start_date)
     return past, future
 
 
@@ -156,10 +147,7 @@ def find_week(weeks: Collection[Week], current_date: datetime.date) -> Week | No
     return None
 
 
-T = TypeVar("T")
-
-
-def place_into_weeks(
+def place_into_weeks[T](
     weeks: Collection[Week],
     items: Collection[T],
     date: Callable[[T], datetime.date],
@@ -204,7 +192,8 @@ def find_display_week(
     start_displaying_on: datetime.date,
     week_range_start: datetime.date | None = None,
     week_range_end: datetime.date | None = None,
-    current_date: datetime.date | None = None,
+    *,
+    current_date: datetime.date,
 ) -> Week | None:
     """
     Find which week to display a publication/listing in based on dates
@@ -226,7 +215,7 @@ def find_display_week(
         Earliest date for week placement. If None, defaults to start_displaying_on.
     week_range_end : datetime.date | None
         Latest date for week placement. If None, defaults to week_range_start.
-    current_date : datetime.date | None
+    current_date : datetime.date
         The current date used for determining placement.
 
     Returns
@@ -234,9 +223,6 @@ def find_display_week(
     Week | None
         The week to display in, or None if not yet visible.
     """
-    if current_date is None:
-        current_date = now().date()
-
     if week_range_start is None:
         week_range_start = start_displaying_on
 
@@ -255,21 +241,17 @@ def find_display_week(
     else:
         target_date = current_date
 
-    # Find week containing target_date
-    for week in weeks:
-        if week.contains(target_date):
-            return week
-
-    return None
+    return find_week(weeks, target_date)
 
 
-def place_into_display_weeks(
+def place_into_display_weeks[T](
     items: Collection[T],
     weeks: Collection[Week],
     start_displaying_on: Callable[[T], datetime.date],
     week_range_start: Callable[[T], datetime.date | None],
     week_range_end: Callable[[T], datetime.date | None],
-    current_date: datetime.date | None = None,
+    *,
+    current_date: datetime.date,
 ) -> dict[int | None, list[T]]:
     """Place items into weeks based on their display dates."""
     week_to_items: dict[int | None, list[Any]] = {week.number: [] for week in weeks}
@@ -278,10 +260,10 @@ def place_into_display_weeks(
     for item in items:
         display_week = find_display_week(
             weeks,
-            start_displaying_on(item),
-            week_range_start(item),
-            week_range_end(item),
-            current_date,
+            start_displaying_on=start_displaying_on(item),
+            week_range_start=week_range_start(item),
+            week_range_end=week_range_end(item),
+            current_date=current_date,
         )
 
         if display_week is not None:
