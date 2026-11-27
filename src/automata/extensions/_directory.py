@@ -170,44 +170,9 @@ def _extension_from_files(
 ) -> Extension:
     """Create an Extension from a directory's files (no Python is imported).
 
-    The directory must contain a ``templates/`` subdirectory with template
-    files (unless *require_templates* is False). It may optionally contain:
-
-    - ``static/`` --- static files served alongside the website.
-    - ``schema.json`` --- JSON schema for validating extension config.
-    - ``hooks/`` --- shell script hooks. Each file is named after an
-      observer hook point (e.g., ``on_render_post``). The file content
-      is the shell command; hook args are piped as JSON on stdin. The
-      command runs in *project_directory* (if given), with the environment
-      variables ``AUTOMATA_PROJECT_DIR`` and ``AUTOMATA_EXTENSION_DIR`` set.
-    - ``commands/`` --- commands for the CLI. Each file adds ``automata
-      NAME``, named after the file; its content is a shell command, run as
-      script hooks are, with the command line's arguments appended. A first
-      line starting with ``#`` is the command's help. Each subdirectory is a
-      group of commands (``automata NAME SUBNAME``).
-
-    Parameters
-    ----------
-    name : str
-        A human-readable name for the extension.
-    directory : Traversable
-        The directory containing the theme files.
-    config : dict[str, Any] | None
-        Optional configuration for the extension.
-    require_templates : bool
-        If True (default), the directory must contain a ``templates/``
-        subdirectory.
-    dependencies : list[Extension] | None
-        Extensions that must be applied before this one.
-    project_directory : pathlib.Path | None
-        The project root (the directory containing ``automata.yaml``). Script
-        hooks run there, so relative paths in their commands are relative to
-        the project. If None, they run in the current working directory.
-
-    Returns
-    -------
-    Extension
-        The created Extension.
+    This is :func:`extension_from_directory` without ``extension.py``: the
+    directory's ``templates/``, ``static/``, ``schema.json``, ``hooks/`` and
+    ``commands/``, as described there, and so are the parameters.
 
     """
     if not directory.is_dir():
