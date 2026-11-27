@@ -114,31 +114,9 @@ def _parse_yaml_frontmatter(
     return Frontmatter(**resolved["this"])
 
 
+# the frontmatter is between a first line "---" and the next line "---", which
+# may come right after the first (empty frontmatter) or end the file
 _FRONTMATTER = re.compile(r"---\n(?P<yaml>(?:.*?\n)??)---(?:\n|\Z)", re.DOTALL)
-
-
-def _find_and_extract_frontmatter_yaml(content: str) -> tuple[str | None, str]:
-    """Finds and extracts the frontmatter block from content.
-
-    Parameters
-    ----------
-    content : str
-        The content to search for frontmatter.
-
-    Returns
-    -------
-    str | None
-        The YAML content between delimiters, or None if not found.
-    str
-        The remaining content after removing frontmatter.
-
-    """
-    # the frontmatter is between a first line "---" and the next line "---", which
-    # may come right after the first (empty frontmatter) or end the file
-    match = _FRONTMATTER.match(content)
-    if match is None:
-        return None, content
-    return match["yaml"], content[match.end() :]
 
 
 def read_frontmatter(
@@ -170,15 +148,11 @@ def read_frontmatter(
         The content without the frontmatter.
 
     """
-    yaml_content, remaining_content = _find_and_extract_frontmatter_yaml(content)
+    match = _FRONTMATTER.match(content)
+    if match is None:
+        return Frontmatter(vars={}), content
 
-    if yaml_content is None:
-        # No frontmatter found
-        return Frontmatter(vars={}), remaining_content
-
-    # Parse the YAML into a Frontmatter object
     frontmatter = _parse_yaml_frontmatter(
-        yaml_content, base_path=base_path, vars=vars, course=course
+        match["yaml"], base_path=base_path, vars=vars, course=course
     )
-
-    return frontmatter, remaining_content
+    return frontmatter, content[match.end() :]
