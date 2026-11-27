@@ -25,31 +25,8 @@ from .exceptions import DiscoveryError
 
 
 def _is_collection(dirpath: pathlib.Path) -> bool:
-    """Determines if the directory at the given path is a collection.
-
-    It does this by checking to see if collection.yaml exists at the path.
-
-    Parameters
-    ----------
-    dirpath : pathlib.Path
-        The path to a directory to check.
-
-    """
+    """Whether the directory *dirpath* is a collection (has a collection.yaml)."""
     return (dirpath / constants.COLLECTION_FILE).is_file()
-
-
-def _is_publication(dirpath: pathlib.Path) -> bool:
-    """Determine if the directory at the given path is a publication.
-
-    It does this by checking to see if publication.yaml exists at the path.
-
-    Parameters
-    ----------
-    dirpath : pathlib.Path
-        The path to a directory to check.
-
-    """
-    return (dirpath / constants.PUBLICATION_FILE).is_file()
 
 
 def find_parent_collection(dir_path: pathlib.Path) -> Optional[pathlib.Path]:
@@ -154,7 +131,7 @@ def _scan_filesystem(
             result[current_path] = []
             parent_collection_path = current_path
 
-        if _is_publication(current_path):
+        if (current_path / constants.PUBLICATION_FILE).is_file():
             if parent_publication_path is not None:
                 raise DiscoveryError(
                     f"This publication is inside the publication "
