@@ -265,27 +265,6 @@ def _read_publication_files(
     return result
 
 
-def _init_default_collection(
-    publication_paths: list[pathlib.Path],
-    root_directory: pathlib.Path,
-) -> tuple[str, Collection, dict[str, _RawPublication]]:
-    """Set up the default collection for isolated publications.
-
-    The collection will not have any publications attached to it. Those will be added
-    later, in _make_collection(), after the publication schema is read and we are ready
-    to resolve the publications.
-
-    """
-    default_schema = PublicationSchema(
-        required_artifacts=[],
-        metadata_schema=None,
-        allow_unspecified_artifacts=True,
-    )
-    collection = Collection(publication_schema=default_schema, publications={})
-    raw_publications = _read_publication_files(publication_paths, root_directory)
-    return constants.DEFAULT_COLLECTION, collection, raw_publications
-
-
 def _init_collection_from_file(
     collection_path: pathlib.Path,
     publication_paths: list[pathlib.Path],
@@ -383,9 +362,11 @@ def _make_collection(
     # gathers the raw publication contents. Step 2 resolves each publication against the
     # schema.
     if collection_path is None:
-        key, collection, raw_publications = _init_default_collection(
-            publication_paths, root_directory
-        )
+        # the default collection, for isolated publications, takes any artifacts
+        key = constants.DEFAULT_COLLECTION
+        schema = PublicationSchema([], allow_unspecified_artifacts=True)
+        collection = Collection(publication_schema=schema, publications={})
+        raw_publications = _read_publication_files(publication_paths, root_directory)
     else:
         key, collection, raw_publications = _init_collection_from_file(
             collection_path,
