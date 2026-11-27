@@ -1,11 +1,20 @@
 """Provides parse_publication(), which builds a Publication from raw parsed YAML."""
 
 import pathlib
-from typing import Any, Dict, Mapping, MutableMapping, Optional, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Mapping,
+    MutableMapping,
+    Optional,
+    Sequence,
+    cast,
+)
 
 import smartconfig
 
-from ..util.resolution import explain_undefined, resolve
+from ..util.resolution import explain, resolve
 from ..util.yaml import value_at
 from ._types import Publication, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
@@ -96,6 +105,7 @@ def _resolve_publication(
     source: pathlib.Path,
     templates: Optional[Mapping[str, Any]] = None,
     course: Optional[Mapping[str, Any]] = None,
+    line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
 ) -> dict[str, Any]:
     """Resolves (interpolates and parses) raw publication contents.
 
@@ -115,6 +125,9 @@ def _resolve_publication(
         interpolation through the ``${previous}`` variable.
     source : Path
         The file that the data was read from, used for error messages.
+    line_of : Callable[[Sequence[Any]], int | None] | None
+        The line of a keypath of the publication, for error messages that
+        mention a second place in it.
 
     Returns
     -------
@@ -167,8 +180,11 @@ def _resolve_publication(
         ):
             reason = _NO_PREVIOUS
         else:
-            reason = explain_undefined(
-                exc, keypath, located=value_at(raw_contents, keypath)
+            reason = explain(
+                exc,
+                keypath,
+                located=value_at(raw_contents, keypath),
+                line_of=line_of,
             )
         raise DiscoveryError.at(reason, keypath, source) from None
 
@@ -192,6 +208,7 @@ def parse_publication(
     course: Optional[Mapping[str, Any]] = None,
     previous: Optional[Publication] = None,
     templates: Optional[Mapping[str, Any]] = None,
+    line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
 ) -> Publication[UnbuiltArtifact]:
     """Create a :class:`Publication` from raw (pre-YAML-parsed) contents.
 
@@ -214,6 +231,10 @@ def parse_publication(
     previous : Optional[Publication]
         The previous publication, available during interpolation through the
         ``${previous}`` variable. Default: None.
+    line_of : Callable[[Sequence[Any]], int | None] | None
+        The line of a keypath of the publication, for error messages that
+        mention a second place in it (e.g., the template a ``!template`` is
+        inside). Default: None.
 
     Returns
     -------
@@ -231,6 +252,7 @@ def parse_publication(
         source,
         templates=templates,
         course=course,
+        line_of=line_of,
     )
 
     artifacts: MutableMapping[str, UnbuiltArtifact] = {}

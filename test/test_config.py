@@ -793,7 +793,9 @@ _WEBSITE = """\
 """
 
 
-def test_an_undefined_name_suggests_a_typo_or_a_template(tmp_path: Path) -> None:
+def test_a_template_name_in_an_element_config_suggests_a_template(
+    tmp_path: Path,
+) -> None:
     config_file = tmp_path / "automata.yaml"
     config_file.write_text(
         dedent(_WEBSITE)
@@ -811,8 +813,9 @@ def test_an_undefined_name_suggests_a_typo_or_a_template(tmp_path: Path) -> None
 
     assert str(excinfo.value) == (
         f"{config_file}:16: website.elements.listing.columns.0.cell_content: "
-        "'publication' is undefined. "
-        + _template_hint('cell_content: !template "${ publication.metadata.topic }"')
+        "'publication' is only available in a template, which is filled in "
+        "later. Write it as\n"
+        '    cell_content: !template "${ publication.metadata.topic }"'
     )
 
 
@@ -841,8 +844,9 @@ def test_an_undefined_name_in_an_included_file_shows_its_value(tmp_path: Path) -
     assert str(excinfo.value) == (
         f"{tmp_path / 'schedule.yaml'}:4: website.elements.schedule."
         "primary_activity_collections.0.for_each_publication.title: "
-        "'publication' is undefined. "
-        + _template_hint('title: !template "Lecture ${ publication.metadata.number }"')
+        "'publication' is only available in a template, which is filled in "
+        "later. Write it as\n"
+        '    title: !template "Lecture ${ publication.metadata.number }"'
     )
 
 
@@ -1215,7 +1219,7 @@ def test_with_element_schemas_an_invalid_config_in_an_included_file_is_located(
     assert str(excinfo.value).startswith(f"{badge}:2: website.elements.badge.when: ")
 
 
-def test_materials_in_an_element_config_do_not_suggest_vars(tmp_path: Path) -> None:
+def test_materials_in_an_element_config_suggest_a_template(tmp_path: Path) -> None:
     # an element's config can use the materials in a template (evaluated at
     # render), so the hint for the rest of automata.yaml (use vars) is wrong
     # there
@@ -1231,6 +1235,7 @@ def test_materials_in_an_element_config_do_not_suggest_vars(tmp_path: Path) -> N
         read_config(config_file, element_schemas={"badge": {"type": "any"}})
 
     assert str(excinfo.value) == (
-        f'{config_file}:13: website.elements.badge.label: "materials" has no key '
-        '"homeworks".'
+        f"{config_file}:13: website.elements.badge.label: 'materials' is only "
+        "available in a template, which is filled in later. Write it as\n"
+        '    label: !template "${ materials.homeworks }"'
     )

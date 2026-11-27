@@ -1,11 +1,11 @@
 """Provides parse_collection(), which builds an empty Collection from a dict."""
 
 import pathlib
-from typing import Any, Dict, Mapping, Optional, cast
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence, cast
 
 import smartconfig
 
-from ..util.resolution import explain_undefined, resolve
+from ..util.resolution import explain, resolve
 from ..util.yaml import value_at
 from ._types import Collection, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
@@ -64,6 +64,7 @@ def _resolve_collection(
     vars: Optional[Mapping[str, Any]],
     source: pathlib.Path,
     course: Optional[Mapping[str, Any]] = None,
+    line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
 ) -> dict:
     """Resolves (interpolates and parses) raw collection contents.
 
@@ -76,6 +77,9 @@ def _resolve_collection(
         ``${vars}`` variable.
     source : Path
         The file that the data was read from, used for error messages.
+    line_of : Callable[[Sequence[Any]], int | None] | None
+        The line of a keypath in *source*, for error messages that mention a
+        second place in it.
 
     Returns
     -------
@@ -100,8 +104,11 @@ def _resolve_collection(
             },
         )
     except smartconfig.exceptions.ResolutionError as exc:
-        reason = explain_undefined(
-            exc, exc.keypath, located=value_at(raw_contents, exc.keypath)
+        reason = explain(
+            exc,
+            exc.keypath,
+            located=value_at(raw_contents, exc.keypath),
+            line_of=line_of,
         )
         raise DiscoveryError.at(reason, tuple(exc.keypath), source) from None
 
@@ -149,6 +156,7 @@ def parse_collection(
     source: pathlib.Path,
     vars: Optional[Mapping[str, Any]] = None,
     course: Optional[Mapping[str, Any]] = None,
+    line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
 ) -> tuple[Collection[UnbuiltArtifact], Optional[dict]]:
     """Build a :class:`Collection` from a "raw" dictionary of collection contents.
 
@@ -167,6 +175,9 @@ def parse_collection(
     vars : Optional[Mapping[str, Any]]
         A dictionary of variables available during interpolation through the
         ``${vars}`` variable. If None, no variables will be made available.
+    line_of : Callable[[Sequence[Any]], int | None] | None
+        The line of a keypath in *source*, for error messages that mention a
+        second place in it (e.g., the template a ``!template`` is inside).
 
     Returns
     -------
@@ -188,7 +199,9 @@ def parse_collection(
 
     raw_publications = raw_contents.pop("publications", None)
 
-    resolved = _resolve_collection(raw_contents, vars, source, course=course)
+    resolved = _resolve_collection(
+        raw_contents, vars, source, course=course, line_of=line_of
+    )
 
     publication_schema = PublicationSchema(**resolved["publication_schema"])
     templates = resolved.get("templates")

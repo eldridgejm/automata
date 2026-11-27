@@ -24,11 +24,13 @@ from .extensions._common import ExtensionConfigError
 from .util.resolution import (
     describe_config_error,
     expand_includes,
-    explain_undefined,
+    explain,
+    only_in_a_template,
     relative_includes,
     resolve,
 )
 from .util.yaml import SourceMap, parse_yaml_with_source_map
+from .website._elements import TEMPLATE_ONLY_NAMES
 
 CONFIGURATION_FILENAME = "automata.yaml"
 
@@ -477,16 +479,22 @@ def read_config_with_source_map(
         smartconfig.exceptions.InvalidSchemaError,
     ) as e:
         # "materials" is the (empty) default, while the rest is resolved. An
-        # element's configuration is different: it can use the materials in a
-        # template, which explain_undefined suggests
+        # element's configuration is different: a template in it can use the
+        # materials, and the render context's other names
         in_elements = tuple(e.keypath[: len(_ELEMENTS)]) == _ELEMENTS
-        if not in_elements and re.match(
-            r"""'materials' is undefined|"materials" has no key""", e.reason
-        ):
-            reason = _REFERENCE_TO_MATERIALS
+        located = source_map.value_at(e.keypath)
+        if re.match(r"""'materials' is undefined|"materials" has no key""", e.reason):
+            if in_elements:
+                reason = only_in_a_template("materials", e.keypath, located)
+            else:
+                reason = _REFERENCE_TO_MATERIALS
         else:
-            reason = explain_undefined(
-                e, e.keypath, located=source_map.value_at(e.keypath)
+            reason = explain(
+                e,
+                e.keypath,
+                located,
+                deferred_names=TEMPLATE_ONLY_NAMES if in_elements else (),
+                line_of=lambda keypath: source_map.locate(keypath)[1],
             )
         raise Error(
             describe_config_error(reason, e.keypath, file=path, source_map=source_map)

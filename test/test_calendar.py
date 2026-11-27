@@ -420,12 +420,11 @@ def test_an_undefined_name_in_a_label_is_reported_when_the_calendar_is_made(
     with pytest.raises(Error) as excinfo:
         automata.calendar(all_weeks=True, current_time=JAN_15)
 
-    message = str(excinfo.value)
-    assert message.startswith(
+    assert str(excinfo.value) == (
         f"{project / 'automata.yaml'}:5: calendar.collections.homeworks.dates."
-        'released: In publication "hw01": '
+        "released: 'publicaton' is undefined. Did you mean \"publication\"? (for "
+        'publication "hw01")'
     )
-    assert 'Did you mean "publication"?' in message
 
 
 def test_a_label_evaluating_to_a_template_marker_is_not_evaluated_again(tmp_path):

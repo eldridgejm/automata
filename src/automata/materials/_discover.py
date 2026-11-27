@@ -3,7 +3,7 @@
 import dataclasses
 import pathlib
 from collections import deque
-from typing import Any, Callable, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
 from automata import constants
 from automata.hooks import DiscoverHookArgs, DiscoverHooks
@@ -220,6 +220,18 @@ def _with_line(
     )
 
 
+# a publication written in collection.yaml has keypaths relative to itself
+def _line_of(
+    source_map: SourceMap, prefix: tuple[str, ...]
+) -> Callable[[Sequence[Any]], Optional[int]]:
+    """The line of a keypath relative to *prefix* in *source_map*."""
+
+    def line_of(keypath: Sequence[Any]) -> Optional[int]:
+        return source_map.line_of((*prefix, *keypath))
+
+    return line_of
+
+
 def _last_publication(collection: Collection) -> Optional[Publication]:
     """Finds the last publication in an (ordered) collection.
 
@@ -317,7 +329,11 @@ def _init_collection_from_file(
     raw_contents, source_map = _read_yaml(file_path)
     try:
         collection, inline_publications = parse_collection(
-            raw_contents, vars=vars, course=course, source=file_path
+            raw_contents,
+            vars=vars,
+            course=course,
+            source=file_path,
+            line_of=source_map.line_of,
         )
     except DiscoveryError as exc:
         raise _with_line(exc, source_map) from None
@@ -408,6 +424,7 @@ def _make_collection(
                 previous=previous,
                 templates=collection.templates,
                 source=entry.source,
+                line_of=_line_of(entry.source_map, entry.keypath),
             )
         except DiscoveryError as exc:
             raise _with_line(exc, entry.source_map, entry.keypath) from None

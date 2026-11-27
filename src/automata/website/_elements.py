@@ -17,6 +17,12 @@ RENDER_CONTEXT_NAMES: tuple[str, ...] = tuple(
     f.name for f in dataclasses.fields(RenderContext)
 )
 
+# the names a template in an element's config may be given, which a plain value
+# can't use: the builtin elements' parameters, and the render context's names
+# (vars and course, also keys of automata.yaml, are available to both). Error
+# messages suggest !template when a plain value uses one.
+TEMPLATE_ONLY_NAMES: tuple[str, ...] = ("publication", "link", *RENDER_CONTEXT_NAMES)
+
 
 # An element's config has two kinds of deferred field. A template-only field
 # must be written with !template; a plain-or-template field is read when the

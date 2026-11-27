@@ -2312,8 +2312,11 @@ def test_a_template_without_the_template_tag_is_an_error(temporary_course):
         discover(temporary_course.path)
 
     assert excinfo.value.keypath == ("templates", "title")
-    assert str(excinfo.value).startswith(f"{collection_file}:5: templates.title: ")
-    assert "expects a template" in str(excinfo.value)
+    assert str(excinfo.value) == (
+        f"{collection_file}:5: templates.title: This value is a template: it is "
+        "copied wherever a publication says !use. Write it as\n"
+        '    title: !template "Homework"'
+    )
 
 
 def test_a_template_tag_inside_a_template_is_an_error(temporary_course):

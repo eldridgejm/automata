@@ -97,13 +97,28 @@ class Located:
     value: Any = None
     # whether the value is an item of a list (rather than a mapping's value)
     in_list: bool = False
+    # if the keypath goes into a value written with !use, what it copies (e.g.
+    # "templates.meta"): the value is not written here, but there
+    use: Any = None
 
 
 def value_at(data: Any, keypath: Sequence[Any]) -> Located:
-    """The value at *keypath* in parsed YAML *data*, if it is there."""
+    """The value at *keypath* in parsed YAML *data*, if it is there.
+
+    A value written with ``!template`` is parsed as ``{"__template__": ...}``,
+    but its keypaths go straight into the value, so this steps through the
+    wrapper. A keypath into a value written with ``!use`` is not found, and
+    the result's ``use`` says what the value copies.
+
+    """
     located = Located(found=True, value=data)
     for key in keypath:
         container = located.value
+        # keypaths inside a template are as if !template weren't written
+        if _is_call(container, "__template__") and str(key) != "__template__":
+            container = container["__template__"]
+        if _is_call(container, "__use__") and str(key) != "__use__":
+            return Located(found=False, use=container["__use__"])
         if isinstance(container, dict):
             matches = [k for k in container if str(k) == str(key)]
             if not matches:
@@ -116,6 +131,12 @@ def value_at(data: Any, keypath: Sequence[Any]) -> Located:
         else:
             return Located(found=False)
     return located
+
+
+def _is_call(value: Any, function: str) -> bool:
+    """Whether *value* is a call of *function*, as a tag like ``!use`` is
+    parsed: ``{"__use__": ...}``."""
+    return isinstance(value, dict) and list(value) == [function]
 
 
 # the tag of the "<<" key in "<<: *anchor"

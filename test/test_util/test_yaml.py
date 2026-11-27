@@ -2,7 +2,7 @@ import datetime
 from pathlib import Path
 from textwrap import dedent
 
-from automata.util.yaml import parse_yaml, parse_yaml_with_source_map
+from automata.util.yaml import Located, parse_yaml, parse_yaml_with_source_map, value_at
 
 
 def test_parse_yaml_converts_tags_to_function_dicts() -> None:
@@ -217,3 +217,29 @@ def test_keys_written_next_to_a_merge_keep_their_own_line() -> None:
     _, source_map = parse_yaml_with_source_map(_MERGE)
 
     assert source_map.line_of(("website", "build_directory")) == 6
+
+
+# value_at =============================================================================
+
+_TEMPLATES = """\
+meta: !template
+  title: !raw "HW"
+copied: !use templates.meta
+"""
+
+
+def test_a_keypath_inside_a_template_mapping_is_found_and_located() -> None:
+    data, source_map = parse_yaml_with_source_map(_TEMPLATES)
+
+    assert value_at(data, ("meta", "title")) == Located(
+        found=True, value={"__raw__": "HW"}
+    )
+    assert source_map.line_of(("meta", "title")) == 2
+
+
+def test_a_keypath_into_a_used_value_says_what_it_copies() -> None:
+    data, _ = parse_yaml_with_source_map(_TEMPLATES)
+
+    assert value_at(data, ("copied", "title")) == Located(
+        found=False, use="templates.meta"
+    )

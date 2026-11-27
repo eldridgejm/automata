@@ -125,45 +125,188 @@ def describe_config_error(
     return ": ".join(parts)
 
 
-def explain_undefined(
+# smartconfig's reasons for template errors speak of the {"__template__": ...}
+# form, and its undefined names don't know what automata defers; files are
+# written in YAML, with !template, so automata says it in those terms
+def explain(
     error: smartconfig.exceptions.ResolutionError
     | smartconfig.exceptions.InvalidSchemaError,
     keypath: typing.Sequence[typing.Any],
     located: Located | None = None,
+    *,
+    deferred_names: typing.Collection[str] = (),
+    line_of: typing.Callable[[typing.Sequence[typing.Any]], int | None] | None = None,
+    in_page: bool = False,
 ) -> str:
-    """The reason for *error*, explained if it is an undefined name.
+    """The reason for *error*, explained for whoever wrote the configuration.
 
-    smartconfig suggests a close name, which is probably a typo. Otherwise,
-    the value may be meant to be evaluated later, by whatever uses it, with
-    !template; *located* (the value as written, at *keypath*) makes the
-    example concrete.
+    - A template field written without ``!template``: what the field is, and
+      how to write it.
+    - A ``!template`` where none belongs: that it should be removed, naming
+      the template it is in, if any.
+    - An undefined name: a close name is probably a typo, and smartconfig
+      suggests it. A name in *deferred_names* is available only in a template,
+      so the value should be written with ``!template``. A name in a value
+      copied with ``!use`` is in the template it copies. Otherwise, it's a
+      typo, or the value is meant to be evaluated later, with ``!template``.
+
+    Any other error's reason is unchanged.
+
+    Parameters
+    ----------
+    error : ResolutionError | InvalidSchemaError
+        The error.
+    keypath : Sequence[Any]
+        Its keypath, as shown to the user (which may differ from
+        ``error.keypath`` by a prefix).
+    located : Located | None
+        The value at *keypath* as written, to make examples concrete.
+    deferred_names : Collection[str]
+        The names only a template can use here (e.g., ``publication``, in an
+        element's configuration).
+    line_of : Callable[[Sequence[Any]], int | None] | None
+        The line of a keypath (as shown), to say where an enclosing template
+        is.
+    in_page : bool
+        Whether the configuration was passed from a page, where a template is
+        written ``{"__template__": ...}`` rather than with ``!template``.
+
+    Returns
+    -------
+    str
+        The reason to show.
 
     """
-    # smartconfig 0.6 says which name is undefined, and which were available,
-    # rather than a reason to be matched; it also gives "Did you mean", with
-    # the same rule as automata used (difflib's closest match)
+    if isinstance(error, smartconfig.exceptions.TemplateRequiredError):
+        return _template_required(error, keypath, located, in_page)
+    if isinstance(error, smartconfig.exceptions.UnexpectedTemplateError):
+        return _unexpected_template(error, keypath, line_of, in_page)
     if not isinstance(error, smartconfig.exceptions.UndefinedNameError):
         return error.reason
+    if error.name in deferred_names:
+        return only_in_a_template(error.name, keypath, located, in_page)
+    # smartconfig gives "Did you mean", with the same rule as automata used
+    # (difflib's closest match)
     if difflib.get_close_matches(error.name, error.available, n=1):
         return error.reason
     # smartconfig's list of the names available is replaced by the hint
     reason = f"'{error.name}' is undefined"
-
-    if located is not None and located.found and isinstance(located.value, str):
-        # a JSON string is a valid YAML double-quoted string
-        quoted = json.dumps(located.value, ensure_ascii=False)
-        prefix = "- " if located.in_list or not keypath else f"{keypath[-1]}: "
-        example = f"{prefix}!template {quoted}"
-    else:
-        example = '!template "${ ... }"'
+    if located is not None and located.use is not None:
+        # the value is written in the template !use copies, and is evaluated
+        # here; a !template here would be inside that template
+        return f"{reason}. (It is in {located.use}, which is copied here with !use.)"
     return (
         f"{reason}. Either:\n"
         f"  - it's a typo; or\n"
         f"  - this value is meant to be evaluated by whatever uses it, not when "
         f"this file\n"
         f"    is read: write it as\n"
-        f"      {example}"
+        f"      {_example(keypath, located, in_page)}"
     )
+
+
+def only_in_a_template(
+    name: str,
+    keypath: typing.Sequence[typing.Any],
+    located: Located | None = None,
+    in_page: bool = False,
+) -> str:
+    """The reason for using *name*, which only a template can use, in a plain
+    value at *keypath* (written as *located*).
+
+    Parameters are as for :func:`explain`.
+
+    """
+    return (
+        f"'{name}' is only available in a template, which is filled in later. "
+        + _write_it_as(_example(keypath, located, in_page), in_page)
+    )
+
+
+def _template_required(
+    error: smartconfig.exceptions.TemplateRequiredError,
+    keypath: typing.Sequence[typing.Any],
+    located: Located | None,
+    in_page: bool,
+) -> str:
+    """The reason for a template field written without ``!template``."""
+    if error.parameters:
+        what = (
+            "This value is a template: it is filled in later, and can use "
+            f"{', '.join(error.parameters)}."
+        )
+    else:
+        # (only a collection's templates have no parameters)
+        what = (
+            "This value is a template: it is copied wherever a publication says !use."
+        )
+    if (
+        not in_page
+        and located is not None
+        and located.found
+        and isinstance(located.value, (dict, list))
+    ):
+        # a block mapping or list can't be quoted on one line; the tag goes
+        # where the value starts
+        if located.in_list or not keypath:
+            return f"{what} Add !template after the dash:\n    - !template"
+        return f"{what} Add !template after the key:\n    {keypath[-1]}: !template"
+    return f"{what} " + _write_it_as(_example(keypath, located, in_page), in_page)
+
+
+def _unexpected_template(
+    error: smartconfig.exceptions.UnexpectedTemplateError,
+    keypath: typing.Sequence[typing.Any],
+    line_of: typing.Callable[[typing.Sequence[typing.Any]], int | None] | None,
+    in_page: bool,
+) -> str:
+    """The reason for a ``!template`` where none belongs."""
+    tag = '{"__template__": ...}' if in_page else "!template"
+    if error.enclosing is None:
+        if in_page:
+            return (
+                "This value is not a template: it is read when the element is "
+                f"called. Remove the {tag} around it."
+            )
+        return (
+            "This value is not a template: it is read when this file is read. "
+            "Remove !template."
+        )
+    # the enclosing template's keypath as shown: *keypath* and the error's
+    # keypath end alike (one may have a prefix the other hasn't)
+    inside = len(error.keypath) - len(error.enclosing)
+    enclosing = tuple(keypath[: len(keypath) - inside])
+    line = line_of(enclosing) if line_of is not None else None
+    where = f'"{format_keypath(enclosing)}"'
+    if line is not None:
+        where += f" (line {line})"
+    return (
+        f"This {tag} is inside the template at {where}, which is already filled "
+        f"in later as a whole. Remove this {tag}."
+    )
+
+
+def _example(
+    keypath: typing.Sequence[typing.Any], located: Located | None, in_page: bool
+) -> str:
+    """The value at *keypath* (written as *located*) written as a template."""
+    if located is None or not located.found or isinstance(located.value, (dict, list)):
+        # nothing to quote: a placeholder
+        return '{"__template__": ...}' if in_page else '!template "${ ... }"'
+    # a JSON string is a valid YAML double-quoted string (and a Python one)
+    quoted = json.dumps(located.value, ensure_ascii=False, default=str)
+    if in_page:
+        return '{"__template__": ' + quoted + "}"
+    prefix = "- " if located.in_list or not keypath else f"{keypath[-1]}: "
+    return f"{prefix}!template {quoted}"
+
+
+def _write_it_as(example: str, in_page: bool) -> str:
+    """ "Write it as" *example*: on the same line in a page (where it is
+    Python), and on a line of its own in a file (where it is YAML)."""
+    if in_page:
+        return f"Write it as {example}."
+    return f"Write it as\n    {example}"
 
 
 # the time zone that naive times are in: the course's, while an Automata

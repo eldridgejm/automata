@@ -26,14 +26,15 @@ from ..util import markdown as markdown_util
 from ..util.resolution import (
     TemplateError,
     describe_config_error,
+    explain,
     format_keypath,
     now,
 )
 from ..util.undefined import StrictUndefined
-from ..util.yaml import SourceMap
+from ..util.yaml import SourceMap, value_at
 from ._content import Page
 from ._context import RenderContext
-from ._elements import BasicElement
+from ._elements import TEMPLATE_ONLY_NAMES, BasicElement
 from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
@@ -288,7 +289,25 @@ class _BoundElement:
                 keypath = tuple(e.keypath)
             else:
                 keypath = (*prefix, *e.keypath)
-            message = describe_config_error(e.reason, keypath, source_map=source_map)
+            # explained as in automata.yaml, except that a page writes a
+            # template as {"__template__": ...}, not with !template
+            if source_map is not None:
+                located = source_map.value_at(keypath)
+            else:
+                located = value_at(config, e.keypath)
+            reason = explain(
+                e,
+                keypath,
+                located,
+                deferred_names=TEMPLATE_ONLY_NAMES,
+                line_of=(
+                    (lambda at: source_map.locate(at)[1])
+                    if source_map is not None
+                    else None
+                ),
+                in_page=where is not None,
+            )
+            message = describe_config_error(reason, keypath, source_map=source_map)
             if where is not None:
                 message = f"{where}: {message}"
             raise WebsiteError(message + note) from None

@@ -690,8 +690,10 @@ def _entry(
         text = _label(
             label,
             {"publication": publication, **variables},
+            # (as the schedule says which publication a template was filled
+            # in for)
             lambda reason, at: error.at(
-                f'In publication "{publication_key}": {reason}', at
+                f'{reason} (for publication "{publication_key}")', at
             ),
         )
 
