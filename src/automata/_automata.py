@@ -14,7 +14,7 @@ from typing import Any, ParamSpec, TypeVar, cast
 
 from . import constants, materials
 from ._calendar import Calendar, make_calendar
-from ._check import Problem, run_checks
+from ._check import Problem, check_publish_target, run_checks
 from ._init import create_project
 from ._status import Status, make_status
 from .config import (
@@ -430,7 +430,7 @@ class Automata:
             raise Error("No 'publish' entries found in automata.yaml.")
 
         for name, entry in self.config.publish.items():
-            _check_publish_target(name, entry)
+            check_publish_target(name, entry)
 
         if target is not None:
             if target not in self.config.publish:
@@ -1026,22 +1026,3 @@ def _check_archive_directory(path: Path, project_directory: Path) -> None:
             f'Refusing to archive to "{path}": {problem}. Archive to an empty or '
             "new directory, or to a .zip."
         )
-
-
-def _check_publish_target(name: str, entry: Any) -> None:
-    """Check the shape of one publish target, naming it in any error."""
-    where = f"publish.{name}"
-    if not isinstance(entry, dict):
-        raise Error(
-            f'{where} must be a mapping with "strategy" and "config" keys, not '
-            f"{entry!r}."
-        )
-    for key in entry:
-        if key not in ("strategy", "config"):
-            raise Error(
-                f'{where} has unknown key "{key}" (expected "strategy" and "config").'
-            )
-    if not isinstance(entry.get("strategy"), str):
-        raise Error(f'{where} must have a "strategy" (e.g. gh-pages or rsync).')
-    if not isinstance(entry.get("config", {}), dict):
-        raise Error(f"{where}.config must be a mapping.")

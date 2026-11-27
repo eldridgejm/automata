@@ -178,13 +178,11 @@ def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
 
 def _check_publish(project: Automata) -> list[Problem]:
     """Problems in the publish targets: their shape and strategy."""
-    from ._automata import _check_publish_target
-
     publishers = project._publishers()
     problems = []
     for name, entry in project.config.publish.items():
         try:
-            _check_publish_target(name, entry)
+            check_publish_target(name, entry)
         except Error as e:
             problems.append(Problem("publish", str(e)))
             continue
@@ -199,3 +197,22 @@ def _check_publish(project: Automata) -> list[Problem]:
                 )
             )
     return problems
+
+
+def check_publish_target(name: str, entry: Any) -> None:
+    """Check the shape of one publish target, naming it in any error."""
+    where = f"publish.{name}"
+    if not isinstance(entry, dict):
+        raise Error(
+            f'{where} must be a mapping with "strategy" and "config" keys, not '
+            f"{entry!r}."
+        )
+    for key in entry:
+        if key not in ("strategy", "config"):
+            raise Error(
+                f'{where} has unknown key "{key}" (expected "strategy" and "config").'
+            )
+    if not isinstance(entry.get("strategy"), str):
+        raise Error(f'{where} must have a "strategy" (e.g. gh-pages or rsync).')
+    if not isinstance(entry.get("config", {}), dict):
+        raise Error(f"{where}.config must be a mapping.")
