@@ -118,12 +118,10 @@ def order_weeks_by_recency(
         the second listing future weeks (soonest first).
 
     """
-    past_weeks = [w for w in weeks if w.start_date <= current_date]
-    future_weeks = [w for w in weeks if w.start_date > current_date]
-
-    past = sorted(past_weeks, key=lambda w: w.start_date, reverse=True)
-    future = sorted(future_weeks, key=lambda w: w.start_date)
-
+    past = [w for w in weeks if w.start_date <= current_date]
+    future = [w for w in weeks if w.start_date > current_date]
+    past.sort(key=lambda w: w.start_date, reverse=True)
+    future.sort(key=lambda w: w.start_date)
     return past, future
 
 
