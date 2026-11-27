@@ -1,5 +1,6 @@
 """Utilities for working with weeks in a course schedule."""
 
+import dataclasses
 import datetime
 from typing import Any, Callable, Collection, TypeVar
 
@@ -7,22 +8,21 @@ from .. import materials
 from .resolution import now
 
 
+@dataclasses.dataclass(eq=False)
 class Week:
-    """Represents a single week in the schedule."""
+    """A single week in the schedule.
 
-    def __init__(self, number: int, start_date: datetime.date):
-        """
-        Initialize the Week.
+    Attributes
+    ----------
+    number : int
+        The week number.
+    start_date : datetime.date
+        The starting date of the week.
 
-        Parameters
-        ----------
-        number : int
-            The week number.
-        start_date : datetime.date
-            The starting date of the week.
-        """
-        self.number = number
-        self.start_date = start_date
+    """
+
+    number: int
+    start_date: datetime.date
 
     def filter(
         self, collection: materials.Collection, date_key: str
@@ -44,7 +44,6 @@ class Week:
         automata.materials.Collection
             A new collection containing only publications falling within this week.
         """
-        end_date = self.start_date + datetime.timedelta(weeks=1)
 
         def _publication_within_week(key: str, node: Any) -> bool:
             if not isinstance(node, materials.Publication):
@@ -57,7 +56,7 @@ class Week:
             if isinstance(date_value, datetime.datetime):
                 date_value = date_value.date()
 
-            return bool(self.start_date <= date_value < end_date)
+            return self.contains(date_value)
 
         return materials.filter(collection, predicate=_publication_within_week)
 
@@ -93,15 +92,10 @@ def make_n_weeks(start_date: datetime.date, n: int, first_week_number=1) -> list
     list[Week]
         List of Week objects.
     """
-    weeks = []
-    for i in range(n):
-        week = Week(
-            number=first_week_number + i,
-            start_date=start_date + datetime.timedelta(weeks=i),
-        )
-        weeks.append(week)
-
-    return weeks
+    return [
+        Week(first_week_number + i, start_date + datetime.timedelta(weeks=i))
+        for i in range(n)
+    ]
 
 
 def order_weeks_by_recency(
@@ -124,12 +118,10 @@ def order_weeks_by_recency(
         the second listing future weeks (soonest first).
 
     """
-    past_weeks = [w for w in weeks if w.start_date <= current_date]
-    future_weeks = [w for w in weeks if w.start_date > current_date]
-
-    past = sorted(past_weeks, key=lambda w: w.start_date, reverse=True)
-    future = sorted(future_weeks, key=lambda w: w.start_date)
-
+    past = [w for w in weeks if w.start_date <= current_date]
+    future = [w for w in weeks if w.start_date > current_date]
+    past.sort(key=lambda w: w.start_date, reverse=True)
+    future.sort(key=lambda w: w.start_date)
     return past, future
 
 
@@ -255,12 +247,7 @@ def find_display_week(
     else:
         target_date = current_date
 
-    # Find week containing target_date
-    for week in weeks:
-        if week.contains(target_date):
-            return week
-
-    return None
+    return find_week(weeks, target_date)
 
 
 def place_into_display_weeks(

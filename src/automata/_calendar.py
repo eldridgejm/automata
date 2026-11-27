@@ -1277,11 +1277,6 @@ def _rgb(color: str) -> tuple[int, int, int]:
     return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
 
 
-def _fit(pdf: Any, text: str, width: float) -> str:
-    """*text*, shortened with "..." if needed to fit in *width*."""
-    return _shorten(_latin1(text), lambda t: pdf.get_string_width(t) <= width)
-
-
 def _tint(color: str, amount: float) -> tuple[int, int, int]:
     """*color* mixed with white: *amount* of the color, the rest white."""
     r, g, b = (round(255 + (c - 255) * amount) for c in _rgb(color))
@@ -1332,7 +1327,11 @@ def _pill(pdf: Any, x: float, y: float, width: float, color: str, entry: Any) ->
     pdf.set_font("Helvetica", "", 7)
     pdf.set_text_color(*(_FAINT if past else _TEXT))
     left = x + stripe + 3
-    pdf.text(left, y + 7.8, _fit(pdf, entry.label, right - left))
+    # the label, shortened with "..." if needed to fit before the time
+    label = _shorten(
+        _latin1(entry.label), lambda t: pdf.get_string_width(t) <= right - left
+    )
+    pdf.text(left, y + 7.8, label)
 
 
 def _write_pdf(calendar: Calendar, path: Path) -> int:
@@ -1437,10 +1436,11 @@ def _write_pdf(calendar: Calendar, path: Path) -> int:
 
         for i, day in enumerate(week.days):
             left = margin + week_width + i * day_width
+            past = day.date < calendar.current_time.date()
             if day.date == today:
                 pdf.set_fill_color(*_TODAY)
                 pdf.rect(left, row, day_width, height, style="F")
-            elif day.date < calendar.current_time.date():
+            elif past:
                 pdf.set_fill_color(*_PAST_DAY)
                 pdf.rect(left, row, day_width, height, style="F")
 
@@ -1463,7 +1463,6 @@ def _write_pdf(calendar: Calendar, path: Path) -> int:
                 pdf.text(left + padding + 5, row + padding + 7.3, date)
             else:
                 pdf.set_font("Helvetica", "", 7)
-                past = day.date < calendar.current_time.date()
                 pdf.set_text_color(*(_FAINT if past else _MUTED))
                 pdf.text(left + padding + 2, row + padding + 7.3, date)
 
