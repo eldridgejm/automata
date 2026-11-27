@@ -205,6 +205,13 @@ class AnnouncementConfig(smartconfig.Prototype):
     start_displaying_on: datetime.date | None = None
 
 
+class NoPrimaryActivitiesMessageConfig(smartconfig.Prototype):
+    """Configuration for one week's message when it has no primary activities."""
+
+    week: int
+    message: str
+
+
 class EventConfig(smartconfig.Prototype):
     """Configuration for an event."""
 
@@ -237,6 +244,21 @@ SCHEDULE_SCHEMA = {
         "announcements": {
             "type": "list",
             "element_schema": AnnouncementConfig._schema(),
+        },
+        "no_primary_activities_message": {
+            "type": "string",
+            "nullable": True,
+            "default": "No lectures this week :(",
+        },
+        "primary_activities_not_yet_displayed_message": {
+            "type": "string",
+            "nullable": True,
+            "default": "Lectures not yet posted...",
+        },
+        "no_primary_activities_messages": {
+            "type": "list",
+            "element_schema": NoPrimaryActivitiesMessageConfig._schema(),
+            "default": [],
         },
         "extra_primary_activities": {
             "type": "list",
@@ -786,6 +808,81 @@ def make_announcements(
     return week_to_announcements
 
 
+# make_no_primary_activities_messages() ================================================
+
+
+def make_no_primary_activities_messages(
+    element_config,
+    weeks: list[automata.util.weeks.Week],
+    undisplayed_primary_activities: list[Activity],
+    current_date: datetime.date,
+) -> dict[int, str | None]:
+    """Maps each week number to the message shown if the week has no primary activities.
+
+    A week listed in `no_primary_activities_messages` gets its own message. A week
+    with primary activities that are not displayed yet (their start_displaying_on is
+    in the future) gets `primary_activities_not_yet_displayed_message`, and any other
+    week gets `no_primary_activities_message`. Either can be None, for no message.
+
+    Parameters
+    ----------
+    element_config : dict
+        The configuration for the schedule element.
+    weeks : list[automata.util.weeks.Week]
+        The list of weeks in the schedule.
+    undisplayed_primary_activities : list[Activity]
+        The primary activities not displayed in any week.
+    current_date : datetime.date
+        The current date, used to tell which activities are not displayed yet.
+
+    Returns
+    -------
+    dict[int, str | None]
+        A dictionary mapping week numbers to messages.
+
+    """
+    # the weeks that activities not displayed yet will be displayed in, once they are
+    weeks_with_activities_to_come = set()
+    for activity in undisplayed_primary_activities:
+        if activity.start_displaying_on <= current_date:
+            continue
+        week = automata.util.weeks.find_display_week(
+            weeks,
+            activity.start_displaying_on,
+            activity.week_range_start,
+            activity.week_range_end,
+            current_date=activity.start_displaying_on,
+        )
+        if week is not None:
+            weeks_with_activities_to_come.add(week.number)
+
+    messages: dict[int, str | None] = {
+        week.number: element_config.get(
+            "primary_activities_not_yet_displayed_message"
+            if week.number in weeks_with_activities_to_come
+            else "no_primary_activities_message"
+        )
+        for week in weeks
+    }
+
+    numbers = sorted(messages)
+    for i, message_config in enumerate(
+        element_config.get("no_primary_activities_messages", [])
+    ):
+        week = message_config["week"]
+        if week not in messages:
+            raise smartconfig.exceptions.ResolutionError(
+                f"Week {week} is not in the schedule, which has weeks "
+                f"{numbers[0]} to {numbers[-1]}."
+                if numbers
+                else f"Week {week} is not in the schedule, which has no weeks.",
+                ("no_primary_activities_messages", str(i), "week"),
+            )
+        messages[week] = message_config["message"]
+
+    return messages
+
+
 # misc. ================================================================================
 
 
@@ -867,6 +964,9 @@ class Schedule(TemplateElement):
                 A mapping from week numbers to the primary activities for that week.
             secondary_activities : dict[int | None, list[Activity]]
                 A mapping from week numbers to the secondary activities for that week.
+            no_primary_activities_messages : dict[int, str | None]
+                A mapping from week numbers to the message shown when the week has no
+                primary activities (None for no message).
             announcements : dict[int | None, list[Announcement]]
                 A mapping from week numbers to the announcements for that week.
             events : dict[int | None, list[Event]]
@@ -920,6 +1020,13 @@ class Schedule(TemplateElement):
             config_dict, self.context, weeks
         )
 
+        no_primary_activities_messages = make_no_primary_activities_messages(
+            config_dict,
+            weeks,
+            primary_activities[None],
+            self.context.current_time.date(),
+        )
+
         tvars.update(
             {
                 "weeks": weeks,
@@ -927,6 +1034,7 @@ class Schedule(TemplateElement):
                 "topics": topics,
                 "primary_activities": primary_activities,
                 "secondary_activities": secondary_activities,
+                "no_primary_activities_messages": no_primary_activities_messages,
                 "announcements": announcements,
                 "events": events,
             }

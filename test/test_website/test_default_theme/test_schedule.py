@@ -1158,3 +1158,130 @@ def test_schedule_element_marks_a_deadline_past_once_its_time_has_passed(
     # then
     assert soup.find(class_="due-past") is not None
     assert soup.find(class_="due-soon") is None
+
+
+# weeks with no primary activities ----------------------------------------------------
+
+
+def render_week_without_primary_activities(tmpsite, theme, extra_config=""):
+    """Render a three-week schedule on Jan 17, 2024 (in its second week) with one
+    secondary activity in each week, and one primary activity, in the third week, that
+    is not displayed yet. Return the page."""
+    secondary = ",".join(
+        """{
+            "title": "Homework %d",
+            "start_displaying_on": "2024-01-08",
+            "week_range_start": "%s",
+            "resources": []
+        }"""
+        % (i + 1, date)
+        for i, date in enumerate(["2024-01-09", "2024-01-16", "2024-01-23"])
+    )
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Introduction", "Graphs", "Trees"],
+            "primary_activity_collections": [],
+            "secondary_activity_collections": [],
+            "extra_primary_activities": [
+                {"title": "Lecture 5", "start_displaying_on": "2024-01-21",
+                 "week_range_start": "2024-01-22", "resources": []}
+            ],
+            "extra_secondary_activities": [%s],
+            %s
+        }) }
+        """
+        % (secondary, extra_config),
+    )
+    render(tmpsite, theme=theme, current_time=datetime(2024, 1, 17, 12))
+    return tmpsite.get_output("index.html")
+
+
+def no_primary_activities_column(html: str, week: int) -> Tag | None:
+    return find_week(html, week).find(class_="no-primary-activities")
+
+
+def test_schedule_week_without_primary_activities_says_so(tmpsite, theme):
+    # when
+    html = render_week_without_primary_activities(tmpsite, theme)
+
+    # then: the column stays on the left, saying so
+    for week in (1, 2):
+        column = no_primary_activities_column(html, week)
+        assert column is not None
+        assert "No lectures this week :(" in column.get_text()
+
+
+def test_schedule_week_with_primary_activities_to_come_says_so(tmpsite, theme):
+    # when
+    html = render_week_without_primary_activities(tmpsite, theme)
+
+    # then
+    assert "Lecture 5" not in html
+    column = no_primary_activities_column(html, 3)
+    assert column is not None
+    assert "Lectures not yet posted..." in column.get_text()
+
+
+def test_schedule_week_without_primary_activities_message_is_configurable(
+    tmpsite, theme
+):
+    # when
+    html = render_week_without_primary_activities(
+        tmpsite,
+        theme,
+        """
+        "no_primary_activities_message": "Nothing to see here.",
+        "primary_activities_not_yet_displayed_message": "Coming soon.",
+        "no_primary_activities_messages": [
+            {"week": 2, "message": "No lectures: *Thanksgiving*"}
+        ],
+        """,
+    )
+
+    # then
+    assert "Nothing to see here." in no_primary_activities_column(html, 1).get_text()
+    assert "Coming soon." in no_primary_activities_column(html, 3).get_text()
+    column = no_primary_activities_column(html, 2)
+    assert "No lectures: Thanksgiving" in column.get_text()
+    assert column.find("em") is not None
+
+
+def test_schedule_week_without_primary_activities_message_can_be_hidden(tmpsite, theme):
+    # when
+    html = render_week_without_primary_activities(
+        tmpsite, theme, '"no_primary_activities_message": None,'
+    )
+
+    # then: the column stays, empty
+    column = no_primary_activities_column(html, 1)
+    assert column is not None
+    assert column.get_text().strip() == ""
+
+
+def test_schedule_week_with_primary_activities_has_no_message(tmpsite, theme):
+    # given
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Introduction"],
+            "primary_activity_collections": [],
+            "secondary_activity_collections": [],
+            "extra_primary_activities": [
+                {"title": "Lecture 1", "start_displaying_on": "2024-01-08",
+                 "resources": []}
+            ]
+        }) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme, current_time=datetime(2024, 1, 9, 12))
+
+    # then
+    html = tmpsite.get_output("index.html")
+    assert "Lecture 1" in html
+    assert find_week(html, 1).find(class_="no-primary-activities") is None
+    assert "No lectures this week" not in html

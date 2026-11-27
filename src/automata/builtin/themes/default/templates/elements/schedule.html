@@ -251,6 +251,15 @@
                     ${ display_activity(activity, style='primary') }
                     {% endfor %}
                 </div>
+                {% elif no_primary_activities_messages[week.number] or secondary_activities[week.number] %}
+                {# a week with no primary activities keeps the column, so the secondary
+                   panel stays on the right, with a quiet message centered in it (on
+                   wide screens) #}
+                <div class="no-primary-activities md:flex-1 min-w-0 mt-8 md:py-4 md:flex md:items-center md:justify-center md:text-center italic text-gray-400 dark:text-gray-500">
+                    {% if no_primary_activities_messages[week.number] %}
+                    <span>${ no_primary_activities_messages[week.number] | md_to_html }</span>
+                    {% endif %}
+                </div>
                 {% endif %}
 
                 <!-- secondary content div: a panel with its own surface -->
