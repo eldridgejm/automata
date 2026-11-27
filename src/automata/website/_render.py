@@ -39,7 +39,7 @@ from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
 # the syntax of pages and of theme templates
-_JINJA_OPTIONS: dict[str, Any] = {
+JINJA_OPTIONS: dict[str, Any] = {
     # automata's own copy, since smartconfig 0.6.0 no longer exports one
     "undefined": StrictUndefined,
     "variable_start_string": "${",
@@ -54,7 +54,7 @@ def _interpolate(
     context: RenderContext,
 ) -> str:
     """Uses Jinja2 to interpolate content with the given rendering context."""
-    return jinja2.Template(content, **_JINJA_OPTIONS).render(**context.to_dict())
+    return jinja2.Template(content, **JINJA_OPTIONS).render(**context.to_dict())
 
 
 class NamedDictLoader(jinja2.DictLoader):
@@ -93,7 +93,7 @@ def template_line(
 
 def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
-    return jinja2.Environment(loader=NamedDictLoader(templates), **_JINJA_OPTIONS)
+    return jinja2.Environment(loader=NamedDictLoader(templates), **JINJA_OPTIONS)
 
 
 def _load_materials(
