@@ -95,8 +95,9 @@ def _check_materials(
 
 # pages ================================================================================
 
-# the page syntax, as rendering uses it (see website._render._interpolate)
-_PAGE_ENVIRONMENT = jinja2.Environment(
+# the syntax of pages and templates, as rendering uses it (see
+# website._render._interpolate)
+_ENVIRONMENT = jinja2.Environment(
     variable_start_string="${",
     variable_end_string="}",
     block_start_string="{%",
@@ -148,7 +149,7 @@ def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
         return Problem("pages", f"{path}: {e}")
 
     try:
-        _PAGE_ENVIRONMENT.parse(content)
+        _ENVIRONMENT.parse(content)
     except jinja2.TemplateSyntaxError as e:
         # lines before the content (the frontmatter), so lines are the file's
         offset = page.content[: len(page.content) - len(content)].count("\n")
@@ -161,16 +162,10 @@ def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
 
 def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
     """Syntax errors in the templates the theme and extensions provide."""
-    environment = jinja2.Environment(
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    )
     problems = []
     for name in sorted(inputs.templates):
         try:
-            environment.parse(inputs.templates[name])
+            _ENVIRONMENT.parse(inputs.templates[name])
         except jinja2.TemplateSyntaxError as e:
             problems.append(
                 Problem("templates", f"template {name}, line {e.lineno}: {e.message}")
