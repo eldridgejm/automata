@@ -10,6 +10,56 @@ from ..util.yaml import value_at
 from ._types import Collection, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
 
+
+# A collection's templates are copied into publication.yaml by !use, and evaluated
+# there as plain values; a template inside one would be copied as a template, into
+# a field that can't take one. smartconfig allows templates inside templates, so
+# automata rejects them here, when collection.yaml is read, naming the template
+# around it.
+def _template_without_inner_templates(
+    config: Any, keypath: smartconfig.types.KeyPath
+) -> smartconfig.types.Schema:
+    """The schema of a collection template's value: anything, but without a
+    ``!template`` inside it.
+
+    Parameters
+    ----------
+    config : Any
+        The template's value, as written.
+    keypath : KeyPath
+        The template's keypath.
+
+    Returns
+    -------
+    Schema
+        ``{"type": "any"}``.
+
+    Raises
+    ------
+    smartconfig.exceptions.UnexpectedTemplateError
+        If there is a ``!template`` inside *config*; its ``enclosing`` is the
+        template's keypath.
+
+    """
+
+    def check(value: Any, at: tuple[str, ...]) -> None:
+        if isinstance(value, dict):
+            if "__template__" in value:
+                raise smartconfig.exceptions.UnexpectedTemplateError(
+                    "A collection's template can't contain a template.",
+                    at,
+                    enclosing=tuple(keypath),
+                )
+            for key, item in value.items():
+                check(item, (*at, str(key)))
+        elif isinstance(value, list):
+            for i, item in enumerate(value):
+                check(item, (*at, str(i)))
+
+    check(config, tuple(keypath))
+    return {"type": "any"}
+
+
 # the smartconfig schema describing a valid collection.
 COLLECTION_SCHEMA = {
     "type": "dict",
@@ -44,12 +94,13 @@ COLLECTION_SCHEMA = {
     },
     "optional_keys": {
         # each template is only copied by !use (so has no parameters), and must
-        # be written as one: a plain value here would be evaluated too early
+        # be written as one: a plain value here would be evaluated too early.
+        # Templates inside it are not allowed.
         "templates": {
             "type": "dict",
             "extra_keys_schema": {
                 "type": "template",
-                "schema": {"type": "any"},
+                "schema": _template_without_inner_templates,
                 "parameters": [],
             },
             "nullable": True,
