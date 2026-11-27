@@ -239,7 +239,12 @@ def _template_required(
         if located.in_list or not keypath:
             return f"{what} Add !template after the dash:\n    - !template"
         return f"{what} Add !template after the key:\n    {keypath[-1]}: !template"
-    return f"{what} " + _write_it_as(_example(keypath, located, in_page), in_page)
+    # the example is on the same line in a page (where it is Python), and on a
+    # line of its own in a file (where it is YAML)
+    example = _example(keypath, located, in_page)
+    if in_page:
+        return f"{what} Write it as {example}."
+    return f"{what} Write it as\n    {example}"
 
 
 def _unexpected_template(
@@ -287,14 +292,6 @@ def _example(
         return '{"__template__": ' + quoted + "}"
     prefix = "- " if located.in_list or not keypath else f"{keypath[-1]}: "
     return f"{prefix}!template {quoted}"
-
-
-def _write_it_as(example: str, in_page: bool) -> str:
-    """ "Write it as" *example*: on the same line in a page (where it is
-    Python), and on a line of its own in a file (where it is YAML)."""
-    if in_page:
-        return f"Write it as {example}."
-    return f"Write it as\n    {example}"
 
 
 # the time zone that naive times are in: the course's, while an Automata
