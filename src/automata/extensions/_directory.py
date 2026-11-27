@@ -398,7 +398,7 @@ def _load_script_hooks(
                     cmd,
                     _default_serializer(args),
                     description=description,
-                    cwd=None if cwd is None else str(cwd),
+                    cwd=cwd,
                     env=env,
                 )
 
