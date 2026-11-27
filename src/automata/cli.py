@@ -445,6 +445,22 @@ def _stdout_to_stderr(redirect: bool = True) -> Iterator[None]:
 
 
 @contextlib.contextmanager
+def _json_output(enabled: bool) -> Iterator[None]:
+    """Within, if *enabled* (by a command's --json), send stdout to stderr (see
+    :func:`_stdout_to_stderr`), and print an Error as JSON, ``{"error": ...}``,
+    exiting with status 1."""
+    if not enabled:
+        yield
+        return
+    try:
+        with _stdout_to_stderr():
+            yield
+    except Error as e:
+        typer.echo(json.dumps({"error": str(e)}, indent=2))
+        raise typer.Exit(code=1)
+
+
+@contextlib.contextmanager
 def _build_progress(
     project: Automata,
     verbose: bool,
@@ -548,19 +564,13 @@ def publish(
     """Run the full pipeline and deploy the built site."""
     project = _project(jobs)
     now = _get_current_time(current_time, project)
-    try:
-        with (
-            _stdout_to_stderr(json_output),
-            _build_progress(project, verbose, now, err=json_output),
-        ):
-            results = project.publish(
-                target=target, dry_run=dry_run, current_time=now, verbose=verbose
-            )
-    except Error as e:
-        if not json_output:
-            raise
-        typer.echo(json.dumps({"error": str(e)}, indent=2))
-        raise typer.Exit(code=1)
+    with (
+        _json_output(json_output),
+        _build_progress(project, verbose, now, err=json_output),
+    ):
+        results = project.publish(
+            target=target, dry_run=dry_run, current_time=now, verbose=verbose
+        )
 
     if json_output:
         targets = {name: result.to_dict() for name, result in results.items()}
@@ -961,20 +971,12 @@ def status(
     Reports what the materials say; it doesn't look at any build, and builds
     nothing.
     """
-    if json_output:
-        try:
-            with _stdout_to_stderr():
-                project = _project()
-                result = project.status(
-                    current_time=_get_current_time(current_time, project)
-                )
-        except Error as e:
-            typer.echo(json.dumps({"error": str(e)}, indent=2))
-            raise typer.Exit(code=1)
-        typer.echo(json.dumps(result.to_dict(), indent=2))
-    else:
+    with _json_output(json_output):
         project = _project()
         result = project.status(current_time=_get_current_time(current_time, project))
+    if json_output:
+        typer.echo(json.dumps(result.to_dict(), indent=2))
+    else:
         _print_status(result, verbose)
 
 
@@ -1055,10 +1057,9 @@ def calendar(
     Each category (a collection or event group) has its own color.
     Prints a table, or writes the calendar as HTML or PDF. Builds nothing.
     """
-
-    def make() -> Calendar:
+    with _json_output(json_output):
         project = _project()
-        return project.calendar(
+        result = project.calendar(
             categories=categories or None,
             keys=key or None,
             start=_parse_date(start, "--from"),
@@ -1068,18 +1069,10 @@ def calendar(
             highlight_today=highlight_today,
             current_time=_get_current_time(current_time, project),
         )
-
     if json_output:
-        try:
-            with _stdout_to_stderr():
-                result = make()
-        except Error as e:
-            typer.echo(json.dumps({"error": str(e)}, indent=2))
-            raise typer.Exit(code=1)
         typer.echo(json.dumps(result.to_dict(), indent=2))
         return
 
-    result = make()
     if html_path is not None:
         html_path.write_text(result.to_html())
         typer.echo(f"Wrote {html_path}")
