@@ -2340,6 +2340,33 @@ def test_a_template_tag_inside_a_template_is_an_error(temporary_course):
     assert '"templates.artifacts"' in message
 
 
+def test_a_template_tag_in_a_list_inside_a_template_is_an_error(temporary_course):
+    # a collection's templates are copied into publication.yaml, which can't take
+    # a template, so templates inside them aren't allowed, at any depth
+    temporary_course.create_collection(
+        "hw",
+        """
+            publication_schema:
+                required_artifacts: []
+
+            templates:
+                steps: !template
+                    - make
+                    - !template make clean
+        """,
+    )
+    collection_file = temporary_course.path / "hw" / "collection.yaml"
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert str(excinfo.value) == (
+        f"{collection_file}:7: templates.steps.1: This !template is inside the "
+        'template at "templates.steps" (line 5), which is already filled in later '
+        "as a whole. Remove this !template."
+    )
+
+
 def test_a_template_can_be_a_mapping_with_keys_named_course_and_this(
     temporary_course,
 ):
