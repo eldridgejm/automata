@@ -120,6 +120,9 @@ class Rebuilder:
         Reports each build.
     ignore : Sequence[str]
         Directories not to watch: paths relative to *root*, which may be globs.
+    jobs : int | None
+        How many recipes to run at once (overriding the project's
+        ``build.jobs``), or None for ``build.jobs``.
 
     """
 
@@ -134,8 +137,10 @@ class Rebuilder:
         verbose: bool = False,
         echo: Callable[[str], None] = print,
         ignore: Sequence[str] = (),
+        jobs: int | None = None,
     ):
         self.load, self.root, self.live, self.echo = load, root, live, echo
+        self.jobs = jobs
         self.ignore = ignore
         self.content_dir, self.build_dir = content_dir.resolve(), build_dir
         self.current_time, self.verbose = current_time, verbose
@@ -149,6 +154,8 @@ class Rebuilder:
             if full or self._project is None:
                 self._project = None
                 project = self.load()
+                if self.jobs is not None:
+                    project.config.build.jobs = self.jobs
                 project.build(current_time=current_time, verbose=self.verbose)
                 self._project = project
             else:
@@ -348,6 +355,7 @@ def serve(
     open_url: Callable[[str], object] | None = None,
     interval: float = 0.5,
     sleep: Callable[[float], None] = time.sleep,
+    jobs: int | None = None,
 ) -> None:
     """Build the project at *path*, serve it (opening it with *open_url*, if
     given), and rebuild it when it changes, until interrupted (with Ctrl-C)."""
@@ -368,6 +376,7 @@ def serve(
         verbose=verbose,
         echo=echo,
         ignore=project.config.ignore,
+        jobs=jobs,
     )
     rebuilder.build()
     threading.Thread(target=server.serve_forever, daemon=True).start()

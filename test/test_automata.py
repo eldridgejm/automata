@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from textwrap import dedent, indent
@@ -240,6 +241,45 @@ def test_build_materials_returns_built_universe(project_dir):
     built = a.build_materials(discovered, ignore_release_time=True, ignore_ready=True)
     assert isinstance(built, Universe)
     assert "homeworks" in built.collections
+
+
+def _recording_run(project_dir):
+    """A fake recipe runner, recording the keyword arguments of each call."""
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(kwargs)
+        (project_dir / "homeworks" / "hw01" / "homework.pdf").touch()
+        return subprocess.CompletedProcess(cmd, 0, b"")
+
+    return run, calls
+
+
+@pytest.mark.parametrize("jobs, live", [(1, True), (2, False)])
+def test_build_materials_runs_as_many_recipes_at_once_as_build_jobs(
+    project_dir, jobs, live
+):
+    # given: (with verbose, a recipe's output goes straight to the terminal
+    # only when one runs at a time)
+    a = Automata(project_dir)
+    a.config.build.jobs = jobs
+    run, calls = _recording_run(project_dir)
+
+    # when
+    a.build_materials(a.discover(), verbose=True, run=run)
+
+    # then
+    assert ("stdout" not in calls[0]) == live
+
+
+def test_build_materials_jobs_overrides_build_jobs(project_dir):
+    a = Automata(project_dir)
+    a.config.build.jobs = 4
+    run, calls = _recording_run(project_dir)
+
+    a.build_materials(a.discover(), verbose=True, run=run, jobs=1)
+
+    assert "stdout" not in calls[0]
 
 
 # export_materials() ===================================================================

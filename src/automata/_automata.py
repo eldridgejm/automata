@@ -257,6 +257,7 @@ class Automata:
         verbose: bool = False,
         echo: Callable[[str], None] = print,
         open_browser: bool = True,
+        jobs: int | None = None,
     ) -> None:
         """Build the site, serve it locally (opening it in a browser), and
         rebuild it when files change, until interrupted (with Ctrl-C).
@@ -279,6 +280,10 @@ class Automata:
             Reports each build, and where the site is served.
         open_browser : bool
             Whether to open the site in the default browser, once it's built.
+        jobs : int | None
+            How many recipes to run at once, in every build (overriding
+            ``build.jobs`` in ``automata.yaml``, which is read again for each
+            full build). If *None*, ``build.jobs``.
 
         Raises
         ------
@@ -297,6 +302,7 @@ class Automata:
             verbose,
             echo,
             open_url=webbrowser.open if open_browser else None,
+            jobs=jobs,
         )
 
     @_in_course_time
@@ -677,7 +683,10 @@ class Automata:
             system time.
         **kwargs
             Additional keyword arguments passed to :func:`automata.materials.build`
-            (e.g., ``ignore_release_time``, ``ignore_ready``).
+            (e.g., ``ignore_release_time``, ``ignore_ready``). ``jobs``, how
+            many recipes run at once, defaults to ``config.build.jobs``, so
+            setting that changes it for every method that builds the
+            materials.
 
         Returns
         -------
@@ -686,6 +695,7 @@ class Automata:
 
         """
         current_time = self.course_time(current_time)
+        kwargs.setdefault("jobs", self.config.build.jobs)
         return materials.build(
             universe, current_time=current_time, hooks=self.hooks, **kwargs
         )

@@ -70,6 +70,19 @@ class BuildArtifactSuccessHookArgs:
     returncode: Union[int, None]
 
 
+@dataclass
+class BuildArtifactRecipeDoneHookArgs:
+    """Argument passed when an artifact's recipe has finished."""
+
+    workdir: pathlib.Path
+    path: str
+    recipe: str
+    returncode: int
+    # the recipe's output (stdout and stderr together), or None if it went
+    # straight to the terminal instead of being captured
+    output: Union[str, None]
+
+
 class BuildHooks(HooksBase):
     """Hooks for the build-materials step (fired once per node or artifact)."""
 
@@ -86,7 +99,13 @@ class BuildHooks(HooksBase):
     """Called when an artifact is missing but missing_ok is True."""
 
     on_build_artifact_recipe: ObserverHook[BuildArtifactHookArgs]
-    """Called when running an artifact's recipe."""
+    """Called when running an artifact's recipe, just before it starts."""
+
+    on_build_artifact_recipe_done: ObserverHook[BuildArtifactRecipeDoneHookArgs]
+    """Called when an artifact's recipe has finished, successfully or not,
+    before its file is checked. Fired in the order of the materials, even when
+    recipes run in parallel; with ``verbose``, the recipe's output is printed
+    just after."""
 
     on_build_artifact_success: ObserverHook[BuildArtifactSuccessHookArgs]
     """Called when a build succeeds."""

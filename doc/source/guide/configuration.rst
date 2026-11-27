@@ -34,6 +34,10 @@ Top-level structure
     ignore:
       - _previous
 
+    # How the materials are built (optional)
+    build:
+      jobs: 4
+
     # The dates `automata calendar` shows (optional)
     calendar:
       collections:
@@ -193,6 +197,34 @@ serve`` doesn't watch them either. Optional; by default, nothing is ignored.
 
 Directories whose names start with a dot (such as ``.git``) and the build
 directory are always skipped, without being listed.
+
+
+``build``
+---------
+
+How the materials are built. Optional.
+
+``jobs``
+    How many recipes run at once. By default (or ``null``), one per CPU.
+    The recipes of one publication run one at a time, in their order, since
+    they share a directory (a homework's PDFs, say, are built in the same
+    ``_build``); so do the recipes of different publications that run in the
+    same directory. Set it to ``1`` to build the materials one at a time, in
+    order, for example if a publication's recipe uses something another
+    publication's recipe builds, or to watch each recipe's output as it runs
+    with ``--verbose``.
+
+    .. code-block:: yaml
+
+        build:
+          jobs: 1
+
+    The ``--jobs`` option of ``automata build``, ``serve``, ``publish``,
+    ``archive``, and ``pipeline build-materials`` and ``export-materials``
+    overrides it (see :doc:`/reference/cli`). However many run at once, the
+    same artifacts are built and skipped, and the build hooks fire in the same
+    order, but for ``on_build_artifact_recipe`` (see
+    :doc:`/extensions/hooks`).
 
 
 ``website``

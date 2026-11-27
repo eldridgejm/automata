@@ -122,6 +122,15 @@ def course_week_number(
     return first_week_number + weeks
 
 
+class BuildConfig(smartconfig.Prototype):
+    """How the materials are built."""
+
+    # how many recipes to run at once; by default (None), one per CPU. Those
+    # of one publication still run one at a time. 1 builds the materials one
+    # at a time, in order. (automata's --jobs option overrides it.)
+    jobs: int | None = None
+
+
 class Config(smartconfig.Prototype):
     """Top-level configuration for automata."""
 
@@ -149,6 +158,8 @@ class Config(smartconfig.Prototype):
     # collection, the metadata dates to show and, optionally, a color; under
     # "events", groups of dates of their own
     calendar: dict[str, Any] = {}
+    # how the materials are built
+    build: BuildConfig = BuildConfig()
     # directories not searched for materials (nor watched by automata serve):
     # paths relative to the project, which may be globs (e.g. "past-*")
     ignore: list[str] = []
@@ -288,6 +299,17 @@ def read_config_with_source_map(path: Path) -> tuple[Config, SourceMap]:
                 source_map=source_map,
             )
         ) from None
+
+    if config.build.jobs is not None and config.build.jobs < 1:
+        raise Error(
+            describe_config_error(
+                f"build.jobs must be at least 1 (or null, for one per CPU), not "
+                f"{config.build.jobs}.",
+                ("build", "jobs"),
+                file=path,
+                source_map=source_map,
+            )
+        )
 
     materials = expand_includes(
         materials, path.parent, path, source_map, keypath=("materials",)

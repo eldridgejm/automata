@@ -101,6 +101,41 @@ def test_a_snapshot_skips_ignored_directories(tmp_path):
 # rebuilding ===========================================================================
 
 
+def test_every_full_build_uses_the_jobs_given(tmp_path):
+    # given: a project whose build.jobs is 4, and loads that record each
+    # project's build.jobs when it builds
+    project = _project(tmp_path)
+    (project / "automata.yaml").write_text(
+        (project / "automata.yaml").read_text() + "build:\n  jobs: 4\n"
+    )
+    seen = []
+
+    def load() -> Automata:
+        loaded = Automata(project)
+        loaded.hooks.on_render_pre.register()(
+            lambda args: seen.append(loaded.config.build.jobs)
+        )
+        return loaded
+
+    rebuilder = Rebuilder(
+        load,
+        root=project,
+        content_dir=project / "content",
+        build_dir=project / "_build",
+        live=LiveReload(),
+        current_time=NOW,
+        echo=lambda message: None,
+        jobs=1,
+    )
+
+    # when: it builds, and then (the configuration having changed) again
+    rebuilder.build()
+    rebuilder.build(full=True)
+
+    # then
+    assert seen == [1, 1]
+
+
 def test_the_first_build_builds_the_site(tmp_path):
     project = _project(tmp_path)
     rebuilder, live, _ = _rebuilder(project)
