@@ -12,7 +12,11 @@ from collections.abc import Callable, Iterator
 from typing import Any, Optional
 
 import typer
+from rich.console import Console
 from rich.markup import escape
+from rich.padding import Padding
+from rich.table import Table
+from rich.text import Text
 
 from ._automata import Automata
 from ._calendar import Calendar
@@ -186,8 +190,6 @@ def _error(message: str) -> None:
 
 def _say(markup: str, err: bool = False) -> None:
     """Print *markup* (rich's), styled on a terminal, and plain otherwise."""
-    from rich.console import Console
-
     Console(stderr=err, highlight=False).print(markup, soft_wrap=True)
 
 
@@ -386,18 +388,14 @@ class _TerminalStatus:
     be printed with :meth:`print` while it shows, so that they go above it,
     rather than over it."""
 
-    def __init__(self, console: Any = None) -> None:
-        from rich.console import Console
-
-        self._console = console or Console(highlight=False)
+    def __init__(self, console: Console) -> None:
+        self._console = console
         self._status: Any = None
 
     def print(self, markup: str) -> None:
         self._console.print(markup, soft_wrap=True)
 
     def __call__(self, message: str | None) -> None:
-        from rich.text import Text
-
         if message is None:
             if self._status is not None:
                 self._status.stop()
@@ -473,8 +471,6 @@ def _build_progress(
     output (e.g. JSON)."""
     stream = sys.stderr if err else sys.stdout
     if stream.isatty() and not verbose:
-        from rich.console import Console
-
         status = _TerminalStatus(Console(stderr=err, highlight=False))
         # (through the spinner's console, so that the lines go above it)
         progress = _BuildProgress(
@@ -885,9 +881,7 @@ def _release(when: datetime.datetime, now: datetime.datetime) -> tuple[str, str]
     )
 
 
-def _artifacts_table() -> Any:
-    from rich.table import Table
-
+def _artifacts_table() -> Table:
     table = Table(box=None, show_header=False, pad_edge=False, padding=(0, 0, 0, 3))
     # each artifact on one line: on a narrow terminal, cut short
     for _ in range(4):
@@ -895,11 +889,10 @@ def _artifacts_table() -> Any:
     return table
 
 
-def _print_status(status: Status, verbose: bool, console: Any = None) -> None:
+def _print_status(
+    status: Status, verbose: bool, console: Console | None = None
+) -> None:
     """Print *status* for people: styled, on a terminal."""
-    from rich.console import Console
-    from rich.padding import Padding
-
     if console is None:
         console = Console(highlight=False)
         if not console.is_terminal:
@@ -1091,8 +1084,6 @@ def calendar(
                 )
             )
         else:
-            from rich.console import Console
-
             Console().print(result.rich_table())
 
 
