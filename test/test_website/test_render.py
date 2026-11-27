@@ -1977,23 +1977,6 @@ def _greeting_theme(template, schema=None):
     )
 
 
-def test_element_template_calling_resolve_says_the_helper_is_gone(tmpsite):
-    # given: an element template using the removed resolve() helper
-    tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi"}) }')
-
-    # when
-    with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, theme=_greeting_theme("${ resolve(element_config.text) }"))
-
-    # then: the message says it was removed and what to do instead
-    message = str(excinfo.value)
-    assert "resolve()" in message
-    assert "removed" in message
-    assert "template field" in message
-    assert "schema" in message
-    assert type(excinfo.value.__cause__) is automata.website.exceptions.WebsiteError
-
-
 def test_element_template_using_a_missing_config_key_names_it(tmpsite):
     tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi"}) }')
 

@@ -178,11 +178,6 @@ A few rules follow from templates being smartconfig templates:
   a template with no parameters, which ``evaluate`` can't fill in. Declare a
   template field for it instead.
 
-Element templates used to have a ``resolve()`` helper, which filled in a
-``${ ... }`` in a value a second time, at render. It has been removed, and
-calling it is an error: declare a template field instead, and use the
-evaluated value directly in the template.
-
 
 Registering elements as an extension
 -------------------------------------

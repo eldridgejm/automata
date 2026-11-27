@@ -1,6 +1,6 @@
 import dataclasses
 from collections.abc import Iterable, Mapping
-from typing import Any, NoReturn
+from typing import Any
 
 import jinja2
 import smartconfig
@@ -188,8 +188,6 @@ class Element:
             {
                 "element_config": config,
                 "context": self.context,
-                # a template calling resolve() gets an error saying it was removed
-                "resolve": _removed_resolve,
                 **self.context.to_dict(),
                 **self.template_vars(config),
             }
@@ -236,20 +234,6 @@ def element_schemas(
             )
         schemas[name] = schema
     return schemas
-
-
-# resolve() evaluated a "${ ... }" string in an element template a second time.
-# Values are now evaluated once, by the element's schema (template fields), so
-# the helper is gone. It is kept as a name that fails, since Jinja's own error
-# ("'resolve' is undefined") would not say what to do instead.
-def _removed_resolve(*args: Any, **kwargs: Any) -> NoReturn:
-    """Raise an error saying that ``resolve()`` was removed."""
-    raise WebsiteError(
-        "The resolve() helper for element templates was removed. To evaluate "
-        "a value at render time, declare a template field in the element's "
-        "schema (see automata.website.template_field) and use the value "
-        "directly in the template."
-    )
 
 
 def _md_to_html(md_text: str) -> str:
