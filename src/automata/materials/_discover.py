@@ -232,26 +232,12 @@ def _line_of(
     return line_of
 
 
-def _last_publication(collection: Collection) -> Optional[Publication]:
-    """Finds the last publication in an (ordered) collection.
-
-    Returns
-    -------
-    Optional[Publication]
-        The last publication, if it exists. If the collection is unordered,
-        this function returns None. If there is no last publication, as is the
-        case when the collection is empty, this function also returns None.
-
-    """
-    if not collection.publication_schema.is_ordered:
+def last_publication(collection: Collection) -> Optional[Publication]:
+    """The last publication in an ordered collection, or None if the collection
+    is unordered or empty."""
+    if not collection.publication_schema.is_ordered or not collection.publications:
         return None
-
-    try:
-        key_of_last = list(collection.publications)[-1]
-    except IndexError:
-        return None
-
-    return collection.publications[key_of_last]
+    return list(collection.publications.values())[-1]
 
 
 def _read_publication_files(
@@ -413,7 +399,7 @@ def _make_collection(
     # Step 2: resolve each publication against the schema and populate the collection
     # with the publications
     for pub_key, entry in raw_publications.items():
-        previous = _last_publication(collection)
+        previous = last_publication(collection)
         try:
             publication = parse_publication(
                 entry.contents,

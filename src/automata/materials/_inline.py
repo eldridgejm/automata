@@ -9,21 +9,11 @@ from automata.hooks import DiscoverHookArgs, DiscoverHooks
 
 from ..util.resolution import describe_config_error
 from ..util.yaml import SourceMap
+from ._discover import last_publication
 from ._discover_collection import parse_collection
 from ._discover_publication import parse_publication
 from ._types import Collection, UnbuiltArtifact, Universe
 from .exceptions import DiscoveryError
-
-
-def _last_publication(collection: Collection) -> Optional[Any]:
-    """Return the last publication in an ordered collection, or None."""
-    if not collection.publication_schema.is_ordered:
-        return None
-    try:
-        key_of_last = list(collection.publications)[-1]
-    except IndexError:
-        return None
-    return collection.publications[key_of_last]
 
 
 def _check_inline_collection(name: str, collection_def: Any) -> None:
@@ -186,7 +176,7 @@ def discover_inline(
                             f"Use filesystem materials instead."
                         )
 
-                previous = _last_publication(collection)
+                previous = last_publication(collection)
                 try:
                     publication = parse_publication(
                         raw_pub,
