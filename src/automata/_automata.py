@@ -256,12 +256,8 @@ class Automata:
             return
 
         for entry in build_dir.iterdir():
-            if entry.name.startswith("."):
-                continue
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
+            if not entry.name.startswith("."):
+                _remove(entry)
 
     def serve(
         self,
@@ -844,10 +840,7 @@ class Automata:
         if not as_zip:
             if path.is_dir():
                 for entry in path.iterdir():
-                    if entry.is_dir() and not entry.is_symlink():
-                        shutil.rmtree(entry)
-                    else:
-                        entry.unlink()
+                    _remove(entry)
             self.export_materials(built, to=path)
             return path
 
@@ -984,6 +977,15 @@ class Automata:
             extensions=self.extensions,
             materials=materials,
         )
+
+
+def _remove(entry: Path) -> None:
+    """Delete *entry*: a directory, with everything in it, or a file or symlink
+    (but not what it links to)."""
+    if entry.is_dir() and not entry.is_symlink():
+        shutil.rmtree(entry)
+    else:
+        entry.unlink()
 
 
 def _holds_materials(directory: Path, exported: Path) -> bool:
