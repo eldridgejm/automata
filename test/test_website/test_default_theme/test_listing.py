@@ -285,7 +285,7 @@ def test_listing_element_conditional_content_when_artifact_missing(tmpsite, them
                     "cell_content": {"__template__": "Available"},
                     "requires": {
                         "artifacts": ["solution.pdf"],
-                        "cell_content_if_missing": "Not yet released"
+                        "cell_content_if_missing": {"__template__": "Not yet released"}
                     }
                 }
             ]
@@ -342,7 +342,7 @@ def test_listing_element_conditional_content_when_metadata_missing(tmpsite, them
                     "cell_content": {"__template__": "${ publication.metadata.due }"},
                     "requires": {
                         "metadata": ["due"],
-                        "cell_content_if_missing": "TBD"
+                        "cell_content_if_missing": {"__template__": "TBD"}
                     }
                 }
             ]
@@ -399,7 +399,7 @@ def test_listing_element_conditional_content_non_null_metadata(tmpsite, theme):
                     "cell_content": {"__template__": "${ publication.metadata.due }"},
                     "requires": {
                         "non_null_metadata": ["due"],
-                        "cell_content_if_missing": "TBD"
+                        "cell_content_if_missing": {"__template__": "TBD"}
                     }
                 }
             ]
@@ -440,7 +440,7 @@ def test_listing_cell_content_must_be_a_template(tmpsite, theme):
     assert "template" in message
 
 
-def test_listing_cell_content_if_missing_can_be_a_template(tmpsite, theme):
+def test_listing_cell_content_if_missing_can_use_the_publication(tmpsite, theme):
     # given: the missing content is a template using the publication
     tmpsite.write_materials_json(_HOMEWORKS)
     tmpsite.make_page(

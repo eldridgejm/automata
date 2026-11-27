@@ -99,7 +99,7 @@ def test_cells_use_the_missing_content_when_a_required_artifact_is_missing(listi
         "Solution",
         "<a href='${ publication.artifacts[\"solution.pdf\"].path }'>Solution</a>",
         requires=_requires(
-            artifacts=["solution.pdf"], cell_content_if_missing="Not yet"
+            artifacts=["solution.pdf"], cell_content_if_missing=_template("Not yet")
         ),
     )
 
@@ -108,28 +108,49 @@ def test_cells_use_the_missing_content_when_a_required_artifact_is_missing(listi
     assert cells == ["<a href='/solution.pdf'>Solution</a>", "Not yet", "Not yet"]
 
 
-def test_plain_missing_content_is_not_evaluated_at_render(listing):
-    # a plain value is read when the config is resolved, so a ${ } kept with
-    # !raw is shown as written rather than evaluated per publication
+def test_missing_content_without_template_is_an_error():
+    # like cell_content, it differs per publication, so it is always a template
+    config = {
+        "collection": "homeworks",
+        "columns": [
+            {
+                "heading": "Status",
+                "cell_content": _template("ready"),
+                "requires": {"artifacts": ["x"], "cell_content_if_missing": "TBA"},
+            }
+        ],
+    }
+
+    with pytest.raises(smartconfig.exceptions.TemplateRequiredError) as excinfo:
+        resolve(config, Listing.schema)
+
+    assert excinfo.value.keypath == (
+        "columns",
+        "0",
+        "requires",
+        "cell_content_if_missing",
+    )
+
+
+def test_missing_content_may_be_null(listing):
     column = _column(
-        "Status",
-        "ready",
-        requires=_requires(
-            artifacts=["solution.pdf"],
-            cell_content_if_missing={"__raw__": "${ publication }"},
-        ),
+        "Name",
+        "${ publication.metadata.name }",
+        requires=_requires(artifacts=["solution.pdf"], cell_content_if_missing=None),
     )
 
     cells = [row.cells[0] for row in listing.template_vars(_config(column))["rows"]]
 
-    assert cells == ["ready", "${ publication }", "${ publication }"]
+    assert cells == ["Homework 1", "Homework 2", "Homework 3"]
 
 
 def test_cells_use_the_missing_content_for_missing_or_null_metadata(listing):
     column = _column(
         "Due",
         "${ publication.metadata.due }",
-        requires=_requires(non_null_metadata=["due"], cell_content_if_missing="TBA"),
+        requires=_requires(
+            non_null_metadata=["due"], cell_content_if_missing=_template("TBA")
+        ),
     )
 
     cells = [row.cells[0] for row in listing.template_vars(_config(column))["rows"]]

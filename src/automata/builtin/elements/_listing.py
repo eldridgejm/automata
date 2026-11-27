@@ -8,12 +8,7 @@ import smartconfig
 from automata.extensions import Extension
 from automata.materials import Publication
 from automata.util.resolution import TemplateError
-from automata.website import (
-    TemplateElement,
-    evaluate,
-    template_field,
-    value_or_template,
-)
+from automata.website import TemplateElement, evaluate, template_field
 
 from ._common import get_collection
 
@@ -35,8 +30,8 @@ REQUIREMENTS_CONFIG_SCHEMA = {
             "element_schema": {"type": "string"},
             "default": [],
         },
-        # plain (read with the config) or a template evaluated per publication
-        "cell_content_if_missing": value_or_template(
+        # like cell_content, it may differ per publication, so it is a template
+        "cell_content_if_missing": template_field(
             {"type": "string"}, ("publication",), nullable=True, default=None
         ),
     },
@@ -104,9 +99,9 @@ class Listing(TemplateElement):
             cells = []
             for column in columns:
                 content = _cell_content(publication, column)
-                # cells are Templates (or plain strings) from the schema, evaluated
-                # once here; a TemplateError keeps its keypath, so the error
-                # stays located where the template was written
+                # cells are Templates from the schema, evaluated once here; a
+                # TemplateError keeps its keypath, so the error stays located
+                # where the template was written
                 try:
                     cells.append(
                         evaluate(content, self.context, publication=publication)
@@ -139,7 +134,7 @@ class ListingRow:
 
 def _cell_content(
     publication: Publication, column: dict[str, Any]
-) -> smartconfig.types.Template | str:
+) -> smartconfig.types.Template:
     """The (unevaluated) content for a column's cell in a publication's row.
 
     If the column requires something the publication lacks and the column
@@ -154,17 +149,15 @@ def _cell_content(
 
     Returns
     -------
-    smartconfig.types.Template | str
-        A template, or a plain string, to be passed to :func:`evaluate`.
+    smartconfig.types.Template
+        The template, to be passed to :func:`evaluate`.
     """
     # returned as is (not str()), since a Template is evaluated by the caller
     requires = column.get("requires")
     if requires is not None and requires["cell_content_if_missing"] is not None:
         if _is_something_missing(publication, requires):
-            return cast(
-                smartconfig.types.Template | str, requires["cell_content_if_missing"]
-            )
-    return cast(smartconfig.types.Template | str, column["cell_content"])
+            return cast(smartconfig.types.Template, requires["cell_content_if_missing"])
+    return cast(smartconfig.types.Template, column["cell_content"])
 
 
 def _is_something_missing(publication: Publication, requirements) -> bool:
