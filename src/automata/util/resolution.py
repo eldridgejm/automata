@@ -21,29 +21,6 @@ from .yaml import Located, SourceMap, parse_yaml_with_source_map
 T = typing.TypeVar("T")
 
 
-# template fields hold a smartconfig Template once resolved, and the wrapper
-# {"__template__": ...} as written; dynamic schemas and evaluation need to tell
-# either apart from a plain value
-def is_template(config: typing.Any) -> bool:
-    """Whether *config* is a template: a :class:`smartconfig.types.Template`, or
-    a value as written with ``__template__`` (``!template``).
-
-    Parameters
-    ----------
-    config : Any
-        A configuration value, resolved or as written.
-
-    Returns
-    -------
-    bool
-        True if *config* is a template.
-
-    """
-    return isinstance(config, smartconfig.types.Template) or (
-        isinstance(config, dict) and "__template__" in config
-    )
-
-
 class TemplateError(smartconfig.exceptions.ResolutionError):
     """An error evaluating a template.
 

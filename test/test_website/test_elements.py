@@ -1,5 +1,4 @@
 import dataclasses
-import datetime
 
 import jinja2
 import pytest
@@ -18,7 +17,6 @@ from automata.website import (
     element_schemas,
     evaluate,
     template_field,
-    value_or_template,
 )
 from automata.website.exceptions import WebsiteError
 
@@ -146,58 +144,7 @@ def test_template_field_is_a_valid_schema(parameters):
     smartconfig.validate_schema(template_field({"type": "string"}, parameters))
 
 
-def _date_schema(**extras):
-    """A dict whose optional ``due`` is a plain or template date."""
-    return {
-        "type": "dict",
-        "optional_keys": {
-            "due": value_or_template({"type": "date"}, ("publication",), **extras)
-        },
-    }
-
-
-def test_value_or_template_reads_a_plain_value_when_resolved():
-    result = resolve({"due": "2026-01-05"}, _date_schema())
-
-    assert result["due"] == datetime.date(2026, 1, 5)
-
-
-def test_value_or_template_gives_a_template_for_the_wrapper():
-    config = {"due": {"__template__": "1 day before ${ publication.d }"}}
-
-    result = resolve(config, _date_schema())
-
-    assert isinstance(result["due"], Template)
-    assert result["due"].parameters == ("publication", *RENDER_CONTEXT_NAMES)
-    assert result["due"].source == "1 day before ${ publication.d }"
-
-
-def test_value_or_template_accepts_a_template():
-    config = {"due": Template("1 day before ${ publication.d }")}
-
-    result = resolve(config, _date_schema())
-
-    assert isinstance(result["due"], Template)
-    assert result["due"].parameters == ("publication", *RENDER_CONTEXT_NAMES)
-
-
-def test_value_or_template_fills_in_a_missing_optional_key():
-    result = resolve({}, _date_schema(nullable=True, default=None))
-
-    assert result["due"] is None
-
-
-def test_value_or_template_checks_the_plain_value():
-    with raises(smartconfig.exceptions.ResolutionError):
-        resolve({"due": "someday"}, _date_schema())
-
-
 # evaluate =============================================================================
-
-
-@pytest.mark.parametrize("value", ["Lab", datetime.date(2026, 1, 5), None, {"a": 1}])
-def test_evaluate_gives_a_plain_value_unchanged(render_context, value):
-    assert evaluate(value, render_context, publication={"n": 3}) is value
 
 
 def test_evaluate_evaluates_a_template_with_the_context_and_parameters():
@@ -215,7 +162,7 @@ def test_evaluate_evaluates_a_template_with_the_context_and_parameters():
     schema = {
         "type": "dict",
         "required_keys": {
-            "title": value_or_template({"type": "string"}, ("publication",))
+            "title": template_field({"type": "string"}, ("publication",))
         },
     }
     title = resolve(config, schema)["title"]

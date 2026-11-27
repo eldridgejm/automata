@@ -11,7 +11,6 @@ from ._elements import (
     element_schemas,
     evaluate,
     template_field,
-    value_or_template,
 )
 from ._frontmatter import Frontmatter
 from ._render import render
@@ -27,7 +26,6 @@ __all__ = [
     "TemplateElement",
     "RENDER_CONTEXT_NAMES",
     "template_field",
-    "value_or_template",
     "evaluate",
     "element_schemas",
     "render",

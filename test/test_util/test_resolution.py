@@ -5,14 +5,12 @@ import datetime
 import pytest
 import smartconfig
 import smartconfig.exceptions
-from smartconfig.types import Template
 
 from automata.util.resolution import (
     TemplateError,
     date_or_datetime,
     describe_config_error,
     evaluate_template,
-    is_template,
     resolve,
 )
 
@@ -256,24 +254,6 @@ def test_date_or_datetime_explains_an_unreadable_phrase():
         date_or_datetime("someday")
 
     assert 'Cannot read "someday" as a date or a date phrase' in str(excinfo.value)
-
-
-# is_template ==========================================================================
-
-
-@pytest.mark.parametrize(
-    "value",
-    [Template("Lab ${ publication.n }"), {"__template__": "Lab ${ publication.n }"}],
-)
-def test_is_template_recognizes_a_template_or_its_wrapper(value):
-    assert is_template(value)
-
-
-@pytest.mark.parametrize(
-    "value", ["Lab ${ publication.n }", {"title": "Lab"}, ["__template__"], None, 5]
-)
-def test_is_template_rejects_other_values(value):
-    assert not is_template(value)
 
 
 # evaluate_template ====================================================================

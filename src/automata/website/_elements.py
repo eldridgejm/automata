@@ -7,7 +7,7 @@ import jinja2
 import smartconfig
 
 from ..util import markdown as markdown_util
-from ..util.resolution import evaluate_template, is_template, resolve
+from ..util.resolution import evaluate_template, resolve
 from ._context import RenderContext
 from .exceptions import WebsiteError
 
@@ -17,23 +17,22 @@ RENDER_CONTEXT_NAMES: tuple[str, ...] = tuple(
     f.name for f in dataclasses.fields(RenderContext)
 )
 
-# the names a template in an element's config may be given, which a plain value
-# can't use: the builtin elements' parameters, and the render context's names
-# (vars and course, also keys of automata.yaml, are available to both). Error
-# messages suggest !template when a plain value uses one.
+# the names a template in an element's config may be given, which a value read
+# with automata.yaml can't use: the builtin elements' parameters, and the render
+# context's names (vars and course, also keys of automata.yaml, are available to
+# both). Error messages say that such a value is read when the file is read.
 TEMPLATE_ONLY_NAMES: tuple[str, ...] = ("publication", "link", *RENDER_CONTEXT_NAMES)
 
 
-# An element's config has two kinds of deferred field. A template-only field
-# must be written with !template; a plain-or-template field is read when the
-# file is read unless written with !template. Both are evaluated at render with
+# A field of an element's config is either plain, read when the file is read,
+# or a template field, written with !template and evaluated at render with
 # evaluate(), where the render context's names are available.
 def template_field(
     inner: smartconfig.types.Schema,
     parameters: Iterable[str] = (),
     **extras: Any,
 ) -> smartconfig.types.Schema:
-    """A schema for a template-only field: a value that must be written with
+    """A schema for a template field: a value that must be written with
     ``!template``, and is evaluated at render time.
 
     Its value resolves to a :class:`smartconfig.types.Template`; a value
@@ -66,58 +65,15 @@ def template_field(
     }
 
 
-def value_or_template(
-    inner: smartconfig.types.Schema,
-    parameters: Iterable[str] = (),
-    **extras: Any,
-) -> smartconfig.types.DynamicSchema:
-    """A schema for a plain-or-template field: a plain value, read when the
-    file is read, or a value written with ``!template``, evaluated at render
-    time.
-
-    A plain value is resolved against *inner*; a template (``!template`` or
-    a :class:`smartconfig.types.Template`) resolves to a ``Template``, as with
-    :func:`template_field`. Use :func:`evaluate` to get the value either way.
+def evaluate(
+    template: smartconfig.types.Template, context: RenderContext, **parameters: Any
+) -> Any:
+    """The value of a template field.
 
     Parameters
     ----------
-    inner : smartconfig.types.Schema
-        The schema of the value, plain or evaluated (e.g., ``{"type":
-        "date"}``).
-    parameters : Iterable[str]
-        As in :func:`template_field`: the names given to a template besides
-        the render context's fields.
-    **extras : Any
-        Further entries of the schema, used on both branches (e.g.,
-        ``nullable``, ``default``).
-
-    Returns
-    -------
-    smartconfig.types.DynamicSchema
-        A dynamic schema choosing between the two.
-
-    """
-    # a list, since the dynamic schema may be called many times
-    parameters = list(parameters)
-
-    def schema(
-        config: smartconfig.types.Configuration, keypath: Any
-    ) -> smartconfig.types.Schema:
-        if is_template(config):
-            return template_field(inner, parameters, **extras)
-        return {**inner, **extras}
-
-    return schema
-
-
-def evaluate(value: Any, context: RenderContext, **parameters: Any) -> Any:
-    """The value of a template field, or of a plain-or-template field.
-
-    Parameters
-    ----------
-    value : Any
-        The field's resolved value: a :class:`smartconfig.types.Template`, or
-        a plain value.
+    template : smartconfig.types.Template
+        The field's resolved value.
     context : RenderContext
         The render context, whose fields are given to the template.
     **parameters : Any
@@ -126,8 +82,8 @@ def evaluate(value: Any, context: RenderContext, **parameters: Any) -> Any:
     Returns
     -------
     Any
-        A plain *value* unchanged, or the template evaluated with the render
-        context's fields and *parameters*.
+        The template evaluated with the render context's fields and
+        *parameters*.
 
     Raises
     ------
@@ -136,9 +92,7 @@ def evaluate(value: Any, context: RenderContext, **parameters: Any) -> Any:
         template's full keypath.
 
     """
-    if not isinstance(value, smartconfig.types.Template):
-        return value
-    return evaluate_template(value, {**context.to_dict(), **parameters})
+    return evaluate_template(template, {**context.to_dict(), **parameters})
 
 
 class Element(ABC):
