@@ -436,6 +436,35 @@ def test_materials_in_automata_yaml_is_an_unknown_key(tmp_path):
     )
 
 
+def test_publications_in_collection_yaml_is_an_unknown_key(tmp_path):
+    project = _project(
+        tmp_path,
+        collection=_COLLECTION + "publications:\n  02:\n    metadata: {}\n",
+    )
+
+    message = _message(lambda: Automata(project).discover())
+
+    assert message == (
+        f"{project / 'hw' / 'collection.yaml'}:3: publications: Dictionary "
+        'contains unexpected extra key "publications".'
+    )
+
+
+def test_publications_in_a_collection_with_no_publication_files(tmp_path):
+    project = _project(
+        tmp_path,
+        collection=_COLLECTION + "publications:\n  02:\n    metadata: {}\n",
+    )
+    (project / "hw" / "01" / "publication.yaml").unlink()
+
+    message = _message(lambda: Automata(project).discover())
+
+    assert message == (
+        f"{project / 'hw' / 'collection.yaml'}:3: publications: Dictionary "
+        'contains unexpected extra key "publications".'
+    )
+
+
 def test_previous_in_an_unordered_collection_is_explained(tmp_path):
     project = _project(
         tmp_path,

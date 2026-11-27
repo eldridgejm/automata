@@ -3,7 +3,7 @@
 import dataclasses
 import pathlib
 from collections import deque
-from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Iterable, Mapping, Optional
 
 from automata import constants
 from automata.hooks import DiscoverHookArgs, DiscoverHooks
@@ -174,10 +174,8 @@ class _RawPublication:
     contents: dict
     workdir: pathlib.Path
     source: pathlib.Path
-    # the source map of the file, and the keypath of the publication within it
-    # (for publications written in collection.yaml)
+    # the source map of the file, for the lines of errors
     source_map: SourceMap
-    keypath: tuple[str, ...] = ()
 
 
 def _read_yaml(path: pathlib.Path) -> tuple[Any, SourceMap]:
@@ -188,28 +186,13 @@ def _read_yaml(path: pathlib.Path) -> tuple[Any, SourceMap]:
         raise DiscoveryError(str(exc), path)
 
 
-def _with_line(
-    exc: DiscoveryError, source_map: SourceMap, prefix: tuple[str, ...] = ()
-) -> DiscoveryError:
-    """*exc*, with the line of its keypath, which is relative to *prefix*."""
+def _with_line(exc: DiscoveryError, source_map: SourceMap) -> DiscoveryError:
+    """*exc*, with the line of its keypath."""
     if exc.reason is None or exc.keypath is None:
         return exc
-    keypath = (*prefix, *exc.keypath)
     return DiscoveryError.at(
-        exc.reason, keypath, exc.path, line=source_map.line_of(keypath)
+        exc.reason, exc.keypath, exc.path, line=source_map.line_of(exc.keypath)
     )
-
-
-# a publication written in collection.yaml has keypaths relative to itself
-def _line_of(
-    source_map: SourceMap, prefix: tuple[str, ...]
-) -> Callable[[Sequence[Any]], Optional[int]]:
-    """The line of a keypath relative to *prefix* in *source_map*."""
-
-    def line_of(keypath: Sequence[Any]) -> Optional[int]:
-        return source_map.line_of((*prefix, *keypath))
-
-    return line_of
 
 
 def last_publication(collection: Collection) -> Optional[Publication]:
@@ -256,24 +239,19 @@ def _init_collection_from_file(
 ) -> tuple[str, Collection, dict[str, _RawPublication]]:
     """Set up a collection from a ``collection.yaml`` file.
 
-    Reads the collection file, determines the publication source (inline
-    definitions or separate ``publication.yaml`` files), and returns the
-    collection key, the empty collection, and the raw publications.
+    Reads the collection file and the ``publication.yaml`` files at
+    *publication_paths*, and returns the collection key, the empty collection,
+    and the raw publications.
 
     The collection will not have any publications attached to it. Those will be added
     later, in _make_collection(), after the publication schema is read and we are ready
     to resolve the publications.
 
-    Raises
-    ------
-    DiscoveryError
-        If the collection has both inline and filesystem publications.
-
     """
     file_path = collection_path / constants.COLLECTION_FILE
     raw_contents, source_map = _read_yaml(file_path)
     try:
-        collection, inline_publications = parse_collection(
+        collection = parse_collection(
             raw_contents,
             vars=vars,
             course=course,
@@ -289,28 +267,7 @@ def _init_collection_from_file(
         )
     hooks.on_discover_collection(DiscoverHookArgs(path=file_path, key=key))
 
-    if inline_publications is not None and publication_paths:
-        raise DiscoveryError(
-            "Collection has inline publications in collection.yaml "
-            "but publication.yaml files were also found on the "
-            "filesystem. Use one or the other, not both.",
-            collection_path,
-        )
-
-    if inline_publications is not None:
-        raw_publications = {
-            pub_key: _RawPublication(
-                contents=raw_pub,
-                workdir=collection_path,
-                source=file_path,
-                source_map=source_map,
-                keypath=("publications", pub_key),
-            )
-            for pub_key, raw_pub in inline_publications.items()
-        }
-    else:
-        raw_publications = _read_publication_files(publication_paths, collection_path)
-
+    raw_publications = _read_publication_files(publication_paths, collection_path)
     return key, collection, raw_publications
 
 
@@ -323,11 +280,8 @@ def _make_collection(
     vars: Optional[dict[str, Any]] = None,
     course: Optional[Mapping[str, Any]] = None,
 ) -> tuple[str, Collection]:
-    """Create a Collection with its Publications.
-
-    Publications may come from the filesystem (separate ``publication.yaml``
-    files) or from inline definitions within ``collection.yaml``.  If both
-    sources are present, a :class:`DiscoveryError` is raised.
+    """Create a Collection with its Publications, read from their
+    ``publication.yaml`` files.
 
     If ``collection_path`` is None, creates the default collection for isolated
     publications.
@@ -337,10 +291,9 @@ def _make_collection(
         vars = {}
 
     # We build a collection in two steps because the publication schema lives in
-    # collection.yaml, which may also define publications inline. Step 1 reads the
-    # collection file to obtain the schema (without resolving any publications) and
-    # gathers the raw publication contents. Step 2 resolves each publication against the
-    # schema.
+    # collection.yaml. Step 1 reads the collection file to obtain the schema
+    # (without resolving any publications) and gathers the raw publication
+    # contents. Step 2 resolves each publication against the schema.
     if collection_path is None:
         # the default collection, for isolated publications, takes any artifacts
         key = constants.DEFAULT_COLLECTION
@@ -373,10 +326,10 @@ def _make_collection(
                 previous=previous,
                 templates=collection.templates,
                 source=entry.source,
-                line_of=_line_of(entry.source_map, entry.keypath),
+                line_of=entry.source_map.line_of,
             )
         except DiscoveryError as exc:
-            raise _with_line(exc, entry.source_map, entry.keypath) from None
+            raise _with_line(exc, entry.source_map) from None
         collection.publications[pub_key] = publication
         hooks.on_discover_publication(DiscoverHookArgs(path=entry.source, key=pub_key))
 
