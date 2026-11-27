@@ -5,7 +5,6 @@ from typing import Any, cast
 
 import smartconfig
 
-from automata.extensions import Extension
 from automata.materials import Publication
 from automata.util.resolution import TemplateError
 from automata.website import TemplateElement, evaluate, template_field
@@ -178,14 +177,3 @@ def _is_something_missing(publication: Publication, requirements) -> bool:
             return True
 
     return False
-
-
-def _collect(inputs):
-    inputs.elements["listing"] = Listing
-    return inputs
-
-
-extension = Extension(
-    name="builtin-listing",
-    hooks={"on_render_collect": _collect},
-)

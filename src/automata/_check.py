@@ -10,7 +10,7 @@ import jinja2
 
 from ._status import artifact_state
 from .exceptions import Error
-from .hooks import WebsiteInputs
+from .extensions import WebsiteInputs, website_inputs
 from .util.resolution import local_time
 from .website import Page, load_content_directory
 from .website._frontmatter import FrontmatterError, read_frontmatter
@@ -48,7 +48,7 @@ def run_checks(project: Automata, current_time: datetime.datetime) -> list[Probl
     """Every problem in *project* that the checks find (see Automata.check)."""
     problems = _check_materials(project, local_time(current_time))
     problems += _check_pages(project)
-    inputs = project.hooks.on_render_collect(WebsiteInputs())
+    inputs = website_inputs([project.theme, *project.extensions])
     problems += _check_templates(inputs)
     problems += _check_publish(project)
     return problems
@@ -165,7 +165,7 @@ def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
 
 def _check_publish(project: Automata) -> list[Problem]:
     """Problems in the publish targets: their shape and strategy."""
-    publishers = project._publishers()
+    strategies = project.strategies
     problems = []
     for name, entry in project.config.publish.items():
         try:
@@ -174,8 +174,8 @@ def _check_publish(project: Automata) -> list[Problem]:
             problems.append(Problem("publish", str(e)))
             continue
         strategy = entry["strategy"]
-        if strategy not in publishers:
-            available = ", ".join(sorted(publishers)) or "(none)"
+        if strategy not in strategies:
+            available = ", ".join(sorted(strategies)) or "(none)"
             problems.append(
                 Problem(
                     "publish",

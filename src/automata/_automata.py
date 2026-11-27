@@ -29,14 +29,12 @@ from .config import (
     read_config_with_source_map,
 )
 from .exceptions import Error
-from .extensions import Extension, apply_extensions
+from .extensions import Extension, apply_extensions, website_inputs
 from .hooks import (
     Hooks,
-    PublisherRegistryArgs,
     PublishPostHookArgs,
     PublishPreHookArgs,
     RenderPreHookArgs,
-    WebsiteInputs,
 )
 from .materials import (
     BuiltArtifact,
@@ -44,8 +42,7 @@ from .materials import (
     UnbuiltArtifact,
     Universe,
 )
-from .publish import PublishResult, supports_dry_run
-from .publish import registry as publish_registry
+from .publish import BUILTIN_STRATEGIES, PublishResult, Strategy
 from .util.resolution import local_time, now, times_in
 from .util.yaml import SourceMap
 from .website import element_schemas, load_content_directory
@@ -121,14 +118,21 @@ class Automata:
         self.theme: Extension
         self.extensions: list[Extension]
         self.hooks: Hooks = Hooks()
+        # the publish strategies, by name: the built-in ones, and those the
+        # extensions add (which override them)
+        self.strategies: dict[str, Strategy]
         with times_in(self.timezone):
             self.theme, self.extensions = load_extensions(
                 self.config, cwd=path, source_map=self.source_map
             )
-            apply_extensions([self.theme, *self.extensions], self.hooks)
+            loaded = [self.theme, *self.extensions]
+            apply_extensions(loaded, self.hooks)
+            self.strategies = dict(BUILTIN_STRATEGIES)
+            for extension in loaded:
+                self.strategies.update(extension.publishers)
             # the second pass, in the course's time zone (like any reading of
             # times), resolves website.elements, whether or not a page uses them
-            elements = self.hooks.on_render_collect(WebsiteInputs()).elements
+            elements = website_inputs(loaded).elements
             self.config, self.source_map = read_config_with_source_map(
                 config_path, element_schemas=element_schemas(elements)
             )
@@ -357,7 +361,7 @@ class Automata:
             checked before building).
 
         """
-        targets, publishers = self._publish_targets(target, dry_run=dry_run)
+        targets, strategies = self._publish_targets(target, dry_run=dry_run)
         build_dir = self.path / self.config.website.build_directory
 
         with contextlib.ExitStack() as preparations:
@@ -365,7 +369,7 @@ class Automata:
             # fetching the branch published to) while the site builds
             prepared = {}
             for name, entry in targets.items():
-                prepare = publish_registry.preparer(publishers[name])
+                prepare = strategies[name].prepare
                 if prepare is not None:
                     prepared[name] = preparations.enter_context(
                         prepare(entry.get("config", {}), self.path, dry_run=dry_run)
@@ -382,7 +386,7 @@ class Automata:
                 )
 
                 if dry_run:
-                    changes = publishers[name](
+                    changes = strategies[name].publish(
                         build_dir, strategy_config, self.path, dry_run=True, **options
                     )
                 else:
@@ -391,7 +395,7 @@ class Automata:
                             build_directory=build_dir, strategy=strategy_name
                         )
                     )
-                    changes = publishers[name](
+                    changes = strategies[name].publish(
                         build_dir, strategy_config, self.path, **options
                     )
                     self.hooks.on_publish_post(
@@ -410,7 +414,7 @@ class Automata:
 
     def _publish_targets(
         self, target: str | None, dry_run: bool
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
+    ) -> tuple[dict[str, Any], dict[str, Strategy]]:
         """The targets to publish to (*target*, or all of them), and the
         strategy of each, checked before building, so that a typo fails fast;
         for a dry run, each strategy must support one."""
@@ -431,24 +435,23 @@ class Automata:
             targets = self.config.publish
 
         # check every strategy before building, so a typo fails fast
-        registry_publishers = self._publishers()
-        publishers = {}
+        strategies = {}
         for name, entry in targets.items():
             strategy_name = entry["strategy"]
-            publisher = registry_publishers.get(strategy_name)
-            if publisher is None:
-                available = ", ".join(sorted(registry_publishers)) or "(none)"
+            strategy = self.strategies.get(strategy_name)
+            if strategy is None:
+                available = ", ".join(sorted(self.strategies)) or "(none)"
                 raise Error(
                     f"Unknown publish strategy: {strategy_name!r}. "
                     f"Available: {available}"
                 )
-            if dry_run and not supports_dry_run(publisher):
+            if dry_run and not strategy.dry_run:
                 raise Error(
                     f'Publish target "{name}" can\'t do a dry run: its strategy, '
                     f'"{strategy_name}", doesn\'t support one.'
                 )
-            publishers[name] = publisher
-        return targets, publishers
+            strategies[name] = strategy
+        return targets, strategies
 
     # --- individual steps ---
 
@@ -649,13 +652,6 @@ class Automata:
 
         """
         return run_checks(self, self.course_time(current_time))
-
-    def _publishers(self) -> dict[str, Any]:
-        """The publish strategies: the built-in ones, and those extensions add."""
-        registry = self.hooks.on_register_publishers(
-            PublisherRegistryArgs(publishers=publish_registry.all())
-        )
-        return registry.publishers
 
     @_in_course_time
     def build_materials(

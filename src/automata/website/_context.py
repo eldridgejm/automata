@@ -48,7 +48,7 @@ class RenderContext:
     # the site's theme, if known; templates read its config as theme.config
     theme: Extension | None = None
 
-    # all loaded extensions (including the theme and dependencies), keyed by name
+    # all loaded extensions (including the theme), keyed by name
     extensions: dict[str, Extension] = dataclasses.field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:

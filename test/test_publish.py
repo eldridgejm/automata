@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from automata.exceptions import Error
-from automata.publish import Change, PublishResult, registry
+from automata.publish import BUILTIN_STRATEGIES, Change, PublishResult, Strategy
 from automata.publish._gh_pages import prepare as gh_pages_prepare
 from automata.publish._gh_pages import publish as gh_pages_publish
 from automata.publish._gh_pages import repository_url
@@ -17,36 +17,32 @@ from automata.publish._git import prepare as git_prepare
 from automata.publish._git import publish as git_publish
 from automata.publish._rsync import publish as rsync_publish
 
-# publisher registry ===================================================================
+# strategies ==========================================================================
 
 
-def test_registry_has_builtin_strategies():
-    """git, gh-pages and rsync should be registered at import time."""
-    assert set(registry.all()) == {"git", "gh-pages", "rsync"}
+def test_the_builtin_strategies():
+    assert BUILTIN_STRATEGIES == {
+        "gh-pages": Strategy(gh_pages_publish, gh_pages_prepare),
+        "git": Strategy(git_publish, git_prepare),
+        "rsync": Strategy(rsync_publish),
+    }
 
 
-def test_registry_register_and_get():
-    """Custom strategies can be registered and retrieved."""
+def test_a_strategy_can_do_a_dry_run_and_has_nothing_to_prepare_by_default():
+    def publish(build_dir, config, project_dir, *, dry_run=False):
+        return []
 
-    def sentinel(build_dir, config, project_dir):
-        return None
+    strategy = Strategy(publish)
 
-    registry.register("test-strategy", sentinel)
-    assert registry.get("test-strategy") is sentinel
-    # clean up
-    del registry._registry["test-strategy"]
+    assert strategy.prepare is None
+    assert strategy.dry_run
 
 
-def test_registry_get_unknown_raises():
-    with pytest.raises(KeyError):
-        registry.get("nonexistent-strategy")
+def test_a_strategy_is_immutable():
+    strategy = Strategy(rsync_publish)
 
-
-def test_registry_all_returns_copy():
-    """all() returns a copy, not the internal dict."""
-    copy = registry.all()
-    copy["bogus"] = None
-    assert "bogus" not in registry.all()
+    with pytest.raises(AttributeError):
+        strategy.dry_run = False  # type: ignore[misc]
 
 
 # gh-pages strategy ====================================================================

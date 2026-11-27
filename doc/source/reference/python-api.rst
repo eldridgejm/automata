@@ -43,6 +43,14 @@ The primary interface is the ``Automata`` class.
         The :class:`Hooks` instance with the theme and all extensions
         registered.
 
+    .. attribute:: strategies
+
+        The publish strategies, by name: a dict of ``automata.publish.Strategy``,
+        the built-in ones (``automata.publish.BUILTIN_STRATEGIES``) and those
+        the extensions add in their ``publishers``, which override them (see
+        :doc:`/guide/deployment`). A program or test can add to it before
+        calling :meth:`publish`.
+
     .. classmethod:: init(path=None)
 
         Create a new project in the directory *path*, and return it (an
@@ -311,36 +319,50 @@ Example: custom hooks
         EXTENSIONS_GROUP,
         THEMES_GROUP,
         Extension,
+        WebsiteInputs,
         apply_extension,
         apply_extensions,
         extension_from_directory,
         extension_from_entry_point,
+        website_inputs,
     )
 
 ``automata.extensions`` is the public API for writing and loading extensions.
 
-.. class:: Extension(name, hooks, config=None, schema=None, dependencies=None)
+.. class:: Extension(name, hooks={}, templates={}, static_files={}, elements={}, pages={}, publishers={}, config={}, schema=None, commands={}, help=None)
 
-    A collection of hooks that customize automata's behavior.
+    What an extension adds to automata (see :doc:`/extensions/overview`).
 
     :param name: A human-readable name.
     :param hooks: A mapping of hook point names to callables.
+    :param templates: Jinja templates, by name.
+    :param static_files: Files written to the site as they are, by path: their
+        contents (``str`` or ``bytes``) or a file to copy (a ``Traversable``).
+    :param elements: Element classes, by name.
+    :param pages: Pages, keyed by :ref:`page path <extension-page-paths>`.
+    :param publishers: Publish strategies (``automata.publish.Strategy``), by
+        name.
     :param config: Optional configuration dictionary.
     :param schema: Optional smartconfig schema for validating config.
-    :param dependencies: List of extensions to apply before this one.
+    :param commands: CLI commands, by name (see :ref:`extension-commands`).
+    :param help: The help of the extension's group of commands.
+
+.. function:: website_inputs(extensions)
+
+    The templates, static files, elements and pages of *extensions* (the theme
+    first) combined in order, as a ``WebsiteInputs`` with those four
+    attributes: where two extensions provide one with the same name, the later
+    one's is used.
 
 .. function:: apply_extension(extension, hooks, priority=0)
 
-    Register an extension's hooks onto a hooks instance. Dependencies are
-    applied first, and each extension is applied at most once (by name).
+    Register an extension's hooks onto a hooks instance.
 
 .. function:: apply_extensions(extensions, hooks, priority=0)
 
-    Register several extensions' hooks onto a hooks instance, in order. Each
-    extension, including shared dependencies, is applied at most once across
-    all of *extensions*.
+    Register several extensions' hooks onto a hooks instance, in order.
 
-.. function:: extension_from_directory(name, directory, config=None, require_templates=True, dependencies=None, project_directory=None, allow_python=False)
+.. function:: extension_from_directory(name, directory, config=None, require_templates=True, project_directory=None, allow_python=False)
 
     Create an Extension from a directory containing ``templates/`` and,
     optionally, ``static/``, ``schema.json``, and ``hooks/``. If
@@ -394,12 +416,13 @@ Example: custom hooks
     :meth:`Automata.render_website` instead.
 
     :param theme: The theme, available in templates as ``theme``.
-    :param extensions: The other extensions. These, the theme, and their
-        dependencies are available in templates as ``extensions``, keyed by
-        name.
-    :param hooks: A :class:`RenderHooks` instance. If given, *theme* and
-        *extensions* are assumed to be registered on it already. If omitted,
-        hooks are created and *theme* and *extensions* are registered on them.
+    :param extensions: The other extensions, whose templates, static files,
+        elements and pages override the theme's (see :func:`website_inputs`).
+        These and the theme are available in templates as ``extensions``,
+        keyed by name.
+    :param hooks: A :class:`RenderHooks` instance. If given, the hooks of
+        *theme* and *extensions* are assumed to be registered on it already.
+        If omitted, hooks are created and their hooks are registered on them.
     :param materials: The exported materials to render with. If omitted,
         ``materials.json`` is read from *materials_directory*. The given
         universe is not modified.

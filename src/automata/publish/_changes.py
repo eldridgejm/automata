@@ -1,7 +1,6 @@
 """What a publish changed, or (for a dry run) would change."""
 
 import dataclasses
-import inspect
 from typing import Any, Literal
 
 Status = Literal["added", "modified", "deleted"]
@@ -25,17 +24,6 @@ class Change:
 
     def to_dict(self) -> dict[str, Any]:
         return {"status": self.status, "path": self.path}
-
-
-def supports_dry_run(publisher: Any) -> bool:
-    """Whether the strategy *publisher* can do a dry run: whether it takes a
-    ``dry_run`` keyword argument (and, given ``dry_run=True``, returns the
-    list of :class:`Change` it would make rather than publishing)."""
-    try:
-        parameters = inspect.signature(publisher).parameters
-    except (TypeError, ValueError):
-        return False
-    return "dry_run" in parameters
 
 
 @dataclasses.dataclass(frozen=True)

@@ -206,7 +206,7 @@ def element_schemas(
     ----------
     elements : Mapping[str, type[Element]]
         The element classes, keyed by name (as in
-        :attr:`automata.hooks.WebsiteInputs.elements`).
+        :attr:`automata.extensions.WebsiteInputs.elements`).
 
     Returns
     -------

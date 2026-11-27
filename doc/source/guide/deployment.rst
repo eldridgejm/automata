@@ -99,38 +99,38 @@ see :doc:`/reference/cli`). It changes nothing where the site is published,
 and needs no git identity, so it can run on CI for each pull request. A
 publish says what it changed, too.
 
-An extension can add a strategy from an ``on_register_publishers`` hook. A
-strategy is a function called as ``publisher(build_directory, config,
-project_directory)``. It returns the files it changed, as a list of
-``automata.publish.Change(status, path)``, where ``status`` is ``"added"``,
-``"modified"``, or ``"deleted"`` and ``path`` is relative to the site's root,
-or ``None`` if it doesn't say. To support ``--dry-run``, it also takes a
-``dry_run`` keyword argument, and when that is ``True``, it publishes nothing
-and returns the list of changes it would make. (A strategy without
-``dry_run`` can't do a dry run.)
+An extension can add strategies in its ``publishers``, which maps each name to
+an ``automata.publish.Strategy``. A strategy's ``publish`` is a function called
+as ``publish(build_directory, config, project_directory)``. It returns the
+files it changed, as a list of ``automata.publish.Change(status, path)``, where
+``status`` is ``"added"``, ``"modified"``, or ``"deleted"`` and ``path`` is
+relative to the site's root, or ``None`` if it doesn't say. To support
+``--dry-run``, it also takes a ``dry_run`` keyword argument, and when that is
+``True``, it publishes nothing and returns the list of changes it would make. A
+strategy whose function can't do a dry run says so with ``dry_run=False``.
 
 A strategy can start work that doesn't need the built site before the site is
-built, as git fetches its branch: give the function a ``prepare`` attribute,
-called before building as ``prepare(config, project_directory,
-dry_run=dry_run)``, that returns a context manager. The strategy is then
-called with what the context manager gives (its ``__enter__``'s result) as
-its ``prepared`` keyword argument, and the context manager is exited at the
-end, even if building or publishing failed.
+built, as git fetches its branch: its ``prepare`` is a function called before
+building as ``prepare(config, project_directory, dry_run=dry_run)``, that
+returns a context manager. ``publish`` is then called with what the context
+manager gives (its ``__enter__``'s result) as its ``prepared`` keyword
+argument, and the context manager is exited at the end, even if building or
+publishing failed.
 
 .. code-block:: python
 
-    from automata.publish import Change
+    from automata.extensions import Extension
+    from automata.publish import Change, Strategy
 
     def publish_to_s3(build_directory, config, project_directory, *, dry_run=False):
         if dry_run:
             return [Change("added", "index.html"), ...]
         ...
 
-    def register(args):
-        args.publishers["s3"] = publish_to_s3
-        return args
+    extension = Extension(name="s3", publishers={"s3": Strategy(publish_to_s3)})
 
-    extension = Extension(name="s3", hooks={"on_register_publishers": register})
+An extension's strategy with the name of a built-in one (``gh-pages``, ``git``,
+``rsync``) replaces it.
 
 
 GitHub Pages

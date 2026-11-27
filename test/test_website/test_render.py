@@ -18,7 +18,6 @@ from automata.hooks import (
     RenderExtraPagesHookArgs,
     RenderHooks,
     RenderPostHookArgs,
-    WebsiteInputs,
 )
 from automata.util.resolution import evaluate_template
 from automata.util.yaml import parse_yaml_with_source_map
@@ -687,24 +686,18 @@ def test_errors_in_an_element_give_the_line_of_the_page_that_calls_it(tmpsite):
         template = "boom.html"
         schema = None
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update(
-            {
-                "page.html": "<html><body>${ content }</body></html>",
-                "boom.html": "<span>\n${ nope }\n</span>",
-            }
-        )
-        inputs.elements.update({"boom": BoomElement})
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    theme = Extension(
+        name="test-theme",
+        templates={
+            "page.html": "<html><body>${ content }</body></html>",
+            "boom.html": "<span>\n${ nope }\n</span>",
+        },
+        elements={"boom": BoomElement},
     )
     tmpsite.make_page("index.md", "# Title\n\n${ elements.boom() }\n")
     source = tmpsite.content_directory / "index.md"
 
-    message = _page_error(tmpsite, hooks=hooks)
+    message = _page_error(tmpsite, theme=theme)
 
     assert message == f"{source}:3: 'nope' is undefined"
 
@@ -720,19 +713,15 @@ def test_errors_in_an_element_s_own_jinja_template_give_the_page_line(tmpsite):
                 "a\nb\nc\n{{ nope }}", undefined=jinja2.StrictUndefined
             ).render()
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<html><body>${ content }</body></html>"
-        inputs.elements["inline"] = InlineElement
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    theme = Extension(
+        name="test-theme",
+        templates={"page.html": "<html><body>${ content }</body></html>"},
+        elements={"inline": InlineElement},
     )
     tmpsite.make_page("index.md", "# Title\n\n${ elements.inline() }\n")
     source = tmpsite.content_directory / "index.md"
 
-    message = _page_error(tmpsite, hooks=hooks)
+    message = _page_error(tmpsite, theme=theme)
 
     assert message == f"{source}:3: 'nope' is undefined"
 
@@ -1004,7 +993,7 @@ def test_render_requires_base_template_in_theme(tmpsite, tmp_path):
         _render(tmpsite, theme=theme)
 
 
-def test_render_can_override_theme_template(tmpsite, tmp_path, hooks, theme):
+def test_render_can_override_theme_template(tmpsite, tmp_path, theme):
     """Test that theme templates can be overridden."""
     # given
     tmpsite.make_page("index.md", "# Override Test")
@@ -1020,10 +1009,9 @@ def test_render_can_override_theme_template(tmpsite, tmp_path, hooks, theme):
     override_ext = extension_from_directory(
         "overrides", overrides_dir, require_templates=False
     )
-    apply_extension(override_ext, hooks, priority=1)
 
     # when
-    _render(tmpsite, hooks=hooks, theme=theme)
+    _render(tmpsite, theme=theme, extensions=[override_ext])
 
     # then
     output = tmpsite.get_output("index.html")
@@ -1106,24 +1094,18 @@ def test_render_handles_all_static_file_types(tmpsite, tmp_path):
     traversable_file = tmp_path / "traversable.txt"
     traversable_file.write_bytes(b"traversable content")
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update({"page.html": "<html><body>${ content }</body></html>"})
-        inputs.static_files.update(
-            {
-                "string.txt": "string content",
-                "bytes.bin": b"bytes content",
-                "traversable.txt": traversable_file,
-            }
-        )
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    theme = Extension(
+        name="test-theme",
+        templates={"page.html": "<html><body>${ content }</body></html>"},
+        static_files={
+            "string.txt": "string content",
+            "bytes.bin": b"bytes content",
+            "traversable.txt": traversable_file,
+        },
     )
 
     # when
-    _render(tmpsite, hooks=hooks)
+    _render(tmpsite, theme=theme)
 
     # then - verify all three types were copied correctly
     assert tmpsite.get_output("string.txt") == "string content"
@@ -1145,17 +1127,13 @@ def test_render_supports_theme_elements(tmpsite):
         def __call__(self, config):
             return f'<span data-element="simple">{config["label"]}</span>'
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update({"page.html": "<html><body>${ content }</body></html>"})
-        inputs.elements.update({"simple": SimpleElement})
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    theme = Extension(
+        name="test-theme",
+        templates={"page.html": "<html><body>${ content }</body></html>"},
+        elements={"simple": SimpleElement},
     )
 
-    _render(tmpsite, hooks=hooks)
+    _render(tmpsite, theme=theme)
 
     output = tmpsite.get_output("index.html")
     assert '<span data-element="simple">Hello</span>' in output
@@ -1182,25 +1160,19 @@ def test_render_with_template_element(tmpsite):
         def template_vars(self, config):
             return {"suffix": f"{self.context.base_path}"}
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update(
-            {
-                "page.html": "<html><body>${ content }</body></html>",
-                "badge.html": (
-                    '<span class="badge ${ element_config.tone }">'
-                    "${ element_config.label }:${ suffix }</span>"
-                ),
-            }
-        )
-        inputs.elements.update({"badge": BadgeElement})
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    theme = Extension(
+        name="test-theme",
+        templates={
+            "page.html": "<html><body>${ content }</body></html>",
+            "badge.html": (
+                '<span class="badge ${ element_config.tone }">'
+                "${ element_config.label }:${ suffix }</span>"
+            ),
+        },
+        elements={"badge": BadgeElement},
     )
 
-    _render(tmpsite, hooks=hooks)
+    _render(tmpsite, theme=theme)
 
     output = tmpsite.get_output("index.html")
     assert '<span class="badge warning">Welcome:/' in output
@@ -1224,32 +1196,25 @@ _REQUIRED_BADGE_SCHEMA = {
 }
 
 
-def _badge_hooks(schema=_BADGE_SCHEMA):
-    """Hooks providing a page.html template and a "badge" TemplateElement."""
+def _badge_theme(schema=_BADGE_SCHEMA):
+    """A theme providing a page.html template and a "badge" TemplateElement."""
 
     class BadgeElement(automata.website.TemplateElement):
         template = "badge.html"
 
     BadgeElement.schema = schema
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates.update(
-            {
-                "page.html": "<html><body>${ content }</body></html>",
-                "badge.html": (
-                    "<span class=\"badge ${ element_config.tone | default('') }\">"
-                    "${ element_config.label }</span>"
-                ),
-            }
-        )
-        inputs.elements.update({"badge": BadgeElement})
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        Extension(name="test-theme", hooks={"on_render_collect": collect}), hooks
+    return Extension(
+        name="test-theme",
+        templates={
+            "page.html": "<html><body>${ content }</body></html>",
+            "badge.html": (
+                "<span class=\"badge ${ element_config.tone | default('') }\">"
+                "${ element_config.label }</span>"
+            ),
+        },
+        elements={"badge": BadgeElement},
     )
-    return hooks
 
 
 def test_element_called_without_config_uses_configured_config(tmpsite):
@@ -1257,7 +1222,7 @@ def test_element_called_without_config_uses_configured_config(tmpsite):
 
     _render(
         tmpsite,
-        hooks=_badge_hooks(),
+        theme=_badge_theme(),
         element_configs={"badge": {"label": "From YAML", "tone": "warning"}},
     )
 
@@ -1268,7 +1233,7 @@ def test_element_called_without_config_uses_configured_config(tmpsite):
 def test_element_called_without_config_and_none_configured_uses_empty_config(tmpsite):
     tmpsite.make_page("index.html", "${ elements.badge() }")
 
-    _render(tmpsite, hooks=_badge_hooks())
+    _render(tmpsite, theme=_badge_theme())
 
     output = tmpsite.get_output("index.html")
     assert '<span class="badge info">default label</span>' in output
@@ -1280,7 +1245,7 @@ def test_element_called_with_config_ignores_configured_config(tmpsite):
 
     _render(
         tmpsite,
-        hooks=_badge_hooks(),
+        theme=_badge_theme(),
         element_configs={"badge": {"label": "From YAML", "tone": "warning"}},
     )
 
@@ -1293,7 +1258,7 @@ def test_element_called_with_empty_config_ignores_configured_config(tmpsite):
 
     _render(
         tmpsite,
-        hooks=_badge_hooks(),
+        theme=_badge_theme(),
         element_configs={"badge": {"label": "From YAML", "tone": "warning"}},
     )
 
@@ -1307,7 +1272,7 @@ def test_unconfigured_element_error_mentions_website_elements(
     tmpsite.make_page("index.html", "${ elements.badge() }")
 
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_badge_hooks(_REQUIRED_BADGE_SCHEMA))
+        _render(tmpsite, theme=_badge_theme(_REQUIRED_BADGE_SCHEMA))
 
     message = str(excinfo.value)
     assert "index.html" in message
@@ -1323,7 +1288,7 @@ def test_element_with_invalid_configured_config_error_mentions_website_elements(
     with raises(automata.website.exceptions.PageError) as excinfo:
         _render(
             tmpsite,
-            hooks=_badge_hooks(_REQUIRED_BADGE_SCHEMA),
+            theme=_badge_theme(_REQUIRED_BADGE_SCHEMA),
             element_configs={"badge": {"tone": "warning"}},
         )
 
@@ -1338,7 +1303,7 @@ def test_configured_element_errors_give_the_website_elements_keypath(tmpsite):
     with raises(automata.website.exceptions.PageError) as excinfo:
         _render(
             tmpsite,
-            hooks=_badge_hooks(),
+            theme=_badge_theme(),
             element_configs={"badge": {"label": ["a", "list"]}},
         )
 
@@ -1361,7 +1326,7 @@ def test_configured_element_errors_give_the_file_and_line_of_the_config(
     with raises(automata.website.exceptions.PageError) as excinfo:
         _render(
             tmpsite,
-            hooks=_badge_hooks(),
+            theme=_badge_theme(),
             element_configs={"badge": {"label": ["a", "list"]}},
             config_source_map=source_map,
         )
@@ -1378,7 +1343,7 @@ def test_pre_resolved_configured_configs_are_not_resolved_again(tmpsite):
 
     _render(
         tmpsite,
-        hooks=_badge_hooks(),
+        theme=_badge_theme(),
         element_configs={"badge": {"label": "${ nobody }", "tone": "info"}},
         element_configs_resolved=True,
     )
@@ -1392,7 +1357,7 @@ def test_pre_resolved_configs_do_not_apply_to_configs_passed_in_a_page(tmpsite):
 
     _render(
         tmpsite,
-        hooks=_badge_hooks(),
+        theme=_badge_theme(),
         element_configs={"badge": {"label": "From YAML", "tone": "warning"}},
         element_configs_resolved=True,
     )
@@ -1421,19 +1386,15 @@ def test_a_template_error_in_a_pre_resolved_config_is_located_once(tmpsite, tmp_
         def render(self, config):
             return evaluate_template(config["text"], {})
 
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "${ content }"
-        inputs.elements["note"] = Note
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(Extension(name="t", hooks={"on_render_collect": collect}), hooks)
+    theme = Extension(
+        name="t", templates={"page.html": "${ content }"}, elements={"note": Note}
+    )
     tmpsite.make_page("index.md", "${ elements.note() }")
     source = tmpsite.content_directory / "index.md"
 
     message = _page_error(
         tmpsite,
-        hooks=hooks,
+        theme=theme,
         element_configs={"note": {"text": text}},
         element_configs_resolved=True,
         config_source_map=source_map,
@@ -1448,7 +1409,7 @@ def test_passed_element_config_errors_name_the_element(tmpsite):
     tmpsite.make_page("index.html", '${ elements.badge({"label": ["a"]}) }')
 
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_badge_hooks())
+        _render(tmpsite, theme=_badge_theme())
 
     assert str(excinfo.value).endswith(
         "the configuration passed to elements.badge: label: Expected a string, "
@@ -1462,7 +1423,7 @@ def test_configuring_unknown_element_raises(tmpsite):
     with raises(automata.website.exceptions.WebsiteError) as excinfo:
         _render(
             tmpsite,
-            hooks=_badge_hooks(),
+            theme=_badge_theme(),
             element_configs={"bagde": {"label": "Typo"}},
         )
 
@@ -1472,18 +1433,12 @@ def test_configuring_unknown_element_raises(tmpsite):
 # theme and extensions in templates ====================================================
 
 
-def _page_theme(name="test-theme", config=None, dependencies=()):
+def _page_theme(name="test-theme", config=None):
     """A theme extension providing a minimal page.html template."""
-
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<html><body>${ content }</body></html>"
-        return inputs
-
     return Extension(
         name=name,
-        hooks={"on_render_collect": collect},
+        templates={"page.html": "<html><body>${ content }</body></html>"},
         config=config or {},
-        dependencies=list(dependencies),
     )
 
 
@@ -1496,35 +1451,29 @@ def test_render_makes_theme_available_in_templates(tmpsite):
 
 
 def test_render_makes_extensions_available_in_templates_by_name(tmpsite):
-    dep = Extension(name="dep-ext", hooks={}, config={"b": "from dep"})
-    ext = Extension(
-        name="my-ext", hooks={}, config={"a": "from ext"}, dependencies=[dep]
-    )
+    first = Extension(name="my-ext", config={"a": "from ext"})
+    second = Extension(name="other-ext", config={"b": "from other"})
     tmpsite.make_page(
         "index.md",
-        '${ extensions["my-ext"].config.a } / ${ extensions["dep-ext"].config.b }',
+        '${ extensions["my-ext"].config.a } / ${ extensions["other-ext"].config.b }',
     )
+
+    _render(tmpsite, theme=_page_theme(), extensions=[first, second])
+
+    assert "from ext / from other" in tmpsite.get_output("index.html")
+
+
+def test_render_includes_the_theme_in_extensions(tmpsite):
+    ext = Extension(name="my-ext")
+    tmpsite.make_page("index.md", "${ extensions | sort | join(',') }")
 
     _render(tmpsite, theme=_page_theme(), extensions=[ext])
 
-    assert "from ext / from dep" in tmpsite.get_output("index.html")
+    assert "my-ext,test-theme" in tmpsite.get_output("index.html")
 
 
-def test_render_includes_theme_and_its_dependencies_in_extensions(tmpsite):
-    dep = Extension(name="theme-dep", hooks={})
-    tmpsite.make_page("index.md", "${ extensions | sort | join(',') }")
-
-    _render(tmpsite, theme=_page_theme(dependencies=[dep]))
-
-    assert "test-theme,theme-dep" in tmpsite.get_output("index.html")
-
-
-def test_render_applies_theme_and_extensions_when_hooks_omitted(tmpsite):
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.pages["extra.html"] = "Extra page"
-        return inputs
-
-    ext = Extension(name="pages-ext", hooks={"on_render_collect": collect})
+def test_render_renders_an_extensions_pages(tmpsite):
+    ext = Extension(name="pages-ext", pages={"extra.html": "Extra page"})
 
     _render(tmpsite, theme=_page_theme(), extensions=[ext])
 
@@ -1535,15 +1484,10 @@ def test_render_applies_theme_and_extensions_when_hooks_omitted(tmpsite):
 
 
 def _with_pages(via, pages):
-    """Keyword arguments for _render adding *pages*, either with an extension's
-    on_render_collect hook or with an on_render_extra_pages hook."""
+    """Keyword arguments for _render adding *pages*, either as an extension's
+    pages or with an on_render_extra_pages hook."""
     if via == "extension":
-
-        def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-            inputs.pages.update(pages)
-            return inputs
-
-        ext = Extension(name="pages-ext", hooks={"on_render_collect": collect})
+        ext = Extension(name="pages-ext", pages=pages)
         return {"theme": _page_theme(), "extensions": [ext]}
 
     # given hooks, render leaves applying the theme to the caller
@@ -1958,8 +1902,8 @@ def test_on_render_extra_pages_can_add_binary_files_and_copy_paths(
 # errors in element templates ==========================================================
 
 
-def _greeting_hooks(template, schema=None):
-    """Hooks providing a page template and a 'greeting' element using *template*.
+def _greeting_theme(template, schema=None):
+    """A theme providing a page template and a 'greeting' element using *template*.
 
     With no *schema*, the element's config reaches the template unresolved.
     """
@@ -1969,16 +1913,11 @@ def _greeting_hooks(template, schema=None):
 
     Greeting.schema = schema
 
-    def collect(inputs):
-        inputs.templates.update(
-            {"page.html": "${ content }", "greeting.html": template}
-        )
-        inputs.elements["greeting"] = Greeting
-        return inputs
-
-    h = RenderHooks()
-    apply_extension(Extension(name="t", hooks={"on_render_collect": collect}), h)
-    return h
+    return Extension(
+        name="t",
+        templates={"page.html": "${ content }", "greeting.html": template},
+        elements={"greeting": Greeting},
+    )
 
 
 def test_element_template_calling_resolve_says_the_helper_is_gone(tmpsite):
@@ -1987,7 +1926,7 @@ def test_element_template_calling_resolve_says_the_helper_is_gone(tmpsite):
 
     # when
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_greeting_hooks("${ resolve(element_config.text) }"))
+        _render(tmpsite, theme=_greeting_theme("${ resolve(element_config.text) }"))
 
     # then: the message says it was removed and what to do instead
     message = str(excinfo.value)
@@ -2002,7 +1941,7 @@ def test_element_template_using_a_missing_config_key_names_it(tmpsite):
     tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi"}) }')
 
     with raises(automata.website.exceptions.PageError) as excinfo:
-        _render(tmpsite, hooks=_greeting_hooks("${ element_config.missing }"))
+        _render(tmpsite, theme=_greeting_theme("${ element_config.missing }"))
 
     assert "missing" in str(excinfo.value)
 
@@ -2012,7 +1951,7 @@ def test_element_template_shows_a_dollar_brace_in_its_config_literally(tmpsite):
     tmpsite.make_page("index.md", '${ elements.greeting({"text": "Hi ${ nobody }"}) }')
 
     # when
-    _render(tmpsite, hooks=_greeting_hooks("<b>${ element_config.text }</b>"))
+    _render(tmpsite, theme=_greeting_theme("<b>${ element_config.text }</b>"))
 
     # then: the template does not evaluate it a second time
     assert "<b>Hi ${ nobody }</b>" in tmpsite.get_output("index.html")

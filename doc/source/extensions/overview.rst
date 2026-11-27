@@ -4,22 +4,24 @@ Extension Overview
 What is an extension?
 ---------------------
 
-An extension is a Python object with a ``name``, a ``hooks`` dictionary, and
-optional ``config``, ``schema``, ``dependencies``, and ``commands`` with their
-``help`` (see :ref:`extension-commands`):
+An extension is a Python object with a ``name`` and, all optional, what it
+adds to the site:
+
+- ``templates``, ``static_files``, ``elements`` and ``pages`` --- website
+  inputs, by name (see `How extensions combine`_);
+- ``publishers`` --- publish strategies, by name (see :doc:`../guide/deployment`);
+- ``hooks`` --- callables to run at points in the pipeline (see :doc:`hooks`);
+- ``config`` and its ``schema``;
+- ``commands`` and their ``help`` (see :ref:`extension-commands`).
 
 .. code-block:: python
 
     from automata.extensions import Extension
-    from automata.hooks import WebsiteInputs
-
-    def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<html>${ content }</html>"
-        return inputs
 
     my_extension = Extension(
         name="my-extension",
-        hooks={"on_render_collect": collect},
+        templates={"parts/head-custom.html": '<meta name="robots" content="noindex">'},
+        hooks={"on_render_post": lambda args: print("built", args.build_directory)},
     )
 
 The ``hooks`` dictionary maps hook point names to callables. When the extension
@@ -49,6 +51,56 @@ other extensions, listed under ``extensions``:
           long_title: "The Practice and Application of Data Science"
 
 The theme is applied first, then the extensions in the order they are listed.
+
+
+How extensions combine
+~~~~~~~~~~~~~~~~~~~~~~
+
+An extension's website inputs:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Attribute
+     - Description
+   * - ``templates``
+     - ``dict[str, str]`` --- template name to content.
+   * - ``static_files``
+     - ``dict[str, str | bytes | Traversable]`` --- static file path to content.
+   * - ``elements``
+     - ``dict[str, type[Element]]`` --- element name to class.
+   * - ``pages``
+     - ``dict[str, str]`` --- extra pages to render, keyed by
+       :ref:`page path <extension-page-paths>`.
+
+.. _extension-page-paths:
+
+A page's key is its path in the site as if it were a file in the content
+directory, and its suffix decides how it is rendered, as there:
+``notes/about.md`` is rendered as Markdown to ``notes/about.html``, and
+``notes/about.html`` is interpolated and wrapped in its template, but not
+rendered as Markdown. Other suffixes, absolute paths, and paths outside the
+site (with ``..``) are errors, as are two keys that would become the same
+page. A page in the content directory overrides an extension's page that
+would become the same page.
+
+Extensions cannot add to the render context's ``vars``. Templates read an
+extension's configuration through ``theme`` and ``extensions`` instead (see
+:doc:`themes`).
+
+The website is rendered with the templates, static files, elements and pages of
+the theme and every extension together, combined in that order: where two
+provide one with the same name, the later one's is used. So an extension
+overrides the theme's templates by providing templates of the same name; for
+example, a directory extension with ``templates/parts/head-custom.html``
+replaces the default theme's empty ``parts/head-custom.html``. The course's own
+pages override those that extensions provide.
+
+:func:`automata.extensions.website_inputs` combines them in the same way.
+
+Publish strategies combine likewise, after the built-in ones: an extension's
+strategy of the same name as a built-in one replaces it.
 
 **Entry point names** (no slashes) are looked up in one of two entry point
 groups: ``website.theme`` names in ``automata.themes``, and names under
@@ -88,8 +140,7 @@ after the directory's last path component, so ``./extensions/practice-problems``
 is named ``practice-problems``. See `Directory extensions with Python`_ below
 for directories that include code.
 
-Every loaded extension, including the theme and its dependencies, must have a
-unique name; loading two different extensions with the same name is an
+Every loaded extension, including the theme, must have a unique name; loading two different extensions with the same name is an
 error.
 
 
@@ -105,7 +156,6 @@ user's config is validated against it, and defaults are applied, before
 
     # my_package/extension.py
     from automata.extensions import Extension
-    from automata.hooks import WebsiteInputs
 
     schema = {
         "type": "dict",
@@ -115,13 +165,9 @@ user's config is validated against it, and defaults are applied, before
     }
 
     def make_extension(config):
-        def collect(inputs: WebsiteInputs) -> WebsiteInputs:
-            inputs.pages["about.md"] = f"# About {config['title']}"
-            return inputs
-
         return Extension(
             name="my-extension",
-            hooks={"on_render_collect": collect},
+            pages={"about.md": f"# About {config['title']}"},
             config=config,
             schema=schema,
         )
@@ -146,28 +192,25 @@ An extension's resolved config is available in templates through
 and the theme's as ``theme.config``. See :doc:`themes`.
 
 
-Dependencies
-------------
+Using the built-in elements
+---------------------------
 
-An extension can declare dependencies --- other extensions that are
-automatically applied before it:
+Extensions don't depend on other extensions. An extension (a theme, say) that
+wants one of the built-in elements imports its class and lists it among its
+own elements:
 
 .. code-block:: python
 
-    from automata.builtin.elements import schedule_extension
+    from automata.builtin.elements import Listing, Schedule
 
     my_theme = Extension(
         name="my-theme",
-        hooks={"on_render_collect": collect},
-        dependencies=[schedule_extension],
+        templates=templates,
+        elements={"listing": Listing, "schedule": Schedule},
     )
 
-Dependencies are deduplicated by name: if two extensions depend on the same
-extension, it is applied only once.
-
-Dependencies are declared in Python, on the ``Extension`` returned by
-``make_extension`` (or exported as ``extension``). A directory extension can
-declare them only from an ``extension.py`` file (see below).
+A directory extension can do this only from an ``extension.py`` file (see
+below).
 
 
 .. _extensions-with-python:
@@ -200,23 +243,21 @@ directory extension can do.
     from .elements import Greeting   # sibling imports must be relative
 
     def make_extension(config):
-        def collect(inputs):
-            inputs.elements["greeting"] = Greeting
-            return inputs
-
-        return Extension(name="greeter", hooks={"on_render_collect": collect})
+        return Extension(name="greeter", elements={"greeting": Greeting})
 
 How the files and the code combine:
 
-- The files are still collected automatically. For each hook point, the files'
-  hook (collecting ``templates/`` and ``static/``, or a ``hooks/`` script) runs
-  first, then the Python hook. So Python can see and change what was
-  collected.
+- The files are still read automatically. The ``Extension``'s
+  ``templates`` and ``static_files`` are added to those in ``templates/`` and
+  ``static/``, and replace the files of the same name.
+- For each hook point, the ``hooks/`` script runs first, then the Python
+  hook.
 - The config schema comes from a module-level ``schema`` in ``extension.py`` or
   from ``schema.json``, not both. The validated config is passed to
   ``make_extension``.
-- The extension is named after its directory. Its config and dependencies are
-  those of the ``Extension`` that ``extension.py`` provides.
+- The extension is named after its directory. Its config, elements, pages,
+  publish strategies and commands are those of the ``Extension`` that
+  ``extension.py`` provides.
 - Each load imports ``extension.py`` into a new, uniquely named package, so
   two extensions' modules never collide and edits are picked up when the
   project is loaded again.
@@ -265,7 +306,6 @@ names the extension):
 
     extension = Extension(
         name="objectives",
-        hooks={},
         commands={"list": list_objectives, "check": check},
         help="Manage the learning objectives in publication.yaml files.",
     )

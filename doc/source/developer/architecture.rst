@@ -19,7 +19,7 @@ Module overview
     │
     ├── extensions/
     │   ├── __init__.py          # Public API: Extension, loaders, apply_extension(s)
-    │   ├── _types.py            # Extension, entry point group names
+    │   ├── _types.py            # Extension, website_inputs, entry point group names
     │   ├── _apply.py            # apply_extension(s), all_extensions, check_theme
     │   ├── _directory.py        # extension_from_directory (files + extension.py)
     │   ├── _entry_point.py      # extension_from_entry_point
@@ -29,6 +29,12 @@ Module overview
     │   ├── __init__.py          # Exports all hook types
     │   ├── _definitions.py      # Hook point definitions and arg dataclasses
     │   └── _internals.py        # ObserverHook, PipelineHook, HooksBase
+    │
+    ├── publish/
+    │   ├── __init__.py          # Strategy, BUILTIN_STRATEGIES, Change, PublishResult
+    │   ├── _strategy.py         # Strategy
+    │   ├── _gh_pages.py, _git.py, _rsync.py  # The built-in strategies
+    │   └── _changes.py          # Change, PublishResult
     │
     ├── materials/
     │   ├── __init__.py          # Public API for materials
@@ -65,12 +71,23 @@ Key abstractions
 Extension system
 ^^^^^^^^^^^^^^^^
 
-An ``Extension`` is a dataclass with a ``name`` and a ``hooks`` dictionary.
-Each hook maps a hook point name to a callable. When ``apply_extension`` is
-called, each callable is registered on the corresponding hook point.
+An ``Extension`` is a dataclass with a ``name``, the data it contributes, and
+a ``hooks`` dictionary. The data is the website inputs (``templates``,
+``static_files``, ``elements``, ``pages``), publish strategies
+(``publishers``), ``config`` and its ``schema``, and CLI ``commands``. Each
+hook maps a hook point name to a callable; when ``apply_extension`` is called,
+each callable is registered on the corresponding hook point.
 
-Extensions can declare ``dependencies`` --- other extensions applied first,
-deduplicated by name.
+``website_inputs(extensions)`` combines the website inputs of the theme and
+extensions, in that order, later ones overriding earlier ones. It is the one
+place they are combined: ``Automata.__init__`` uses it for the elements'
+schemas, ``check`` for the templates, and ``website.render`` for everything.
+``Automata.strategies`` is ``BUILTIN_STRATEGIES`` updated with each
+extension's ``publishers``, in the same order.
+
+Extensions don't depend on one another: a theme that wants the built-in
+``Listing`` and ``Schedule`` elements imports the classes and lists them in
+its ``elements``, as the default theme does.
 
 The ``extension_from_directory`` and ``extension_from_entry_point`` functions
 handle loading extensions from the filesystem or installed packages. Entry
@@ -81,8 +98,9 @@ either a ``make_extension(config)`` factory or an ``extension`` object.
 ``load_extensions`` in ``config.py`` returns ``(theme, extensions)``. It checks
 that the theme provides ``page.html`` and that no two different extensions
 share a name. ``Automata`` keeps these as ``.theme`` and ``.extensions``,
-registers them with ``apply_extensions``, and passes them to ``website.render`` so
-that templates can read them as ``theme`` and ``extensions``.
+registers their hooks with ``apply_extensions``, and passes them to
+``website.render``, which combines their website inputs and makes them
+available to templates as ``theme`` and ``extensions``.
 
 Hooks system
 ^^^^^^^^^^^^
@@ -121,8 +139,8 @@ Website generation
 
 ``website/_render.py`` orchestrates:
 
-1. Fire ``on_render_collect`` to gather templates, static files, elements from
-   extensions.
+1. Combine the templates, static files, elements and pages of the theme and
+   extensions (``website_inputs``).
 2. Fire ``on_render_extra_pages`` for pre-processing.
 3. Create a Jinja2 environment from collected templates.
 4. Load materials from ``materials.json``.
@@ -159,7 +177,7 @@ Data flow
         │
         └─── render_website(materials)
                  │
-                 ├── on_render_collect (gather templates, elements, etc.)
+                 ├── website_inputs (combine templates, elements, etc.)
                  ├── render content directory
                  ├── copy static files
                  └── on_render_post (e.g., rebuild Tailwind CSS)
@@ -187,8 +205,8 @@ elements are known only once the theme and extensions, configured by the rest
 of the file, are loaded:
 
 1. Read the file with ``website.elements`` left as written (wrapped as
-   ``__raw__``). Load the theme and extensions, apply them, and collect the
-   elements with ``on_render_collect``.
+   ``__raw__``). Load the theme and extensions, apply their hooks, and combine
+   their elements with ``website_inputs``.
 2. Read the whole file again, in the course's time zone, with
    ``website.elements`` resolved against a schema made of each element's
    ``schema`` (``element_schemas`` in ``website/_elements.py``). An unknown

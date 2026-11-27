@@ -1,4 +1,5 @@
 import types
+from pathlib import Path
 
 import pytest
 
@@ -7,11 +8,13 @@ from automata.extensions import (
     EXTENSIONS_GROUP,
     THEMES_GROUP,
     Extension,
+    WebsiteInputs,
     apply_extension,
     apply_extensions,
     extension_from_entry_point,
+    website_inputs,
 )
-from automata.hooks import RenderHooks, WebsiteInputs
+from automata.hooks import RenderHooks, RenderPostHookArgs
 
 
 def _make_extension(**kwargs):
@@ -58,9 +61,21 @@ def test_extension_has_name_and_hooks():
 
 
 def test_extension_defaults():
-    ext = Extension(name="test", hooks={})
+    ext = Extension(name="test")
+    assert ext.hooks == {}
+    assert ext.templates == {}
+    assert ext.static_files == {}
+    assert ext.elements == {}
+    assert ext.pages == {}
+    assert ext.publishers == {}
     assert ext.config == {}
     assert ext.schema is None
+    assert ext.commands == {}
+
+
+def test_extension_has_no_dependencies():
+    # a theme lists the elements it uses (e.g. automata.builtin.elements)
+    assert not hasattr(Extension(name="test"), "dependencies")
 
 
 # apply_extension() ====================================================================
@@ -69,39 +84,32 @@ def test_extension_defaults():
 def test_apply_extension_registers_hooks_on_hooks_instance():
     call_log = []
 
-    def my_collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        call_log.append("collect")
-        inputs.templates["test.html"] = "<html></html>"
-        return inputs
+    def my_post(args: RenderPostHookArgs) -> None:
+        call_log.append(args.build_directory)
 
-    ext = _make_extension(hooks={"on_render_collect": my_collect})
+    ext = _make_extension(hooks={"on_render_post": my_post})
     hooks = RenderHooks()
     apply_extension(ext, hooks)
 
-    result = hooks.on_render_collect(WebsiteInputs())
-    assert "collect" in call_log
-    assert "test.html" in result.templates
+    hooks.on_render_post(RenderPostHookArgs(build_directory=Path("_build")))
+    assert call_log == [Path("_build")]
 
 
 def test_apply_extension_priority_controls_execution_order():
     call_log = []
 
-    def hook_a(inputs: WebsiteInputs) -> WebsiteInputs:
-        call_log.append("a")
-        return inputs
-
-    def hook_b(inputs: WebsiteInputs) -> WebsiteInputs:
-        call_log.append("b")
-        return inputs
-
-    ext_a = _make_extension(name="a", hooks={"on_render_collect": hook_a})
-    ext_b = _make_extension(name="b", hooks={"on_render_collect": hook_b})
+    ext_a = _make_extension(
+        name="a", hooks={"on_render_post": lambda args: call_log.append("a")}
+    )
+    ext_b = _make_extension(
+        name="b", hooks={"on_render_post": lambda args: call_log.append("b")}
+    )
 
     hooks = RenderHooks()
     apply_extension(ext_a, hooks, priority=10)
     apply_extension(ext_b, hooks, priority=0)
 
-    hooks.on_render_collect(WebsiteInputs())
+    hooks.on_render_post(RenderPostHookArgs(build_directory=Path("_build")))
     assert call_log == ["b", "a"]
 
 
@@ -117,79 +125,113 @@ def test_apply_extension_raises_on_unknown_hook_name():
     assert "on_render_post" in message  # lists the known hooks
 
 
-# composing multiple extensions ========================================================
+def test_there_is_no_on_render_collect_hook():
+    # extensions contribute templates, static files, elements and pages as
+    # fields instead
+    ext = _make_extension(name="old", hooks={"on_render_collect": lambda x: x})
+
+    with pytest.raises(Error, match='unknown hook "on_render_collect"'):
+        apply_extension(ext, RenderHooks())
 
 
-def test_later_extension_overrides_templates():
-    def base_collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<base>"
-        return inputs
-
-    def override_collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<override>"
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        _make_extension(name="base", hooks={"on_render_collect": base_collect}),
-        hooks,
-        priority=0,
-    )
-    apply_extension(
-        _make_extension(name="override", hooks={"on_render_collect": override_collect}),
-        hooks,
-        priority=1,
-    )
-
-    result = hooks.on_render_collect(WebsiteInputs())
-    assert result.templates["page.html"] == "<override>"
-
-
-def test_extensions_accumulate_different_keys():
-    def theme_collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.templates["page.html"] = "<html>"
-        inputs.static_files["style.css"] = "body {}"
-        return inputs
-
-    def plugin_collect(inputs: WebsiteInputs) -> WebsiteInputs:
-        inputs.pages["extra.md"] = "# Extra"
-        return inputs
-
-    hooks = RenderHooks()
-    apply_extension(
-        _make_extension(name="theme", hooks={"on_render_collect": theme_collect}),
-        hooks,
-    )
-    apply_extension(
-        _make_extension(name="plugin", hooks={"on_render_collect": plugin_collect}),
-        hooks,
-    )
-
-    result = hooks.on_render_collect(WebsiteInputs())
-    assert "page.html" in result.templates
-    assert "style.css" in result.static_files
-    assert "extra.md" in result.pages
-
-
-# apply_extensions() ===================================================================
-
-
-def test_apply_extensions_registers_shared_dependency_once():
+def test_apply_extensions_registers_each_extensions_hooks_in_order():
     calls = []
-
-    def dep_collect(inputs):
-        calls.append("dep")
-        return inputs
-
-    dep = _make_extension(name="dep", hooks={"on_render_collect": dep_collect})
-    a = _make_extension(name="a", dependencies=[dep])
-    b = _make_extension(name="b", dependencies=[dep])
+    a = _make_extension(name="a", hooks={"on_render_post": lambda _: calls.append("a")})
+    b = _make_extension(name="b", hooks={"on_render_post": lambda _: calls.append("b")})
 
     hooks = RenderHooks()
     apply_extensions([a, b], hooks)
-    hooks.on_render_collect(WebsiteInputs())
+    hooks.on_render_post(RenderPostHookArgs(build_directory=Path("_build")))
 
-    assert calls == ["dep"]
+    assert calls == ["a", "b"]
+
+
+# website_inputs() =====================================================================
+
+
+class _Element:
+    """Stands in for an element class: website_inputs only passes it on."""
+
+
+class _OtherElement:
+    """Stands in for another element class."""
+
+
+def test_website_inputs_of_no_extensions_is_empty():
+    assert website_inputs([]) == WebsiteInputs()
+
+
+def test_website_inputs_gathers_every_kind_of_contribution():
+    ext = _make_extension(
+        templates={"page.html": "<html>"},
+        static_files={"style.css": "body {}"},
+        elements={"thing": _Element},
+        pages={"extra.md": "# Extra"},
+    )
+
+    assert website_inputs([ext]) == WebsiteInputs(
+        templates={"page.html": "<html>"},
+        static_files={"style.css": "body {}"},
+        elements={"thing": _Element},
+        pages={"extra.md": "# Extra"},
+    )
+
+
+def test_later_extension_overrides_templates():
+    base = _make_extension(name="base", templates={"page.html": "<base>"})
+    override = _make_extension(name="override", templates={"page.html": "<override>"})
+
+    assert website_inputs([base, override]).templates == {"page.html": "<override>"}
+    assert website_inputs([override, base]).templates == {"page.html": "<base>"}
+
+
+def test_later_extension_overrides_static_files_elements_and_pages():
+    base = _make_extension(
+        name="base",
+        static_files={"style.css": "base"},
+        elements={"thing": _Element},
+        pages={"extra.md": "base"},
+    )
+    override = _make_extension(
+        name="override",
+        static_files={"style.css": "override"},
+        elements={"thing": _OtherElement},
+        pages={"extra.md": "override"},
+    )
+
+    inputs = website_inputs([base, override])
+
+    assert inputs.static_files == {"style.css": "override"}
+    assert inputs.elements == {"thing": _OtherElement}
+    assert inputs.pages == {"extra.md": "override"}
+
+
+def test_extensions_accumulate_different_keys():
+    theme = _make_extension(
+        name="theme",
+        templates={"page.html": "<html>", "parts/head.html": "<head>"},
+        static_files={"style.css": "body {}"},
+    )
+    plugin = _make_extension(
+        name="plugin",
+        templates={"parts/head.html": "<my head>"},
+        pages={"extra.md": "# Extra"},
+    )
+
+    inputs = website_inputs([theme, plugin])
+
+    assert inputs.templates == {"page.html": "<html>", "parts/head.html": "<my head>"}
+    assert inputs.static_files == {"style.css": "body {}"}
+    assert inputs.pages == {"extra.md": "# Extra"}
+
+
+def test_website_inputs_does_not_change_the_extensions():
+    theme = _make_extension(name="theme", templates={"page.html": "<theme>"})
+    plugin = _make_extension(name="plugin", templates={"page.html": "<plugin>"})
+
+    website_inputs([theme, plugin])
+
+    assert theme.templates == {"page.html": "<theme>"}
 
 
 # extension_from_entry_point() =========================================================
@@ -427,10 +469,12 @@ def test_extensions_package_exports_the_public_api():
         "EXTENSIONS_GROUP",
         "THEMES_GROUP",
         "Extension",
+        "WebsiteInputs",
         "apply_extension",
         "apply_extensions",
         "extension_from_directory",
         "extension_from_entry_point",
+        "website_inputs",
     }
     for name in automata.extensions.__all__:
         assert getattr(automata.extensions, name) is not None

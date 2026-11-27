@@ -12,7 +12,7 @@ import pytest
 from automata import Automata
 from automata.exceptions import Error
 from automata.materials import Universe, serialize
-from automata.publish import PublishResult
+from automata.publish import BUILTIN_STRATEGIES, PublishResult, Strategy
 
 
 @pytest.fixture
@@ -92,6 +92,13 @@ def test_init_initializes_hooks(project_dir):
     assert a.hooks is not None
 
 
+# publish strategies ===================================================================
+
+
+def test_the_strategies_are_the_builtin_ones_without_extensions(project_dir):
+    assert Automata(project_dir).strategies == BUILTIN_STRATEGIES
+
+
 # preparing to publish while building ==================================================
 
 
@@ -114,12 +121,7 @@ def _record_preparing_publishes(project):
         log.append(("publish", config["label"], dry_run, prepared))
         return []
 
-    recording.prepare = prepare  # type: ignore[attr-defined]
-
-    @project.hooks.on_register_publishers.register()
-    def add_recording(args):
-        args.publishers["recording"] = recording
-        return args
+    project.strategies["recording"] = Strategy(recording, prepare)
 
     @project.hooks.on_publish_pre.register()
     def pre(args):
@@ -203,14 +205,16 @@ def test_a_failed_preparation_closes_the_ones_before_it(project_dir):
     _add_publish_targets(project_dir, _TWO_TARGETS)
     project = Automata(project_dir)
     log = _record_preparing_publishes(project)
-    prepare = project._publishers()["recording"].prepare
+    recording = project.strategies["recording"]
+    prepare = recording.prepare
+    assert prepare is not None
 
     def failing_for_two(config, project_dir, *, dry_run=False):
         if config["label"] == "two":
             raise Error("two is misconfigured")
         return prepare(config, project_dir, dry_run=dry_run)
 
-    project._publishers()["recording"].prepare = failing_for_two
+    project.strategies["recording"] = Strategy(recording.publish, failing_for_two)
 
     # when
     with pytest.raises(Error) as excinfo:
@@ -827,11 +831,7 @@ def _add_element_extension(project, element_class: str) -> str:
         + dedent("""\
 
             def make_extension(config):
-                def collect(inputs):
-                    inputs.elements["clock"] = Clock
-                    return inputs
-
-                return Extension(name="clock", hooks={"on_render_collect": collect})
+                return Extension(name="clock", elements={"clock": Clock})
         """)
     )
     return "extensions: [extensions/clock]\n"
@@ -982,16 +982,14 @@ def _add_publish_targets(project_dir, targets: str):
 
 
 def _record_publishes(project):
-    """Register a 'recording' strategy on the project's hooks; return its log."""
+    """Add a 'recording' strategy (which can't do a dry run) to the project's
+    strategies; return its log."""
     log = []
 
     def recording(build_dir, config, project_dir):
         log.append(("publish", build_dir, config, project_dir))
 
-    @project.hooks.on_register_publishers.register()
-    def add_recording(args):
-        args.publishers["recording"] = recording
-        return args
+    project.strategies["recording"] = Strategy(recording, dry_run=False)
 
     @project.hooks.on_publish_pre.register()
     def pre(args):
@@ -1117,10 +1115,7 @@ def test_a_dry_run_builds_and_reports_each_targets_changes(project_dir):
         calls.append((config["label"], dry_run))
         return [Change("added", f"{config['label']}.html")]
 
-    @project.hooks.on_register_publishers.register()
-    def add_previewing(args):
-        args.publishers["recording"] = previewing
-        return args
+    project.strategies["recording"] = Strategy(previewing)
 
     # when
     results = project.publish(dry_run=True)
@@ -1149,10 +1144,7 @@ def test_a_dry_run_of_a_named_target(project_dir):
     _add_publish_targets(project_dir, _TWO_TARGETS)
     project = Automata(project_dir)
 
-    @project.hooks.on_register_publishers.register()
-    def add_previewing(args):
-        args.publishers["recording"] = lambda b, c, p, *, dry_run=False: []
-        return args
+    project.strategies["recording"] = Strategy(lambda b, c, p, *, dry_run=False: [])
 
     assert project.publish("second", dry_run=True)["second"].changes == []
 

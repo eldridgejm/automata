@@ -9,7 +9,7 @@ from automata import Automata
 from automata.config import load_extensions, read_config
 from automata.exceptions import Error
 from automata.extensions import apply_extension, extension_from_directory
-from automata.hooks import Hooks, RenderPostHookArgs, WebsiteInputs
+from automata.hooks import Hooks, RenderPostHookArgs
 
 
 def _write_project(project: Path, extensions: str) -> Path:
@@ -57,12 +57,6 @@ def _load(project: Path):
     return theme, extensions
 
 
-def _collect(ext) -> WebsiteInputs:
-    hooks = Hooks()
-    apply_extension(ext, hooks)
-    return hooks.on_render_collect(WebsiteInputs())
-
-
 _GREETING_ELEMENT = """\
     from automata.extensions import Extension
     from automata.website import Element
@@ -76,12 +70,8 @@ _GREETING_ELEMENT = """\
 
 
     def make_extension(config):
-        def collect(inputs):
-            inputs.elements["greeting"] = Greeting
-            return inputs
-
         return Extension(
-            name="greeter", hooks={"on_render_collect": collect}, config=config
+            name="greeter", elements={"greeting": Greeting}, config=config
         )
 """
 
@@ -127,7 +117,7 @@ def test_directory_without_extension_py_is_just_files(tmp_path):
 
     _, (ext,) = _load(project)
 
-    assert _collect(ext).templates == {"extra.html": "extra"}
+    assert ext.templates == {"extra.html": "extra"}
 
 
 # config ===============================================================================
@@ -209,33 +199,37 @@ def test_schema_in_both_extension_py_and_schema_json_is_an_error(tmp_path):
 # combining files and Python ===========================================================
 
 
-def test_python_collect_runs_after_files_are_collected(tmp_path):
+def test_python_contributions_are_added_to_the_files_and_override_them(tmp_path):
     project = _write_project(tmp_path / "project", "  - extensions/combined")
     _write_extension(
         project / "extensions" / "combined",
         {
             "templates/extra.html": "from file",
+            "templates/other.html": "other from file",
+            "static/style.css": "from file",
             "extension.py": """\
                 from automata.extensions import Extension
 
-                def make_extension(config):
-                    def collect(inputs):
-                        seen = inputs.templates["extra.html"]
-                        inputs.templates["seen.html"] = f"python saw: {seen}"
-                        return inputs
-
-                    return Extension(
-                        name="combined", hooks={"on_render_collect": collect}
-                    )
+                extension = Extension(
+                    name="combined",
+                    templates={"extra.html": "from python", "new.html": "new"},
+                    static_files={"script.js": "from python"},
+                    pages={"notes.md": "# Notes"},
+                )
             """,
         },
     )
 
     _, (ext,) = _load(project)
-    templates = _collect(ext).templates
 
-    assert templates["extra.html"] == "from file"
-    assert templates["seen.html"] == "python saw: from file"
+    assert ext.templates == {
+        "extra.html": "from python",
+        "other.html": "other from file",
+        "new.html": "new",
+    }
+    assert sorted(ext.static_files) == ["script.js", "style.css"]
+    assert ext.static_files["script.js"] == "from python"
+    assert ext.pages == {"notes.md": "# Notes"}
 
 
 def test_script_hook_and_python_hook_for_same_point_both_run(tmp_path):
@@ -270,30 +264,30 @@ def test_script_hook_and_python_hook_for_same_point_both_run(tmp_path):
     assert (project / "python-ran").exists()
 
 
-def test_python_extension_can_declare_dependencies(tmp_path):
-    project = _write_project(tmp_path / "project", "  - extensions/dependent")
+def test_extension_py_can_add_a_publish_strategy(tmp_path):
+    project = _write_project(tmp_path / "project", "  - extensions/publisher")
     _write_extension(
-        project / "extensions" / "dependent",
+        project / "extensions" / "publisher",
         {
             "extension.py": """\
                 from automata.extensions import Extension
+                from automata.publish import Strategy
 
-                helper = Extension(name="helper-ext", hooks={}, config={"x": 1})
+                def publish(build_directory, config, project_directory):
+                    return None
 
-                def make_extension(config):
-                    return Extension(
-                        name="dependent", hooks={}, dependencies=[helper]
-                    )
+                extension = Extension(
+                    name="publisher",
+                    publishers={"mine": Strategy(publish, dry_run=False)},
+                )
             """,
         },
     )
-    (project / "content" / "index.md").write_text(
-        '${ extensions["helper-ext"].config.x }'
-    )
 
-    Automata(project).build()
+    _, (ext,) = _load(project)
 
-    assert "1" in (project / "_build" / "index.html").read_text()
+    assert list(ext.publishers) == ["mine"]
+    assert "mine" in Automata(project).strategies
 
 
 def test_extension_py_can_export_a_plain_extension(tmp_path):
@@ -304,12 +298,8 @@ def test_extension_py_can_export_a_plain_extension(tmp_path):
             "extension.py": """\
                 from automata.extensions import Extension
 
-                def _collect(inputs):
-                    inputs.templates["plain.html"] = "plain"
-                    return inputs
-
                 extension = Extension(
-                    name="plainpy", hooks={"on_render_collect": _collect}
+                    name="plainpy", templates={"plain.html": "plain"}
                 )
             """,
         },
@@ -317,7 +307,7 @@ def test_extension_py_can_export_a_plain_extension(tmp_path):
 
     _, (ext,) = _load(project)
 
-    assert _collect(ext).templates["plain.html"] == "plain"
+    assert ext.templates["plain.html"] == "plain"
 
 
 # imports ==============================================================================
@@ -335,20 +325,14 @@ def test_extension_py_can_import_sibling_modules_relatively(tmp_path):
                 from .elements import Greeting
 
                 def make_extension(config):
-                    def collect(inputs):
-                        inputs.elements["greeting"] = Greeting
-                        return inputs
-
-                    return Extension(
-                        name="greeter", hooks={"on_render_collect": collect}
-                    )
+                    return Extension(name="greeter", elements={"greeting": Greeting})
             """,
         },
     )
 
     _, (ext,) = _load(project)
 
-    assert "greeting" in _collect(ext).elements
+    assert "greeting" in ext.elements
 
 
 def test_two_extensions_with_same_module_names_do_not_collide(tmp_path):
@@ -361,11 +345,7 @@ def test_two_extensions_with_same_module_names_do_not_collide(tmp_path):
                 from .helpers import VALUE
 
                 def make_extension(config):
-                    def collect(inputs):
-                        inputs.templates[VALUE + ".html"] = VALUE
-                        return inputs
-
-                    return Extension(name=VALUE, hooks={"on_render_collect": collect})
+                    return Extension(name=VALUE, templates={VALUE + ".html": VALUE})
             """,
         }
 
@@ -377,8 +357,8 @@ def test_two_extensions_with_same_module_names_do_not_collide(tmp_path):
 
     _, (first, second) = _load(project)
 
-    assert "first.html" in _collect(first).templates
-    assert "second.html" in _collect(second).templates
+    assert "first.html" in first.templates
+    assert "second.html" in second.templates
 
 
 def test_reloading_picks_up_changes_to_extension_py(tmp_path):
@@ -451,7 +431,7 @@ def test_extension_from_directory_ignores_extension_py_by_default(tmp_path):
 
     ext = extension_from_directory("theme", ext_dir)
 
-    assert _collect(ext).templates == {"page.html": "${ content }"}
+    assert ext.templates == {"page.html": "${ content }"}
 
 
 def test_extension_from_directory_loads_extension_py_when_allowed(tmp_path):
@@ -463,7 +443,7 @@ def test_extension_from_directory_loads_extension_py_when_allowed(tmp_path):
         "greeter", ext_dir, require_templates=False, allow_python=True
     )
 
-    assert "greeting" in _collect(ext).elements
+    assert "greeting" in ext.elements
 
 
 def test_extension_from_directory_cannot_import_python_from_a_zip(tmp_path):
@@ -550,3 +530,40 @@ def test_a_schema_without_make_extension_is_an_error(tmp_path):
         "so the schema is never used. Export make_extension(config), or remove "
         "the schema."
     )
+
+
+# overriding the theme =================================================================
+
+
+def test_a_directory_extensions_template_overrides_the_themes(tmp_path):
+    # given: an extension (like dsc40b's website/overrides) replacing a part of
+    # the default theme's page
+    project = _write_project(tmp_path / "project", "  - extensions/overrides")
+    _write_extension(
+        project / "extensions" / "overrides",
+        {"templates/parts/head-custom.html": '<meta name="custom" content="yes">'},
+    )
+
+    # when
+    Automata(project).build()
+
+    # then
+    index = (project / "_build" / "index.html").read_text()
+    assert '<meta name="custom" content="yes">' in index
+
+
+def test_a_later_extensions_template_overrides_an_earlier_ones(tmp_path):
+    project = _write_project(
+        tmp_path / "project", "  - extensions/first\n  - extensions/second"
+    )
+    for name in ("first", "second"):
+        _write_extension(
+            project / "extensions" / name,
+            {"templates/parts/head-custom.html": f'<meta content="{name}">'},
+        )
+
+    Automata(project).build()
+
+    index = (project / "_build" / "index.html").read_text()
+    assert '<meta content="second">' in index
+    assert 'content="first"' not in index
