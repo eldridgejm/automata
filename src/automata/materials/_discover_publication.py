@@ -20,9 +20,7 @@ from ._types import Publication, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
 
 
-def _make_publication_schema(
-    publication_schema: Optional[PublicationSchema],
-) -> dict:
+def _make_publication_schema(publication_schema: PublicationSchema) -> dict:
     """Construct a smartconfig schema for validating and resolving a publication.
 
     A function is necessary here in order to dynamically convert the
@@ -31,27 +29,16 @@ def _make_publication_schema(
 
     Parameters
     ----------
-    publication_schema : Optional[PublicationSchema]
+    publication_schema : PublicationSchema
         The schema that describes the necessary artifacts of the publication
-        and what metadata it should have. If None, a default schema is assumed
-        in which only very basic validation is done (see below). Default: None.
+        and what metadata it should have.
 
     Returns
     -------
     dict
         The smartconfig schema for the publication.
 
-    Notes
-    -----
-    If no publication schema is provided, a default schema is assumed in which
-    only very basic validation is done. Namely, the metadata schema and required/
-    optional artifacts are not enforced.
-
     """
-
-    if publication_schema is None:
-        publication_schema = PublicationSchema([], allow_unspecified_artifacts=True)
-
     artifact_schema = {
         "type": "dict",
         "optional_keys": {
@@ -99,7 +86,7 @@ def _make_publication_schema(
 
 def _resolve_publication(
     raw_contents: smartconfig.types.ConfigurationDict,
-    publication_schema: Optional[PublicationSchema],
+    publication_schema: PublicationSchema,
     vars: Optional[Mapping[str, Any]],
     previous: Optional[Mapping[str, Any]],
     source: pathlib.Path,
@@ -113,10 +100,9 @@ def _resolve_publication(
     ----------
     raw_contents : smartconfig.types.ConfigurationDict
         The raw dictionary describing the publication.
-    publication_schema : Optional[PublicationSchema]
+    publication_schema : PublicationSchema
         A :class:`PublicationSchema` object that describes the necessary artifacts
-        and metadata of the publication. If this is None, only very basic validation
-        is done. Default: None.
+        and metadata of the publication.
     vars : Optional[Mapping[str, Any]]
         A dictionary of variables available during interpolation through the
         ``${vars}`` variable.
@@ -203,7 +189,7 @@ def parse_publication(
     workdir: pathlib.Path,
     *,
     source: pathlib.Path,
-    publication_schema: Optional[PublicationSchema] = None,
+    publication_schema: PublicationSchema,
     vars: Optional[Mapping[str, Any]] = None,
     course: Optional[Mapping[str, Any]] = None,
     previous: Optional[Publication] = None,
@@ -221,10 +207,9 @@ def parse_publication(
         The working directory for artifact recipes and paths.
     source : Path
         The file that the data was read from, used for error messages.
-    publication_schema : Optional[PublicationSchema]
+    publication_schema : PublicationSchema
         A schema that describes the necessary artifacts of the publication and
-        what metadata it should have. If `None`, only very basic validation is
-        done. Default: None.
+        what metadata it should have.
     vars : Optional[Mapping[str, Any]]
         A dictionary of variables that will be available during interpolation
         through the ``${vars}`` variable. Default: None.
