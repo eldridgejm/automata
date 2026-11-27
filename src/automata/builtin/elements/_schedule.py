@@ -356,12 +356,7 @@ def fixup_metadata_links_resource_config(
         If a link's template cannot be evaluated.
 
     """
-    key = config["metadata_key_for_links"]
-    if key in publication.metadata:
-        links = publication.metadata[key]
-    else:
-        links = []
-
+    links = publication.metadata.get(config["metadata_key_for_links"], [])
     for_each_link = config["for_each_link"]
     return {
         "type": "links",
@@ -400,25 +395,20 @@ def fixup_artifact_links_resource_config(
         The resolved links resource configuration.
 
     """
-    new_config: smartconfig.types.ConfigurationDict = {
+    return {
         "type": "links",
-        "title": config.get("title"),
-        "icon": config.get("icon"),
-        "style": config.get("style"),
+        "title": config["title"],
+        "icon": config["icon"],
+        "style": config["style"],
+        "links": [
+            {
+                "text": link["text"],
+                "url": publication.artifacts[link["artifact"]].path,
+            }
+            for link in config["links"]
+            if link["artifact"] in publication.artifacts
+        ],
     }
-
-    # Convert each artifact link to a regular link
-    new_config["links"] = []
-    for link in config["links"]:
-        if link["artifact"] in publication.artifacts:
-            cast(list, new_config["links"]).append(
-                {
-                    "text": link["text"],
-                    "url": publication.artifacts[link["artifact"]].path,
-                }
-            )
-
-    return new_config
 
 
 def make_resource(
