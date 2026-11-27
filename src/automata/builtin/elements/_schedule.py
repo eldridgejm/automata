@@ -71,7 +71,10 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
         required_keys: dict[str, Any], style: str | None = None
     ) -> smartconfig.types.Schema:
         """A resource's schema: its *required_keys* besides ``type``, and an
-        optional title and icon, and a style defaulting to *style* if given."""
+        optional title and icon, and a style defaulting to *style* if given.
+
+        A style is e.g. "bulleted", "numbered" or "buttons".
+        """
         optional_keys = {"title": nullable_string, "icon": nullable_string}
         if style is not None:
             optional_keys["style"] = {
@@ -85,18 +88,18 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
             "optional_keys": optional_keys,
         }
 
-    def list_of(required_keys: dict[str, Any]) -> smartconfig.types.Schema:
+    def list_of_dicts(required_keys: dict[str, Any]) -> smartconfig.types.Schema:
+        """The schema of a list of dicts, each with these *required_keys*."""
         return {
             "type": "list",
             "element_schema": {"type": "dict", "required_keys": required_keys},
         }
 
-    # a style is e.g. "bulleted", "numbered" or "buttons"
     schemas = {
         "html": resource({"html": STRING}),
         "markdown": resource({"markdown": STRING}),
         "links": resource(
-            {"links": list_of({"text": STRING, "url": STRING})}, style="numbered"
+            {"links": list_of_dicts({"text": STRING, "url": STRING})}, style="numbered"
         ),
         # a link per entry of a publication's metadata; each is a template of
         # the link
@@ -112,7 +115,8 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
         ),
         # links to the publication's artifacts
         "artifact_links": resource(
-            {"links": list_of({"text": STRING, "artifact": STRING})}, style="buttons"
+            {"links": list_of_dicts({"text": STRING, "artifact": STRING})},
+            style="buttons",
         ),
     }
 
@@ -317,6 +321,10 @@ def make_resource(
 
     """
     resource_type = config["type"]
+    if resource_type not in ("metadata_links", "artifact_links"):
+        return config
+
+    # the schema allows these two types only where there is a publication
     publication = cast(automata.materials.Publication, publication)
     if resource_type == "metadata_links":
         for_each_link = config["for_each_link"]
@@ -327,7 +335,7 @@ def make_resource(
             }
             for link in publication.metadata.get(config["metadata_key_for_links"], [])
         ]
-    elif resource_type == "artifact_links":
+    else:
         links = [
             {
                 "text": link["text"],
@@ -336,8 +344,6 @@ def make_resource(
             for link in config["links"]
             if link["artifact"] in publication.artifacts
         ]
-    else:
-        return config
     return {
         "type": "links",
         "title": config["title"],
