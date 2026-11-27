@@ -1,5 +1,6 @@
 """Utilities for working with weeks in a course schedule."""
 
+import dataclasses
 import datetime
 from typing import Any, Callable, Collection, TypeVar
 
@@ -7,22 +8,21 @@ from .. import materials
 from .resolution import now
 
 
+@dataclasses.dataclass(eq=False)
 class Week:
-    """Represents a single week in the schedule."""
+    """A single week in the schedule.
 
-    def __init__(self, number: int, start_date: datetime.date):
-        """
-        Initialize the Week.
+    Attributes
+    ----------
+    number : int
+        The week number.
+    start_date : datetime.date
+        The starting date of the week.
 
-        Parameters
-        ----------
-        number : int
-            The week number.
-        start_date : datetime.date
-            The starting date of the week.
-        """
-        self.number = number
-        self.start_date = start_date
+    """
+
+    number: int
+    start_date: datetime.date
 
     def filter(
         self, collection: materials.Collection, date_key: str
