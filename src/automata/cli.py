@@ -163,20 +163,21 @@ def _project(jobs: int | None = None) -> Automata:
     given, the materials are built with that many recipes at once, whatever
     ``build.jobs`` says.
     """
-    if _startup_project is None:
-        root = _find_project_root()
+    if _startup_project is not None:
+        project = _startup_project
+        if project.path != pathlib.Path.cwd():
+            typer.echo(f"Using project at {project.path}", err=True)
     else:
-        root = _startup_project.path
-    if root is None:
-        raise Error(
-            f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
-            f"parent directory."
-        )
+        root = _find_project_root()
+        if root is None:
+            raise Error(
+                f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
+                f"parent directory."
+            )
+        if root != pathlib.Path.cwd():
+            typer.echo(f"Using project at {root}", err=True)
+        project = Automata(root)
 
-    if root != pathlib.Path.cwd():
-        typer.echo(f"Using project at {root}", err=True)
-
-    project = Automata(root) if _startup_project is None else _startup_project
     if jobs is not None:
         project.config.build.jobs = jobs
     return project
