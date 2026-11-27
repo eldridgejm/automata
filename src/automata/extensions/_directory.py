@@ -18,7 +18,13 @@ import smartconfig.exceptions
 import smartconfig.types
 
 from ..exceptions import Error
-from ..hooks import WebsiteInputs
+from ..hooks import Hooks, WebsiteInputs
+from ..hooks._internals import (
+    ObserverHook,
+    PipelineHook,
+    _default_serializer,
+    run_shell_hook,
+)
 from ..util.resolution import describe_config_error
 from ..util.yaml import parse_yaml_with_source_map
 from ._common import extension_from_module, resolve_config
@@ -307,9 +313,6 @@ def _import_local_extension(name: str, directory: pathlib.Path) -> Any:
 
 def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
     """Combine two callables for the same hook point, running *first* first."""
-    from ..hooks import Hooks
-    from ..hooks._internals import PipelineHook
-
     if get_origin(get_type_hints(Hooks)[hook_name]) is PipelineHook:
 
         def pipeline(value: Any) -> Any:
@@ -399,9 +402,6 @@ def _load_script_hooks(
 
     Returns a dict mapping hook point names to callables.
     """
-    from ..hooks import Hooks
-    from ..hooks._internals import ObserverHook, _default_serializer, run_shell_hook
-
     observer_hooks = sorted(
         name
         for name, hint in get_type_hints(Hooks).items()
