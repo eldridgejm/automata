@@ -86,7 +86,7 @@ def _parse_current_time(value: str) -> datetime.datetime:
         )
 
 
-def _current_time_or_error(
+def _get_current_time(
     current_time: str | None, project: Automata
 ) -> datetime.datetime | None:
     """Parse the --current-time option, as a time in *project*'s course time
@@ -103,17 +103,6 @@ def _current_time_or_error(
         raise Error(str(e)) from None
     _say(f"[yellow]Running as if it is currently[/] [bold]{parsed}[/]", err=True)
     return parsed
-
-
-def _get_current_time(
-    current_time: str | None, project: Automata
-) -> datetime.datetime | None:
-    """Parse the --current-time option, exiting on error."""
-    try:
-        return _current_time_or_error(current_time, project)
-    except Error as e:
-        _error(str(e))
-        raise typer.Exit(code=1)
 
 
 _current_time_option = typer.Option(
@@ -162,19 +151,19 @@ def _find_project_root() -> pathlib.Path | None:
 _startup_project: Automata | None = None
 
 
-def _load_project() -> Automata:
+def _project(jobs: int | None = None) -> Automata:
     """Load the project enclosing the current directory, raising Error if it can't.
 
     Searches upward from the current directory for automata.yaml (unless
     main() already loaded the project), and says (on stderr) which project is
-    used when it is not the current directory.
+    used when it is not the current directory. If *jobs* (the --jobs option) is
+    given, the materials are built with that many recipes at once, whatever
+    ``build.jobs`` says.
     """
-    if _startup_project is not None:
-        if _startup_project.path != pathlib.Path.cwd():
-            typer.echo(f"Using project at {_startup_project.path}", err=True)
-        return _startup_project
-
-    root = _find_project_root()
+    if _startup_project is None:
+        root = _find_project_root()
+    else:
+        root = _startup_project.path
     if root is None:
         raise Error(
             f"No {CONFIGURATION_FILENAME} found in {pathlib.Path.cwd()} or any "
@@ -184,20 +173,7 @@ def _load_project() -> Automata:
     if root != pathlib.Path.cwd():
         typer.echo(f"Using project at {root}", err=True)
 
-    return Automata(root)
-
-
-def _project(jobs: int | None = None) -> Automata:
-    """Load the project enclosing the current directory, exiting on error.
-
-    If *jobs* (the --jobs option) is given, the materials are built with that
-    many recipes at once, whatever ``build.jobs`` says.
-    """
-    try:
-        project = _load_project()
-    except Error as e:
-        _error(str(e))
-        raise typer.Exit(code=1)
+    project = Automata(root) if _startup_project is None else _startup_project
     if jobs is not None:
         project.config.build.jobs = jobs
     return project
@@ -988,9 +964,9 @@ def status(
     if json_output:
         try:
             with _stdout_to_stderr():
-                project = _load_project()
+                project = _project()
                 result = project.status(
-                    current_time=_current_time_or_error(current_time, project)
+                    current_time=_get_current_time(current_time, project)
                 )
         except Error as e:
             typer.echo(json.dumps({"error": str(e)}, indent=2))
@@ -1081,7 +1057,7 @@ def calendar(
     """
 
     def make() -> Calendar:
-        project = _load_project()
+        project = _project()
         return project.calendar(
             categories=categories or None,
             keys=key or None,
@@ -1090,7 +1066,7 @@ def calendar(
             week_start=week_start,
             all_weeks=all_weeks,
             highlight_today=highlight_today,
-            current_time=_current_time_or_error(current_time, project),
+            current_time=_get_current_time(current_time, project),
         )
 
     if json_output:
@@ -1182,9 +1158,9 @@ def check(
     """
     try:
         with _stdout_to_stderr(json_output):
-            project = _load_project()
+            project = _project()
             problems = project.check(
-                current_time=_current_time_or_error(current_time, project)
+                current_time=_get_current_time(current_time, project)
             )
     except Error as e:
         problems = [Problem("configuration", str(e))]
