@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import jinja2
 
+from ._status import artifact_state
 from .exceptions import Error
 from .hooks import WebsiteInputs
 from .util.resolution import local_time
@@ -70,19 +71,10 @@ def _check_materials(
     for collection_key, collection in discovered.collections.items():
         for publication_key, publication in collection.publications.items():
             for artifact_key, artifact in publication.artifacts.items():
-                released = (
-                    artifact.release_time is None
-                    or local_time(artifact.release_time) <= current_time
-                )
-                path = artifact.workdir / artifact.path
-                if (
-                    released
-                    and artifact.ready
-                    and artifact.recipe is None
-                    and not artifact.missing_ok
-                    and not path.exists()
-                ):
+                missing = artifact_state(artifact, current_time) == "missing"
+                if missing and not artifact.missing_ok:
                     key = f"{collection_key}/{publication_key}/{artifact_key}"
+                    path = artifact.workdir / artifact.path
                     problems.append(
                         Problem(
                             "materials",
