@@ -109,6 +109,8 @@ def discover_inline(
     if hooks is None:
         hooks = DiscoverHooks()
 
+    # the file errors name, and the hooks are given
+    source = project_path / "automata.yaml"
     collections: dict[str, Collection[UnbuiltArtifact]] = {}
 
     for collection_name, collection_def in materials_config.items():
@@ -118,7 +120,7 @@ def discover_inline(
                     describe_config_error(
                         f"{constants.DEFAULT_COLLECTION_RESERVED} Rename it.",
                         ("materials", collection_name),
-                        file=project_path / "automata.yaml",
+                        file=source,
                         source_map=source_map,
                     )
                 )
@@ -128,16 +130,8 @@ def discover_inline(
 
             # Build a collection.yaml-style dict for parse_collection
             collection_yaml = {
-                "publication_schema": {
-                    "required_artifacts": schema_def.get("required_artifacts", []),
-                    **{
-                        k: v for k, v in schema_def.items() if k != "required_artifacts"
-                    },
-                },
+                "publication_schema": {"required_artifacts": [], **schema_def},
             }
-
-            # Use a synthetic source path for error messages
-            source = project_path / "automata.yaml"
 
             try:
                 collection, _ = parse_collection(
