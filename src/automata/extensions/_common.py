@@ -9,22 +9,29 @@ import smartconfig.exceptions
 import smartconfig.types
 
 from ..exceptions import Error
-from ..util.resolution import describe_config_error, resolve
+from ..util.resolution import ConfigError, describe_config_error, resolve
 from ._types import Extension
 
 
-class ExtensionConfigError(Error):
+class ExtensionConfigError(ConfigError):
     """An extension's configuration does not match its schema.
 
-    The cause is kept so that the caller, which knows where the configuration
-    was written, can name the file and the full keypath.
+    Its keypath is within the configuration: the caller, which knows where the
+    configuration was written, locates it there (see
+    :func:`~automata.util.resolution.located`). Until then, it names the
+    extension.
 
     """
 
     def __init__(self, name: str, cause: smartconfig.exceptions.ResolutionError):
+        super().__init__(cause.reason, cause.keypath)
         self.name = name
         self.cause = cause
-        super().__init__(f'Invalid configuration for extension "{name}": {cause}')
+
+    def __str__(self) -> str:
+        if self.located:
+            return super().__str__()
+        return f'Invalid configuration for extension "{self.name}": {self.cause}'
 
 
 def resolve_config(
@@ -43,7 +50,7 @@ def resolve_config(
         try:
             resolved = resolve(resolved, schema)
         except smartconfig.exceptions.ResolutionError as e:
-            raise ExtensionConfigError(name, e) from e
+            raise ExtensionConfigError(name, e) from None
     return resolved
 
 

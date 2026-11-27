@@ -341,9 +341,11 @@ def test_extension_from_entry_point_raises_on_missing_required_config():
     with pytest.raises(Error) as excinfo:
         extension_from_entry_point("my-ext", entry_points=eps)
 
-    message = str(excinfo.value)
-    assert "my-ext" in message
-    assert "title" in message
+    # loaded on its own, not from automata.yaml, the error names the extension
+    assert str(excinfo.value) == (
+        'Invalid configuration for extension "my-ext": Cannot resolve keypath '
+        '"title": Dictionary is missing required key "title".'
+    )
 
 
 def test_extension_from_entry_point_raises_on_invalid_config():
