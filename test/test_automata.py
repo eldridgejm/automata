@@ -491,46 +491,21 @@ def test_render_website_generates_html(project_dir):
 
 
 def test_render_website_uses_the_materials_it_is_given(project_dir):
-    # given: exported materials, filtered in Python before generating
+    # given: exported materials, changed in Python before generating
     (project_dir / "content" / "index.md").write_text(
         "{% for name in materials.collections %}[${ name }]{% endfor %}"
     )
     a = Automata(project_dir)
     built = a.build_materials(a.discover(), ignore_release_time=True, ignore_ready=True)
     exported = a.export_materials(built)
-    without_homeworks = a.filter(exported, lambda key, node: key != "homeworks")
+    del exported.collections["homeworks"]
 
     # when
-    a.render_website(without_homeworks)
+    a.render_website(exported)
 
     # then
     index = (project_dir / "_build" / "index.html").read_text()
     assert "[homeworks]" not in index
-
-
-# filter() =============================================================================
-
-
-def test_filter_fires_filter_hooks(project_dir):
-    # given
-    a = Automata(project_dir)
-    hits, misses = [], []
-
-    @a.hooks.on_filter_hit.register()
-    def on_hit(args):
-        hits.append(args.key)
-
-    @a.hooks.on_filter_miss.register()
-    def on_miss(args):
-        misses.append(args.key)
-
-    # when
-    filtered = a.filter(a.discover(), lambda key, node: key != "hw01")
-
-    # then
-    assert "hw01" in misses
-    assert "homeworks" in hits
-    assert "hw01" not in filtered.collections["homeworks"].publications
 
 
 # build() ==============================================================================

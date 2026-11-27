@@ -39,7 +39,6 @@ Module overview
     │   ├── _inline.py           # Inline materials from config
     │   ├── _build.py            # Recipe execution, release-time filtering
     │   ├── _export.py           # Copy artifacts to build directory
-    │   ├── _filter.py           # Filter universe by predicate
     │
     ├── website/
     │   ├── __init__.py          # Public API for website
@@ -99,8 +98,7 @@ The hooks system (``hooks/``) provides two hook types:
 per ``__init__`` call, preventing shared state between instances.
 
 Hook groups inherit from ``HooksBase``: ``DiscoverHooks``, ``BuildHooks``,
-``ExportHooks``, ``FilterHooks``, ``RenderHooks``. The ``Hooks`` class
-inherits from all of them.
+``ExportHooks``, ``RenderHooks``. The ``Hooks`` class inherits from all of them.
 
 Materials pipeline
 ^^^^^^^^^^^^^^^^^^

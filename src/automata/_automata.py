@@ -44,7 +44,6 @@ from .materials import (
     UnbuiltArtifact,
     Universe,
 )
-from .materials._filter import ArtifactType, Predicate
 from .publish import PublishResult, supports_dry_run
 from .publish import registry as publish_registry
 from .util.resolution import local_time, now, times_in
@@ -696,38 +695,6 @@ class Automata:
             universe, current_time=current_time, hooks=self.hooks, **kwargs
         )
 
-    @_in_course_time
-    def filter(
-        self,
-        universe: Universe[ArtifactType],
-        predicate: Predicate,
-        remove_empty_nodes: bool = False,
-    ) -> Universe[ArtifactType]:
-        """Select materials according to a predicate.
-
-        A thin wrapper around :func:`automata.materials.filter` that fires
-        this project's ``on_filter_hit`` and ``on_filter_miss`` hooks. Can be
-        applied at any stage (discovered, built, or exported materials).
-
-        Parameters
-        ----------
-        universe : Universe
-            The materials to filter.
-        predicate : Callable[[str, node], bool]
-            Called with each node's key and the node; returns True to keep it.
-        remove_empty_nodes : bool
-            Whether to remove nodes left with no children. Default: False.
-
-        Returns
-        -------
-        Universe
-            A new universe with the rejected nodes removed.
-
-        """
-        return materials.filter(
-            universe, predicate, remove_empty_nodes=remove_empty_nodes, hooks=self.hooks
-        )
-
     def export_materials(
         self, universe: Universe[BuiltArtifact], to: Path | None = None
     ) -> Universe[ExportedArtifact]:
@@ -923,7 +890,7 @@ class Automata:
         ----------
         materials : Universe[ExportedArtifact]
             The exported materials to render with, as returned by
-            :meth:`export_materials` (possibly filtered with :meth:`filter`).
+            :meth:`export_materials`.
         current_time : datetime.datetime | None
             The current time for date-based rendering logic. If *None*,
             uses the system time.

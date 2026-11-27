@@ -4,8 +4,6 @@ import dataclasses
 import datetime
 from typing import Any, Callable, Collection
 
-from .. import materials
-
 
 @dataclasses.dataclass(eq=False)
 class Week:
@@ -22,42 +20,6 @@ class Week:
 
     number: int
     start_date: datetime.date
-
-    def filter(
-        self, collection: materials.Collection, date_key: str
-    ) -> materials.Collection:
-        """
-        Filter publications in a collection that fall within this week.
-
-        Parameters
-        ----------
-        collection : automata.materials.Collection
-            The collection of publications to filter.
-        date_key : str
-            The metadata key containing the date to check against. If the key is not
-            present in a publication's metadata, that publication is excluded and
-            no exception is raised.
-
-        Returns
-        -------
-        automata.materials.Collection
-            A new collection containing only publications falling within this week.
-        """
-
-        def _publication_within_week(key: str, node: Any) -> bool:
-            if not isinstance(node, materials.Publication):
-                return True
-
-            if date_key not in node.metadata:
-                return False
-
-            date_value = node.metadata[date_key]
-            if isinstance(date_value, datetime.datetime):
-                date_value = date_value.date()
-
-            return self.contains(date_value)
-
-        return materials.filter(collection, predicate=_publication_within_week)
 
     def contains(self, date: datetime.date) -> bool:
         """
@@ -145,46 +107,6 @@ def find_week(weeks: Collection[Week], current_date: datetime.date) -> Week | No
         if week.contains(current_date):
             return week
     return None
-
-
-def place_into_weeks[T](
-    weeks: Collection[Week],
-    items: Collection[T],
-    date: Callable[[T], datetime.date],
-    on_miss: Callable[[T], None] | None = None,
-):
-    """Places items into their corresponding weeks based on a date function.
-
-    Parameters
-    ----------
-    weeks : Collection[Week]
-        The collection of weeks to place items into.
-    items : Collection[T]
-        The collection of items to be placed into weeks.
-    date : Callable[[T], datetime.date]
-        A function that extracts a date from an item.
-    on_miss : Callable[[T]] | None, optional
-        Function to call when an item does not fit into any week. If None, items that do
-        not fit into any week are ignored.
-
-    Returns
-    -------
-    dict[Week, list[T]]
-        A dictionary mapping each week to a list of items that fall within that week.
-    """
-    week_map: dict[Week, list[T]] = {week: [] for week in weeks}
-
-    for item in items:
-        item_date = date(item)
-        for week in weeks:
-            if week.contains(item_date):
-                week_map[week].append(item)
-                break
-        else:
-            if on_miss is not None:
-                on_miss(item)
-
-    return week_map
 
 
 def find_display_week(
