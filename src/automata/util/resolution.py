@@ -25,14 +25,13 @@ class TemplateError(smartconfig.exceptions.ResolutionError):
     """An error evaluating a template.
 
     Its keypath is already the template's own full keypath (where it was
-    written, followed by the path inside it), so callers must not prefix it.
+    written, followed by the path inside it), so callers must not prefix it: a
+    distinct type lets callers that prefix the keypaths of other
+    ResolutionErrors leave these alone.
 
     """
 
 
-# a template's errors are smartconfig ResolutionErrors, whose keypath is already
-# where the template was written; a distinct type lets callers that prefix the
-# keypaths of other ResolutionErrors leave these alone
 def evaluate_template(
     template: smartconfig.types.Template, parameters: typing.Mapping[str, typing.Any]
 ) -> typing.Any:
