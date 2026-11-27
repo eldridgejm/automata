@@ -264,10 +264,8 @@ def parse_yaml(
             value = loader.construct_scalar(node)
         elif isinstance(node, SequenceNode):
             value = loader.construct_sequence(node)
-        elif isinstance(node, MappingNode):
+        else:  # a MappingNode, the only other kind
             value = loader.construct_mapping(node)
-        else:
-            raise ValueError(f"Unknown YAML node type: {type(node)!r}")
 
         return {f"__{tag_suffix}__": value}
 
