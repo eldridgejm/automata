@@ -4,7 +4,6 @@ import datetime
 from typing import Any, Callable, Collection, TypeVar
 
 from .. import materials
-from .resolution import now
 
 
 class Week:
@@ -201,10 +200,10 @@ def place_into_weeks(
 
 def find_display_week(
     weeks: Collection[Week],
+    current_date: datetime.date,
     start_displaying_on: datetime.date,
     week_range_start: datetime.date | None = None,
     week_range_end: datetime.date | None = None,
-    current_date: datetime.date | None = None,
 ) -> Week | None:
     """
     Find which week to display a publication/listing in based on dates
@@ -220,23 +219,20 @@ def find_display_week(
     ----------
     weeks : Collection[Week]
         List of all weeks in the schedule.
+    current_date : datetime.date
+        The current date used for determining placement.
     start_displaying_on : datetime.date
         Date when the item should start appearing on the schedule.
     week_range_start : datetime.date | None
         Earliest date for week placement. If None, defaults to start_displaying_on.
     week_range_end : datetime.date | None
         Latest date for week placement. If None, defaults to week_range_start.
-    current_date : datetime.date | None
-        The current date used for determining placement.
 
     Returns
     -------
     Week | None
         The week to display in, or None if not yet visible.
     """
-    if current_date is None:
-        current_date = now().date()
-
     if week_range_start is None:
         week_range_start = start_displaying_on
 
@@ -269,7 +265,7 @@ def place_into_display_weeks(
     start_displaying_on: Callable[[T], datetime.date],
     week_range_start: Callable[[T], datetime.date | None],
     week_range_end: Callable[[T], datetime.date | None],
-    current_date: datetime.date | None = None,
+    current_date: datetime.date,
 ) -> dict[int | None, list[T]]:
     """Place items into weeks based on their display dates."""
     week_to_items: dict[int | None, list[Any]] = {week.number: [] for week in weeks}
@@ -278,10 +274,10 @@ def place_into_display_weeks(
     for item in items:
         display_week = find_display_week(
             weeks,
+            current_date,
             start_displaying_on(item),
             week_range_start(item),
             week_range_end(item),
-            current_date,
         )
 
         if display_week is not None:
