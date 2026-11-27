@@ -20,7 +20,6 @@ Tests are in the ``test/`` directory, mirroring the source structure:
     │   ├── test_build.py
     │   ├── test_discover.py
     │   ├── test_export.py
-    │   ├── test_filter.py
     │   └── ...
     │
     ├── test_website/              # Website generation tests

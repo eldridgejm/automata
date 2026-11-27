@@ -2,13 +2,11 @@
 
 import datetime
 
-from automata import materials
 from automata.util.weeks import (
     Week,
     find_week,
     make_n_weeks,
     order_weeks_by_recency,
-    place_into_weeks,
 )
 
 # ============================================================================
@@ -57,77 +55,6 @@ def test_week_contains_boundary_conditions():
     # Exactly 7 days later (exclusive)
     end = start + datetime.timedelta(weeks=1)
     assert not week.contains(end)
-
-
-def test_week_filter_with_date_metadata():
-    """Test filtering publications by week using date metadata."""
-    # Create publications with different due dates
-    pub1 = materials.Publication(
-        metadata={"due": datetime.date(2024, 1, 3)},
-        artifacts={},
-    )
-    pub2 = materials.Publication(
-        metadata={"due": datetime.date(2024, 1, 10)},
-        artifacts={},
-    )
-
-    # Create collection
-    schema = materials.PublicationSchema(required_artifacts=[])
-    collection = materials.Collection(
-        publication_schema=schema,
-        publications={"hw1": pub1, "hw2": pub2},
-    )
-
-    # Filter by week 1 (Jan 1-7, 2024)
-    week1 = Week(number=1, start_date=datetime.date(2024, 1, 1))
-    filtered = week1.filter(collection, date_key="due")
-
-    # hw1 should be in week 1, hw2 should not
-    assert "hw1" in filtered.publications
-    assert "hw2" not in filtered.publications
-
-
-def test_week_filter_with_datetime_metadata():
-    """Test filtering publications by week using datetime metadata."""
-    # Create publication with datetime due date
-    pub1 = materials.Publication(
-        metadata={"due": datetime.datetime(2024, 1, 3, 23, 59, 0)},
-        artifacts={},
-    )
-
-    # Create collection
-    schema = materials.PublicationSchema(required_artifacts=[])
-    collection = materials.Collection(
-        publication_schema=schema,
-        publications={"hw1": pub1},
-    )
-
-    week1 = Week(number=1, start_date=datetime.date(2024, 1, 1))
-    filtered = week1.filter(collection, date_key="due")
-
-    assert "hw1" in filtered.publications
-
-
-def test_week_filter_excludes_publications_without_date_key():
-    """Test that filter excludes publications without the specified date key."""
-    # Create publication without 'due' key
-    pub1 = materials.Publication(
-        metadata={},
-        artifacts={},
-    )
-
-    # Create collection
-    schema = materials.PublicationSchema(required_artifacts=[])
-    collection = materials.Collection(
-        publication_schema=schema,
-        publications={"hw1": pub1},
-    )
-
-    week1 = Week(number=1, start_date=datetime.date(2024, 1, 1))
-    filtered = week1.filter(collection, date_key="due")
-
-    # Publication without 'due' key should be filtered out
-    assert "hw1" not in filtered.publications
 
 
 # ============================================================================
@@ -324,128 +251,3 @@ def test_find_week_first_matching():
 
     # Should return the first matching week
     assert current_week.number == 1
-
-
-# ============================================================================
-# place_into_weeks() tests
-# ============================================================================
-
-
-def test_place_into_weeks_places_correctly():
-    """Test that items are placed into correct weeks."""
-    weeks = [
-        Week(1, datetime.date(2024, 1, 1)),
-        Week(2, datetime.date(2024, 1, 8)),
-        Week(3, datetime.date(2024, 1, 15)),
-    ]
-
-    items = [
-        {"name": "item1", "date": datetime.date(2024, 1, 3)},
-        {"name": "item2", "date": datetime.date(2024, 1, 10)},
-        {"name": "item3", "date": datetime.date(2024, 1, 17)},
-    ]
-
-    result = place_into_weeks(weeks, items, date=lambda item: item["date"])
-
-    assert len(result[weeks[0]]) == 1
-    assert result[weeks[0]][0]["name"] == "item1"
-
-    assert len(result[weeks[1]]) == 1
-    assert result[weeks[1]][0]["name"] == "item2"
-
-    assert len(result[weeks[2]]) == 1
-    assert result[weeks[2]][0]["name"] == "item3"
-
-
-def test_place_into_weeks_multiple_items_same_week():
-    """Test that multiple items can be placed in the same week."""
-    weeks = [Week(1, datetime.date(2024, 1, 1))]
-
-    items = [
-        {"name": "item1", "date": datetime.date(2024, 1, 2)},
-        {"name": "item2", "date": datetime.date(2024, 1, 3)},
-        {"name": "item3", "date": datetime.date(2024, 1, 4)},
-    ]
-
-    result = place_into_weeks(weeks, items, date=lambda item: item["date"])
-
-    assert len(result[weeks[0]]) == 3
-
-
-def test_place_into_weeks_on_miss_none():
-    """Test that items not fitting in any week are ignored when on_miss=None."""
-    weeks = [Week(1, datetime.date(2024, 1, 1))]
-
-    items = [
-        {"name": "item1", "date": datetime.date(2024, 1, 3)},  # In week
-        {"name": "item2", "date": datetime.date(2024, 2, 1)},  # Outside
-    ]
-
-    result = place_into_weeks(
-        weeks, items, date=lambda item: item["date"], on_miss=None
-    )
-
-    assert len(result[weeks[0]]) == 1
-    assert result[weeks[0]][0]["name"] == "item1"
-
-
-def test_place_into_weeks_on_miss_callback():
-    """Test that on_miss callback is called for items that don't fit in any week."""
-    weeks = [Week(1, datetime.date(2024, 1, 1))]
-    items = [
-        {"name": "item1", "date": datetime.date(2024, 1, 3)},  # In week
-        {"name": "item2", "date": datetime.date(2024, 2, 1)},  # Outside
-    ]
-
-    missed_items = []
-
-    def record_miss(item):
-        missed_items.append(item)
-
-    result = place_into_weeks(
-        weeks, items, date=lambda item: item["date"], on_miss=record_miss
-    )
-
-    assert len(result[weeks[0]]) == 1
-    assert result[weeks[0]][0]["name"] == "item1"
-    assert len(missed_items) == 1
-    assert missed_items[0]["name"] == "item2"
-
-
-def test_place_into_weeks_empty_lists():
-    """Test that weeks without items have empty lists."""
-    weeks = [
-        Week(1, datetime.date(2024, 1, 1)),
-        Week(2, datetime.date(2024, 1, 8)),
-        Week(3, datetime.date(2024, 1, 15)),
-    ]
-
-    items = [
-        {"name": "item1", "date": datetime.date(2024, 1, 3)},
-    ]
-
-    result = place_into_weeks(weeks, items, date=lambda item: item["date"])
-
-    assert len(result[weeks[0]]) == 1
-    assert len(result[weeks[1]]) == 0
-    assert len(result[weeks[2]]) == 0
-
-
-def test_place_into_weeks_empty_items():
-    """Test with empty items list."""
-    weeks = [Week(1, datetime.date(2024, 1, 1))]
-    items = []
-
-    result = place_into_weeks(weeks, items, date=lambda item: item["date"])
-
-    assert len(result[weeks[0]]) == 0
-
-
-def test_place_into_weeks_empty_weeks():
-    """Test with empty weeks list."""
-    weeks = []
-    items = [{"name": "item1", "date": datetime.date(2024, 1, 3)}]
-
-    result = place_into_weeks(weeks, items, date=lambda item: item["date"])
-
-    assert result == {}

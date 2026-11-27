@@ -143,8 +143,8 @@ Fired by ``automata publish`` (see :doc:`/guide/deployment`):
 Materials hooks
 ---------------
 
-These hooks are fired during material discovery, building, exporting, and
-filtering. They are primarily used for logging and monitoring.
+These hooks are fired during material discovery, building, and
+exporting. They are primarily used for logging and monitoring.
 
 Discovery hooks (``DiscoverHooks``):
 
@@ -185,11 +185,6 @@ Export hooks (``ExportHooks``):
 
 - ``on_export_node`` --- called when exporting a node.
 - ``on_export_copy`` --- called when copying a file.
-
-Filter hooks (``FilterHooks``):
-
-- ``on_filter_hit`` --- called when a node matches a filter predicate.
-- ``on_filter_miss`` --- called when a node doesn't match.
 
 
 Hook priority

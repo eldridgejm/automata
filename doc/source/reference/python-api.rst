@@ -140,20 +140,6 @@ The primary interface is the ``Automata`` class.
         :returns: The built materials universe.
         :rtype: Universe[BuiltArtifact]
 
-    .. method:: filter(universe, predicate, remove_empty_nodes=False)
-
-        Select materials according to a predicate, firing this project's
-        ``on_filter_hit`` and ``on_filter_miss`` hooks. A wrapper around
-        :func:`automata.materials.filter`; it can be applied to discovered,
-        built, or exported materials.
-
-        :param universe: The materials to filter.
-        :param predicate: Called with each node's key and the node; returns
-            ``True`` to keep it.
-        :param remove_empty_nodes: Whether to remove nodes left with no
-            children.
-        :returns: A new universe with the rejected nodes removed.
-
     .. method:: export_materials(universe, to=None)
 
         Export built materials to the build directory and write
@@ -211,7 +197,7 @@ The primary interface is the ``Automata`` class.
         must already be in the build directory (see :meth:`export_materials`).
 
         :param materials: The exported materials to render with, as returned
-            by :meth:`export_materials` (possibly filtered with :meth:`filter`).
+            by :meth:`export_materials`.
         :type materials: Universe[ExportedArtifact]
         :param current_time: Override the current time.
         :type current_time: datetime or None
@@ -280,7 +266,6 @@ Example: step-by-step pipeline
 .. code-block:: python
 
     from automata import Automata
-    from automata.materials import filter
 
     project = Automata("path/to/course")
 
@@ -295,9 +280,6 @@ Example: step-by-step pipeline
 
     # Export to build directory
     materials = project.export_materials(materials)
-
-    # Optionally, select materials in Python before generating
-    materials = project.filter(materials, lambda key, node: key != "drafts")
 
     # Render the website
     project.render_website(materials)

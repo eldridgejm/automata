@@ -154,27 +154,6 @@ class ExportHooks(HooksBase):
     """Called when copying a file to the output directory."""
 
 
-# filter -------------------------------------------------------------------------------
-
-
-@dataclass
-class FilterHookArgs:
-    """Argument passed to filter hooks."""
-
-    key: str
-    node_type: str  # "collection", "publication", or "artifact"
-
-
-class FilterHooks(HooksBase):
-    """Hooks for the filter phase."""
-
-    on_filter_hit: ObserverHook[FilterHookArgs]
-    """Called when a node matches the predicate."""
-
-    on_filter_miss: ObserverHook[FilterHookArgs]
-    """Called when a node does not match the predicate."""
-
-
 # website hooks ========================================================================
 
 # collect ------------------------------------------------------------------------------
@@ -301,7 +280,6 @@ class Hooks(
     DiscoverHooks,
     BuildHooks,
     ExportHooks,
-    FilterHooks,
     RenderHooks,
     PublishHooks,
 ):
