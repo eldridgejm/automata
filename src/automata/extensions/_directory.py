@@ -217,16 +217,14 @@ def _extension_from_files(
 
     static_dir = directory / "static"
 
-    templates: dict[str, str] = {}
-    static_files: dict[str, str | bytes | Traversable] = {}
-
-    if templates_dir.is_dir():
-        _walk(
-            templates_dir,
-            lambda key, entry: templates.__setitem__(key, entry.read_text()),
-        )
-    if static_dir.is_dir():
-        _walk(static_dir, lambda key, entry: static_files.__setitem__(key, entry))
+    templates = (
+        {key: file.read_text() for key, file in files_in(templates_dir).items()}
+        if templates_dir.is_dir()
+        else {}
+    )
+    static_files: dict[str, str | bytes | Traversable] = (
+        dict(files_in(static_dir)) if static_dir.is_dir() else {}
+    )
 
     # Load schema from schema.json if present
     schema_file = directory / "schema.json"
@@ -326,24 +324,21 @@ def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
     return observer
 
 
-def _walk(
-    node: Traversable,
-    on_file,
-    rel_parts: list[str] | None = None,
-) -> None:
-    """Walk a directory tree, passing file keys and entries to a handler."""
-    if rel_parts is None:
-        rel_parts = []
+def files_in(directory: Traversable) -> dict[str, Traversable]:
+    """The files in a directory tree, keyed by their path in it (``a/b.txt``).
 
-    for entry in node.iterdir():
-        entry_parts = rel_parts + [entry.name]
-        if any(part.startswith(".") for part in entry_parts):
+    Hidden files, and the files in hidden directories, are left out.
+    """
+    files = {}
+    for entry in directory.iterdir():
+        if entry.name.startswith("."):
             continue
         if entry.is_dir():
-            _walk(entry, on_file, entry_parts)
+            for key, file in files_in(entry).items():
+                files[f"{entry.name}/{key}"] = file
         else:
-            key = "/".join(entry_parts)
-            on_file(key, entry)
+            files[entry.name] = entry
+    return files
 
 
 def _script_environment(
