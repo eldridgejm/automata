@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import jinja2
 
+from ._status import artifact_state
 from .exceptions import Error
 from .hooks import WebsiteInputs
 from .util.resolution import local_time
@@ -70,19 +71,10 @@ def _check_materials(
     for collection_key, collection in discovered.collections.items():
         for publication_key, publication in collection.publications.items():
             for artifact_key, artifact in publication.artifacts.items():
-                released = (
-                    artifact.release_time is None
-                    or local_time(artifact.release_time) <= current_time
-                )
-                path = artifact.workdir / artifact.path
-                if (
-                    released
-                    and artifact.ready
-                    and artifact.recipe is None
-                    and not artifact.missing_ok
-                    and not path.exists()
-                ):
+                missing = artifact_state(artifact, current_time) == "missing"
+                if missing and not artifact.missing_ok:
                     key = f"{collection_key}/{publication_key}/{artifact_key}"
+                    path = artifact.workdir / artifact.path
                     problems.append(
                         Problem(
                             "materials",
@@ -95,8 +87,9 @@ def _check_materials(
 
 # pages ================================================================================
 
-# the page syntax, as rendering uses it (see website._render._interpolate)
-_PAGE_ENVIRONMENT = jinja2.Environment(
+# the syntax of pages and templates, as rendering uses it (see
+# website._render._interpolate)
+_ENVIRONMENT = jinja2.Environment(
     variable_start_string="${",
     variable_end_string="}",
     block_start_string="{%",
@@ -148,7 +141,7 @@ def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
         return Problem("pages", f"{path}: {e}")
 
     try:
-        _PAGE_ENVIRONMENT.parse(content)
+        _ENVIRONMENT.parse(content)
     except jinja2.TemplateSyntaxError as e:
         # lines before the content (the frontmatter), so lines are the file's
         offset = page.content[: len(page.content) - len(content)].count("\n")
@@ -161,16 +154,10 @@ def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
 
 def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
     """Syntax errors in the templates the theme and extensions provide."""
-    environment = jinja2.Environment(
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    )
     problems = []
     for name in sorted(inputs.templates):
         try:
-            environment.parse(inputs.templates[name])
+            _ENVIRONMENT.parse(inputs.templates[name])
         except jinja2.TemplateSyntaxError as e:
             problems.append(
                 Problem("templates", f"template {name}, line {e.lineno}: {e.message}")
@@ -183,13 +170,11 @@ def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
 
 def _check_publish(project: Automata) -> list[Problem]:
     """Problems in the publish targets: their shape and strategy."""
-    from ._automata import _check_publish_target
-
     publishers = project._publishers()
     problems = []
     for name, entry in project.config.publish.items():
         try:
-            _check_publish_target(name, entry)
+            check_publish_target(name, entry)
         except Error as e:
             problems.append(Problem("publish", str(e)))
             continue
@@ -204,3 +189,22 @@ def _check_publish(project: Automata) -> list[Problem]:
                 )
             )
     return problems
+
+
+def check_publish_target(name: str, entry: Any) -> None:
+    """Check the shape of one publish target, naming it in any error."""
+    where = f"publish.{name}"
+    if not isinstance(entry, dict):
+        raise Error(
+            f'{where} must be a mapping with "strategy" and "config" keys, not '
+            f"{entry!r}."
+        )
+    for key in entry:
+        if key not in ("strategy", "config"):
+            raise Error(
+                f'{where} has unknown key "{key}" (expected "strategy" and "config").'
+            )
+    if not isinstance(entry.get("strategy"), str):
+        raise Error(f'{where} must have a "strategy" (e.g. gh-pages or rsync).')
+    if not isinstance(entry.get("config", {}), dict):
+        raise Error(f"{where}.config must be a mapping.")

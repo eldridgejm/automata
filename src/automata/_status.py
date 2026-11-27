@@ -109,8 +109,9 @@ def _iso(value: datetime.datetime | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
-def _state(artifact: UnbuiltArtifact, current_time: datetime.datetime) -> str:
-    """The state of an artifact (see :class:`ArtifactStatus`)."""
+def artifact_state(artifact: UnbuiltArtifact, current_time: datetime.datetime) -> str:
+    """The state of an artifact as of *current_time*, a naive local time (see
+    :class:`ArtifactStatus`)."""
     release_time = artifact.release_time
     if release_time is not None and local_time(release_time) > current_time:
         return "scheduled"
@@ -131,7 +132,7 @@ def make_status(
             collection=collection_key,
             publication=publication_key,
             artifact=artifact_key,
-            state=_state(artifact, current_time),
+            state=artifact_state(artifact, current_time),
             release_time=(
                 None
                 if artifact.release_time is None

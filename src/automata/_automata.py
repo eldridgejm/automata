@@ -6,6 +6,7 @@ import functools
 import re
 import shutil
 import tempfile
+import webbrowser
 import zipfile
 import zoneinfo
 from collections.abc import Callable, Sequence
@@ -14,8 +15,9 @@ from typing import Any, ParamSpec, TypeVar, cast
 
 from . import constants, materials
 from ._calendar import Calendar, make_calendar
-from ._check import Problem, run_checks
+from ._check import Problem, check_publish_target, run_checks
 from ._init import create_project
+from ._serve import serve as _serve
 from ._status import Status, make_status
 from .config import (
     CONFIGURATION_FILENAME,
@@ -254,12 +256,8 @@ class Automata:
             return
 
         for entry in build_dir.iterdir():
-            if entry.name.startswith("."):
-                continue
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry)
-            else:
-                entry.unlink()
+            if not entry.name.startswith("."):
+                _remove(entry)
 
     def serve(
         self,
@@ -302,11 +300,7 @@ class Automata:
             If the port is in use.
 
         """
-        import webbrowser
-
-        from ._serve import serve
-
-        serve(
+        _serve(
             self.path,
             port,
             current_time,
@@ -430,7 +424,7 @@ class Automata:
             raise Error("No 'publish' entries found in automata.yaml.")
 
         for name, entry in self.config.publish.items():
-            _check_publish_target(name, entry)
+            check_publish_target(name, entry)
 
         if target is not None:
             if target not in self.config.publish:
@@ -664,10 +658,8 @@ class Automata:
 
     def _publishers(self) -> dict[str, Any]:
         """The publish strategies: the built-in ones, and those extensions add."""
-        from . import publish as publish_module
-
         registry = self.hooks.on_register_publishers(
-            PublisherRegistryArgs(publishers=publish_module.registry.all())
+            PublisherRegistryArgs(publishers=publish_registry.all())
         )
         return registry.publishers
 
@@ -848,10 +840,7 @@ class Automata:
         if not as_zip:
             if path.is_dir():
                 for entry in path.iterdir():
-                    if entry.is_dir() and not entry.is_symlink():
-                        shutil.rmtree(entry)
-                    else:
-                        entry.unlink()
+                    _remove(entry)
             self.export_materials(built, to=path)
             return path
 
@@ -990,6 +979,15 @@ class Automata:
         )
 
 
+def _remove(entry: Path) -> None:
+    """Delete *entry*: a directory, with everything in it, or a file or symlink
+    (but not what it links to)."""
+    if entry.is_dir() and not entry.is_symlink():
+        shutil.rmtree(entry)
+    else:
+        entry.unlink()
+
+
 def _holds_materials(directory: Path, exported: Path) -> bool:
     """Whether *directory* contains a collection.yaml or publication.yaml.
 
@@ -1026,22 +1024,3 @@ def _check_archive_directory(path: Path, project_directory: Path) -> None:
             f'Refusing to archive to "{path}": {problem}. Archive to an empty or '
             "new directory, or to a .zip."
         )
-
-
-def _check_publish_target(name: str, entry: Any) -> None:
-    """Check the shape of one publish target, naming it in any error."""
-    where = f"publish.{name}"
-    if not isinstance(entry, dict):
-        raise Error(
-            f'{where} must be a mapping with "strategy" and "config" keys, not '
-            f"{entry!r}."
-        )
-    for key in entry:
-        if key not in ("strategy", "config"):
-            raise Error(
-                f'{where} has unknown key "{key}" (expected "strategy" and "config").'
-            )
-    if not isinstance(entry.get("strategy"), str):
-        raise Error(f'{where} must have a "strategy" (e.g. gh-pages or rsync).')
-    if not isinstance(entry.get("config", {}), dict):
-        raise Error(f"{where}.config must be a mapping.")
