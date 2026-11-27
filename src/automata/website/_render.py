@@ -307,47 +307,6 @@ class _BoundElement:
             ) from e
 
 
-def _create_render_context(
-    materials: Universe[ExportedArtifact],
-    url_for: Callable[[str], str],
-    current_time: datetime.datetime,
-    vars: dict[str, Any],
-    base_path: str,
-    elements: dict[str, type],
-    jinja_environment: jinja2.Environment,
-    element_configs: dict[str, smartconfig.types.Configuration],
-    theme: Extension | None,
-    extensions: dict[str, Extension],
-    config_source_map: SourceMap | None = None,
-    course: dict[str, Any] | None = None,
-    element_configs_resolved: bool = False,
-) -> RenderContext:
-    """Create the render context with elements bound."""
-    context = RenderContext(
-        materials=materials,
-        url_for=url_for,
-        current_time=current_time,
-        vars=vars,
-        course=course if course is not None else {},
-        base_path=base_path,
-        theme=theme,
-        extensions=extensions,
-    )
-
-    context.elements = {
-        name: _BoundElement(
-            name,
-            element(jinja_environment, context),
-            element_configs.get(name),
-            config_source_map,
-            element_configs_resolved,
-        )
-        for name, element in elements.items()
-    }
-
-    return context
-
-
 def _copy_materials_to_build(
     materials_directory: pathlib.Path,
     build_directory: pathlib.Path,
@@ -633,21 +592,28 @@ def render(
             url_for = _create_url_for(page_base_path)
             page_materials = copy.deepcopy(materials)
             _fix_artifact_paths(page_materials, url_for)
-            contexts[page_base_path] = _create_render_context(
-                page_materials,
-                url_for,
-                current_time,
-                vars,
-                page_base_path,
-                inputs.elements,
-                jinja_environment,
-                element_configs,
-                theme,
-                all_extensions(loaded),
-                config_source_map,
-                course=course,
-                element_configs_resolved=element_configs_resolved,
+            context = RenderContext(
+                materials=page_materials,
+                url_for=url_for,
+                current_time=current_time,
+                vars=vars,
+                course=course if course is not None else {},
+                base_path=page_base_path,
+                theme=theme,
+                extensions=all_extensions(loaded),
             )
+            # the elements are bound to the context they are in
+            context.elements = {
+                name: _BoundElement(
+                    name,
+                    element(jinja_environment, context),
+                    element_configs.get(name),
+                    config_source_map,
+                    element_configs_resolved,
+                )
+                for name, element in inputs.elements.items()
+            }
+            contexts[page_base_path] = context
         return contexts[page_base_path]
 
     # process pages and static content
