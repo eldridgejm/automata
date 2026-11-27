@@ -2,7 +2,7 @@
 
 import datetime
 from dataclasses import dataclass
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 import smartconfig
 
@@ -13,16 +13,6 @@ from automata.util.resolution import TemplateError, evaluate_template
 from automata.website import RenderContext, TemplateElement, evaluate, template_field
 
 from ._common import get_collection
-
-# helpers ==============================================================================
-
-T = TypeVar("T")
-
-
-def flatten(list_of_lists: list[list[T]]) -> list[T]:
-    """Flatten a list of lists into a single list."""
-    return [item for sublist in list_of_lists for item in sublist]
-
 
 # schemas ==============================================================================
 
@@ -500,18 +490,16 @@ def make_activities(
 
     # the errors here are TemplateErrors, whose keypaths are already the
     # templates' own, so they are not prefixed
-    primary_activities = flatten(
-        [
-            make_activities_from_collection_config(entry, context)
-            for entry in config["primary_activity_collections"]
-        ]
-    )
-    secondary_activities = flatten(
-        [
-            make_activities_from_collection_config(entry, context)
-            for entry in config["secondary_activity_collections"]
-        ]
-    )
+    primary_activities = [
+        activity
+        for entry in config["primary_activity_collections"]
+        for activity in make_activities_from_collection_config(entry, context)
+    ]
+    secondary_activities = [
+        activity
+        for entry in config["secondary_activity_collections"]
+        for activity in make_activities_from_collection_config(entry, context)
+    ]
     # each list of extra activities is one template, evaluated once
     primary_activities += [
         make_activity(entry)
@@ -522,25 +510,17 @@ def make_activities(
         for entry in evaluate(config["extra_secondary_activities"], context)
     ]
 
-    week_to_primary_activities = automata.util.weeks.place_into_display_weeks(
-        primary_activities,
-        weeks,
-        current_date=context.current_time.date(),
-        start_displaying_on=lambda a: a.start_displaying_on,
-        week_range_start=lambda a: a.week_range_start,
-        week_range_end=lambda a: a.week_range_end,
-    )
+    def place(activities: list[Activity]) -> dict[int | None, list[Activity]]:
+        return automata.util.weeks.place_into_display_weeks(
+            activities,
+            weeks,
+            current_date=context.current_time.date(),
+            start_displaying_on=lambda a: a.start_displaying_on,
+            week_range_start=lambda a: a.week_range_start,
+            week_range_end=lambda a: a.week_range_end,
+        )
 
-    week_to_secondary_activities = automata.util.weeks.place_into_display_weeks(
-        secondary_activities,
-        weeks,
-        current_date=context.current_time.date(),
-        start_displaying_on=lambda a: a.start_displaying_on,
-        week_range_start=lambda a: a.week_range_start,
-        week_range_end=lambda a: a.week_range_end,
-    )
-
-    return week_to_primary_activities, week_to_secondary_activities
+    return place(primary_activities), place(secondary_activities)
 
 
 # make_events() ========================================================================
