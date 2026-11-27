@@ -18,8 +18,6 @@ import smartconfig.stdlib.datetime
 from ..exceptions import Error
 from .yaml import Located, SourceMap, parse_yaml_with_source_map
 
-T = typing.TypeVar("T")
-
 
 class TemplateError(smartconfig.exceptions.ResolutionError):
     """An error evaluating a template.
@@ -355,7 +353,7 @@ def _parse_date(value: str) -> datetime.date | datetime.datetime:
         ) from None
 
 
-def _smarten(
+def _smarten[T](
     convert: typing.Callable[[typing.Any], T],
 ) -> typing.Callable[[typing.Any], T]:
     """*convert*, but reading strings with :func:`_parse_date` first.

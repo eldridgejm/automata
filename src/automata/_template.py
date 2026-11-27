@@ -10,7 +10,7 @@ import jinja2
 
 from .exceptions import Error
 from .util.undefined import StrictUndefined
-from .website._render import _NamedDictLoader, _template_line
+from .website._render import NamedDictLoader, template_line
 
 
 def _environment(name: str, source: str) -> jinja2.Environment:
@@ -22,7 +22,7 @@ def _environment(name: str, source: str) -> jinja2.Environment:
     trailing newline is kept.
     """
     return jinja2.Environment(
-        loader=_NamedDictLoader({name: source}),
+        loader=NamedDictLoader({name: source}),
         # automata's own copy, since smartconfig 0.6.0 no longer exports one
         undefined=StrictUndefined,
         variable_start_string="${",
@@ -69,5 +69,5 @@ def render_publication_template(
 
 def _where(error: Exception, name: str) -> str:
     """``FILE:LINE`` of the template *name* at which *error* was raised."""
-    located = _template_line(error.__traceback__, {name})
+    located = template_line(error.__traceback__, {name})
     return f"{name}:{located[1]}" if located else name

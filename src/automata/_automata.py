@@ -11,7 +11,7 @@ import zipfile
 import zoneinfo
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, ParamSpec, TypeVar, cast
+from typing import Any, cast
 
 from . import constants, materials
 from ._calendar import Calendar, make_calendar
@@ -52,18 +52,13 @@ from .util.yaml import SourceMap
 from .website import element_schemas, load_content_directory
 from .website import render as _website_render
 
-_P = ParamSpec("_P")
-_R = TypeVar("_R")
 
-
-def _in_course_time(
-    method: Callable[_P, _R],
-) -> Callable[_P, _R]:
+def _in_course_time[**P, R](method: Callable[P, R]) -> Callable[P, R]:
     """Run an Automata method with times read and compared in the course's time
     zone (see :func:`automata.util.resolution.times_in`)."""
 
     @functools.wraps(method)
-    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
         self = cast("Automata", args[0])
         with times_in(self.timezone):
             return method(*args, **kwargs)

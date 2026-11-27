@@ -4,6 +4,7 @@ import dataclasses
 import json
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, get_origin, get_type_hints
 
 from ..exceptions import Error
@@ -24,7 +25,7 @@ def run_shell_hook(
     payload: str,
     *,
     description: str,
-    cwd: str | None = None,
+    cwd: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> None:
     """Run a hook's shell command, piping *payload* to it on stdin.
