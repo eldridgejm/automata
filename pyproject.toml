@@ -16,9 +16,8 @@ dependencies = [
     "ruamel.yaml",
     "jinja2",
     "mistune",
-    # nested templates need smartconfig 0.6.1, which is not released yet; see
-    # [tool.uv.sources]. Once it is: "smartconfig @ git+https://github.com/eldridgejm/smartconfig.git@0.6.1"
-    "smartconfig>=0.6.1",
+    # nested templates need smartconfig 0.6.1
+    "smartconfig @ git+https://github.com/eldridgejm/smartconfig.git@0.6.1",
     "typer",
     "fpdf2>=2.8.5",
     "rich>=14.2.0",
@@ -37,11 +36,6 @@ dev = [
     "pytest-cov>=7.0.0",
     "beautifulsoup4",
 ]
-
-# TEMPORARY: smartconfig 0.6.1 (nested templates) from its local worktree, until
-# it is released. Remove this table and pin the release in the dependencies.
-[tool.uv.sources]
-smartconfig = { path = "/Users/eldridge/workbench/smartconfig/.claude/worktrees/nested-templates", editable = true }
 
 [tool.hatch.metadata]
 allow-direct-references = true
