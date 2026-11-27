@@ -83,11 +83,12 @@ The primary interface is the ``Automata`` class.
             contains the project or content directory, lies inside the content
             directory, or contains an ``automata.yaml`` file.
 
-    .. method:: serve(port=8000, current_time=None, verbose=False, echo=print, open_browser=True)
+    .. method:: serve(port=8000, current_time=None, verbose=False, echo=print, open_browser=True, jobs=None)
 
         Build the site, serve it at ``http://127.0.0.1:PORT`` (opening it in
         the default browser, if *open_browser*), and rebuild it
-        when files change, until interrupted (with Ctrl-C). See
+        when files change, until interrupted (with Ctrl-C). *jobs*, if
+        given, overrides ``build.jobs`` in every build. See
         ``automata serve`` in :doc:`cli`.
 
         :raises automata.exceptions.Error: If the port is in use.
@@ -132,7 +133,10 @@ The primary interface is the ``Automata`` class.
             ``datetime.now()``.
         :type current_time: datetime or None
         :param kwargs: Additional arguments passed to ``materials.build()``
-            (e.g., ``ignore_release_time=True``, ``ignore_ready=True``).
+            (e.g., ``ignore_release_time=True``, ``ignore_ready=True``, or
+            ``jobs``, how many recipes run at once, which defaults to
+            ``config.build.jobs``: set that to change it for every method
+            that builds the materials).
         :returns: The built materials universe.
         :rtype: Universe[BuiltArtifact]
 

@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from textwrap import dedent, indent
@@ -91,6 +92,136 @@ def test_init_initializes_hooks(project_dir):
     assert a.hooks is not None
 
 
+# preparing to publish while building ==================================================
+
+
+def _record_preparing_publishes(project):
+    """Register a 'recording' strategy that prepares before the build (as git
+    fetches its branch); return its log. Each preparation is a context manager
+    whose exit is logged as "close"."""
+    log = []
+    build_directory = project.path / "_build"
+
+    @contextlib.contextmanager
+    def prepare(config, project_dir, *, dry_run=False):
+        log.append(("prepare", config["label"], dry_run, build_directory.exists()))
+        try:
+            yield f"prepared {config['label']}"
+        finally:
+            log.append(("close", config["label"]))
+
+    def recording(build_dir, config, project_dir, *, dry_run=False, prepared=None):
+        log.append(("publish", config["label"], dry_run, prepared))
+        return []
+
+    recording.prepare = prepare  # type: ignore[attr-defined]
+
+    @project.hooks.on_register_publishers.register()
+    def add_recording(args):
+        args.publishers["recording"] = recording
+        return args
+
+    @project.hooks.on_publish_pre.register()
+    def pre(args):
+        log.append(("pre", args.strategy))
+
+    @project.hooks.on_publish_post.register()
+    def post(args):
+        log.append(("post", args.strategy))
+
+    return log
+
+
+def test_publish_prepares_every_target_before_building(project_dir):
+    # given
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    # when
+    project.publish()
+
+    # then: both are prepared before the build (which makes _build), each is
+    # published with its preparation between the publish hooks, and each
+    # preparation is closed at the end
+    assert log == [
+        ("prepare", "one", False, False),
+        ("prepare", "two", False, False),
+        ("pre", "recording"),
+        ("publish", "one", False, "prepared one"),
+        ("post", "recording"),
+        ("pre", "recording"),
+        ("publish", "two", False, "prepared two"),
+        ("post", "recording"),
+        ("close", "two"),
+        ("close", "one"),
+    ]
+
+
+def test_a_dry_run_prepares_for_a_dry_run(project_dir):
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    project.publish("second", dry_run=True)
+
+    assert log == [
+        ("prepare", "two", True, False),
+        ("publish", "two", True, "prepared two"),
+        ("close", "two"),
+    ]
+
+
+def test_a_failed_build_closes_the_preparations_and_reports_the_build_error(
+    project_dir,
+):
+    # given: a build that fails
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+
+    @project.hooks.on_render_pre.register()
+    def fail(args):
+        raise Error("the build broke")
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish()
+
+    # then: nothing is published, and every preparation is closed
+    assert str(excinfo.value) == "the build broke"
+    assert log == [
+        ("prepare", "one", False, False),
+        ("prepare", "two", False, False),
+        ("close", "two"),
+        ("close", "one"),
+    ]
+
+
+def test_a_failed_preparation_closes_the_ones_before_it(project_dir):
+    # given: the second target's preparation fails (e.g. its config is wrong)
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = _record_preparing_publishes(project)
+    prepare = project._publishers()["recording"].prepare
+
+    def failing_for_two(config, project_dir, *, dry_run=False):
+        if config["label"] == "two":
+            raise Error("two is misconfigured")
+        return prepare(config, project_dir, dry_run=dry_run)
+
+    project._publishers()["recording"].prepare = failing_for_two
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish()
+
+    # then: before building
+    assert str(excinfo.value) == "two is misconfigured"
+    assert log == [("prepare", "one", False, False), ("close", "one")]
+    assert not (project_dir / "_build").exists()
+
+
 # discover() ===========================================================================
 
 
@@ -110,6 +241,45 @@ def test_build_materials_returns_built_universe(project_dir):
     built = a.build_materials(discovered, ignore_release_time=True, ignore_ready=True)
     assert isinstance(built, Universe)
     assert "homeworks" in built.collections
+
+
+def _recording_run(project_dir):
+    """A fake recipe runner, recording the keyword arguments of each call."""
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(kwargs)
+        (project_dir / "homeworks" / "hw01" / "homework.pdf").touch()
+        return subprocess.CompletedProcess(cmd, 0, b"")
+
+    return run, calls
+
+
+@pytest.mark.parametrize("jobs, live", [(1, True), (2, False)])
+def test_build_materials_runs_as_many_recipes_at_once_as_build_jobs(
+    project_dir, jobs, live
+):
+    # given: (with verbose, a recipe's output goes straight to the terminal
+    # only when one runs at a time)
+    a = Automata(project_dir)
+    a.config.build.jobs = jobs
+    run, calls = _recording_run(project_dir)
+
+    # when
+    a.build_materials(a.discover(), verbose=True, run=run)
+
+    # then
+    assert ("stdout" not in calls[0]) == live
+
+
+def test_build_materials_jobs_overrides_build_jobs(project_dir):
+    a = Automata(project_dir)
+    a.config.build.jobs = 4
+    run, calls = _recording_run(project_dir)
+
+    a.build_materials(a.discover(), verbose=True, run=run, jobs=1)
+
+    assert "stdout" not in calls[0]
 
 
 # export_materials() ===================================================================

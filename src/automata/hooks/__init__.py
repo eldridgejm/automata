@@ -2,9 +2,11 @@
 
 from ._definitions import (
     BuildArtifactHookArgs,
+    BuildArtifactRecipeDoneHookArgs,
     BuildArtifactSuccessHookArgs,
     BuildHooks,
     BuildMaterialsNodeHookArgs,
+    BuildWaitingHookArgs,
     DiscoverHookArgs,
     DiscoverHooks,
     ExportCopyHookArgs,
@@ -28,6 +30,8 @@ __all__ = [
     "BuildArtifactHookArgs",
     "BuildHooks",
     "BuildMaterialsNodeHookArgs",
+    "BuildWaitingHookArgs",
+    "BuildArtifactRecipeDoneHookArgs",
     "BuildArtifactSuccessHookArgs",
     "DiscoverHookArgs",
     "DiscoverHooks",

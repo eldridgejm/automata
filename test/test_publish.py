@@ -2,14 +2,18 @@
 
 import contextlib
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
 from automata.exceptions import Error
 from automata.publish import Change, PublishResult, registry
+from automata.publish._gh_pages import prepare as gh_pages_prepare
 from automata.publish._gh_pages import publish as gh_pages_publish
 from automata.publish._gh_pages import repository_url
+from automata.publish._git import Checkout
+from automata.publish._git import prepare as git_prepare
 from automata.publish._git import publish as git_publish
 from automata.publish._rsync import publish as rsync_publish
 
@@ -598,6 +602,172 @@ def test_a_publish_works_with_a_remote_that_serves_only_whole_fetches(git_projec
     ]
     gh_pages_publish(build_dir, {}, project)
     assert _git("show", "gh-pages:index.html", cwd=remote) == "<h1>Updated</h1>"
+
+
+# preparing: fetching the branch while the site builds ================================
+
+
+@pytest.mark.integration
+def test_a_prepared_publish_pushes_the_site_built_after_the_fetch(git_project):
+    # given: the branch is fetched before the site is (re)built
+    project, build_dir, remote = git_project
+    gh_pages_publish(build_dir, {}, project)
+    with gh_pages_prepare({}, project) as prepared:
+        (build_dir / "index.html").write_text("<h1>Rebuilt</h1>")
+        (build_dir / "materials" / "hw01.pdf").unlink()
+
+        # when
+        changes = gh_pages_publish(build_dir, {}, project, prepared=prepared)
+
+    # then
+    assert changes == [
+        Change("modified", "index.html"),
+        Change("deleted", "materials/hw01.pdf"),
+    ]
+    assert _branch_files(remote, "gh-pages") == ["index.html"]
+    assert _branch_commits(remote, "gh-pages") == 2
+
+
+@pytest.mark.integration
+def test_a_prepared_dry_run_reports_changes_and_pushes_nothing(git_project, tmp_path):
+    project, build_dir, remote = git_project
+    config = {"url": str(remote), "branch": "site"}
+
+    with git_prepare(config, project, dry_run=True) as prepared:
+        changes = git_publish(
+            build_dir, config, project, dry_run=True, prepared=prepared
+        )
+
+    assert changes == [
+        Change("added", "index.html"),
+        Change("added", "materials/hw01.pdf"),
+    ]
+    assert _git("branch", "--list", cwd=remote) == ""
+
+
+@pytest.mark.integration
+def test_closing_a_preparation_removes_its_repository(git_project):
+    project, build_dir, remote = git_project
+    gh_pages_publish(build_dir, {}, project)
+
+    with gh_pages_prepare({}, project, dry_run=True) as prepared:
+        directory = prepared.directory
+        prepared.wait()
+        assert (directory / ".git").is_dir()
+
+    assert not directory.exists()
+
+
+class _SlowLsRemote:
+    """Runs commands with subprocess.Popen, but runs `git ls-remote` as a
+    `sleep` that would take a minute (a fetch stuck on the network)."""
+
+    def __init__(self):
+        self.processes = []
+
+    def __call__(self, args, **kwargs):
+        if "ls-remote" in args:
+            args = ["sleep", "60"]
+        process = subprocess.Popen(args, **kwargs)
+        self.processes.append(process)
+        return process
+
+
+@pytest.mark.integration
+def test_closing_a_preparation_stops_its_fetch_at_once(git_project):
+    # given: a fetch in progress
+    project, build_dir, remote = git_project
+    popen = _SlowLsRemote()
+    checkout = Checkout(str(remote), "the remote", "gh-pages", "gh-pages", popen=popen)
+    while len(popen.processes) < 3:  # git init, git remote add, the sleep
+        time.sleep(0.01)
+
+    # when
+    started = time.monotonic()
+    checkout.close()
+
+    # then: the fetch is stopped (not waited for), and nothing is left behind
+    assert time.monotonic() - started < 10
+    assert all(process.poll() is not None for process in popen.processes)
+    assert not checkout.directory.exists()
+
+
+@pytest.mark.integration
+def test_a_prepared_publish_says_when_the_remote_cannot_be_read(git_project):
+    # given: preparing doesn't fail at once when the remote can't be read
+    project, build_dir, remote = git_project
+    _git("remote", "set-url", "origin", str(remote.parent / "missing.git"), cwd=project)
+
+    with gh_pages_prepare({}, project) as prepared:
+        # when / then: publishing fails as it would unprepared, without pushing
+        with pytest.raises(Error) as excinfo:
+            gh_pages_publish(build_dir, {}, project, prepared=prepared)
+
+    message = str(excinfo.value)
+    assert 'could not read branch "gh-pages"' in message
+    assert "push" not in message
+
+
+def test_preparing_checks_the_config_at_once(tmp_path):
+    with pytest.raises(Error) as excinfo:
+        git_prepare({}, tmp_path)
+
+    assert 'needs a "branch"' in str(excinfo.value)
+
+
+@pytest.mark.integration
+def test_preparing_checks_the_git_identity_at_once(git_project, tmp_path, monkeypatch):
+    project, build_dir, remote = git_project
+    _git("config", "--unset", "user.name", cwd=project)
+    empty = tmp_path / "empty-gitconfig"
+    empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("GIT_COMMITTER_NAME", raising=False)
+
+    with pytest.raises(Error) as excinfo:
+        gh_pages_prepare({}, project)
+
+    assert "user_name" in str(excinfo.value)
+
+
+@pytest.mark.integration
+def test_a_publish_does_not_replace_commits_pushed_since_its_fetch(git_project):
+    # given: the branch moves after it was fetched
+    project, build_dir, remote = git_project
+    gh_pages_publish(build_dir, {}, project)
+    with gh_pages_prepare({}, project) as prepared:
+        prepared.wait()
+        (build_dir / "index.html").write_text("<h1>Someone else's</h1>")
+        gh_pages_publish(build_dir, {}, project)
+        (build_dir / "index.html").write_text("<h1>Ours</h1>")
+
+        # when / then
+        with pytest.raises(Error):
+            gh_pages_publish(build_dir, {}, project, prepared=prepared)
+
+    # then: their commit is still there
+    assert _branch_commits(remote, "gh-pages") == 2
+    assert _git("show", "gh-pages:index.html", cwd=remote) == (
+        "<h1>Someone else's</h1>"
+    )
+
+
+@pytest.mark.integration
+def test_a_publish_does_not_replace_a_branch_made_since_it_found_none(git_project):
+    # given: the branch is made after preparing found that it didn't exist
+    project, build_dir, remote = git_project
+    with gh_pages_prepare({}, project) as prepared:
+        prepared.wait()
+        gh_pages_publish(build_dir, {}, project)
+        (build_dir / "index.html").write_text("<h1>Ours</h1>")
+
+        # when / then: an orphan would replace its history
+        with pytest.raises(Error):
+            gh_pages_publish(build_dir, {}, project, prepared=prepared)
+
+    assert _branch_commits(remote, "gh-pages") == 1
+    assert _git("show", "gh-pages:index.html", cwd=remote) == "<h1>Home</h1>"
 
 
 def test_a_publish_result_as_a_dict():

@@ -411,7 +411,9 @@ def test_missing_file_without_a_recipe_names_the_artifact(temporary_course):
     assert "does not exist" in message
 
 
-def test_verbose_build_streams_output_instead_of_capturing_it(temporary_course):
+def test_verbose_serial_build_streams_output_instead_of_capturing_it(
+    temporary_course,
+):
     # given: a fake runner that records how it was asked to run the recipe
     universe = _failing_course(temporary_course, "make homework.pdf")
     calls = []
@@ -422,7 +424,7 @@ def test_verbose_build_streams_output_instead_of_capturing_it(temporary_course):
 
     # when
     with raises(automata.materials.exceptions.BuildError) as exc_info:
-        automata.materials.build(universe, verbose=True, run=run)
+        automata.materials.build(universe, verbose=True, jobs=1, run=run)
 
     # then: output was not captured, and the message points to it
     assert "stdout" not in calls[0]

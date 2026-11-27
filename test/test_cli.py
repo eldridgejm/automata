@@ -114,12 +114,113 @@ def test_build_summarizes_the_artifacts(project):
 def test_verbose_build_says_which_recipe_each_output_is_from(project):
     _recipes_project(project)
 
-    result = _invoke("build", "--verbose")
+    result = _invoke("build", "--verbose", "--jobs", "1")
 
     assert "Running the recipe for notes/01-intro/notes.pdf" in result.output
     assert (
         "  in working directory: notes/01-intro\n  $ touch notes.pdf" in result.output
     )
+
+
+def _chatty_project(project):
+    """Add a publication whose recipe prints something."""
+    pub = project / "notes" / "01-intro"
+    pub.mkdir(parents=True)
+    (project / "notes" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts: [notes.pdf]\n"
+    )
+    (pub / "publication.yaml").write_text(
+        "metadata: {}\nartifacts:\n"
+        "  notes.pdf:\n    recipe: echo making notes; touch notes.pdf\n"
+    )
+
+
+def test_verbose_parallel_build_names_each_recipe_just_before_its_output(project):
+    _chatty_project(project)
+
+    result = _invoke("build", "--verbose", "--jobs", "2")
+
+    assert (
+        "▶ Ran the recipe for notes/01-intro/notes.pdf\n"
+        "  in working directory: notes/01-intro\n"
+        "  $ echo making notes; touch notes.pdf\n"
+        "making notes\n"
+    ) in result.output
+
+
+def test_after_a_failure_build_says_it_is_waiting_for_the_recipes_running(project):
+    # given: a recipe that fails while another is running
+    for name, recipe in [
+        ("01-slow", "sleep 0.5; touch notes.pdf"),
+        ("02-bad", "exit 1"),
+    ]:
+        pub = project / "notes" / name
+        pub.mkdir(parents=True)
+        (pub / "publication.yaml").write_text(
+            f"metadata: {{}}\nartifacts:\n  notes.pdf:\n    recipe: {recipe}\n"
+        )
+    (project / "notes" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts: [notes.pdf]\n"
+    )
+
+    # when
+    result = runner.invoke(app, ["build", "--jobs", "2"])
+
+    # then
+    assert result.exit_code == 1
+    assert (
+        "A recipe failed: waiting for 1 recipe still running to finish "
+        "(notes/01-slow/notes.pdf)…"
+    ) in result.output
+    assert "Building notes/02-bad/notes.pdf failed" in result.output
+
+
+def _set_build_jobs(project, jobs):
+    config = project / "automata.yaml"
+    config.write_text(config.read_text() + f"\nbuild:\n  jobs: {jobs}\n")
+
+
+@pytest.mark.parametrize(
+    "config_jobs, options, verb",
+    [
+        (None, [], "Ran"),
+        (1, [], "Running"),
+        (1, ["--jobs", "2"], "Ran"),
+        (4, ["-j", "1"], "Running"),
+    ],
+)
+def test_jobs_comes_from_build_jobs_and_the_jobs_option_overrides_it(
+    project, config_jobs, options, verb
+):
+    # given: (with --verbose, a recipe is named as it starts only when the
+    # materials are built one at a time)
+    _chatty_project(project)
+    if config_jobs is not None:
+        _set_build_jobs(project, config_jobs)
+
+    # when
+    result = _invoke("build", "--verbose", *options)
+
+    # then
+    assert f"▶ {verb} the recipe for notes/01-intro/notes.pdf" in result.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["build"],
+        ["publish", "--dry-run"],
+        ["serve"],
+        ["archive"],
+        ["pipeline", "build-materials"],
+        ["pipeline", "export-materials"],
+    ],
+)
+def test_the_commands_that_build_take_jobs(project, command):
+    result = runner.invoke(app, [*command, "--jobs", "0"])
+
+    assert result.exit_code == 2
+    assert "--jobs" in result.output
 
 
 def test_verbose_build_says_which_artifacts_were_skipped(project):
@@ -1360,7 +1461,7 @@ def test_build_progress_is_colorful_on_a_terminal(project):
     output = console.file.getvalue()
     assert "\x1b[" in output  # styled
     assert "✓ Built 2 artifacts (1 by its recipe)." in _strip_ansi(output)
-    assert "▶ Running the recipe for notes/01-intro/notes.pdf" in _strip_ansi(output)
+    assert "▶ Ran the recipe for notes/01-intro/notes.pdf" in _strip_ansi(output)
 
 
 def _strip_ansi(text):

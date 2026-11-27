@@ -88,10 +88,43 @@ def test_read_config_applies_defaults(tmp_path: Path) -> None:
     # no directories are ignored
     assert config.ignore == []
 
+    # recipes run one per CPU
+    assert config.build.jobs is None
+
     # Other website defaults
     assert config.website.materials_directory_name == "materials"
     assert config.website.no_render_suffix == ".no_render"
     assert config.website.base_path == "/"
+
+
+_MINIMAL = """
+course:
+  name: Test
+  title: Test Course
+  term: Fall 2025
+  first_week_start: 2025-01-06
+  timezone: America/Los_Angeles
+website:
+  theme: "default"
+  content_directory: "./content"
+  build_directory: "./build"
+"""
+
+
+def test_read_config_reads_build_jobs(tmp_path: Path) -> None:
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(_MINIMAL + "build:\n  jobs: 1\n")
+
+    assert read_config(config_file).build.jobs == 1
+
+
+@pytest.mark.parametrize("jobs", ["0", "-2"])
+def test_build_jobs_must_be_at_least_one(tmp_path: Path, jobs: str) -> None:
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text(_MINIMAL + f"build:\n  jobs: {jobs}\n")
+
+    with pytest.raises(exceptions.Error, match="build.jobs must be at least 1"):
+        read_config(config_file)
 
 
 def test_read_config_raises_on_missing_file(tmp_path: Path) -> None:

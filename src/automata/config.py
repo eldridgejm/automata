@@ -183,6 +183,25 @@ def course_week_number(
 
 
 @dataclasses.dataclass
+class BuildConfig:
+    """How the materials are built."""
+
+    # how many recipes to run at once; by default (None), one per CPU. Those
+    # of one publication still run one at a time. 1 builds the materials one
+    # at a time, in order. (automata's --jobs option overrides it.)
+    jobs: int | None = None
+
+
+BUILD_SCHEMA: smartconfig.types.Schema = {
+    "type": "dict",
+    "optional_keys": {
+        "jobs": {"type": "integer", "nullable": True, "default": None},
+    },
+    "default": {},
+}
+
+
+@dataclasses.dataclass
 class Config:
     """Top-level configuration for automata."""
 
@@ -213,6 +232,8 @@ class Config:
     # calendar section (CALENDAR_SCHEMA's default), so that automata calendar
     # can say so
     calendar: dict[str, Any] | None = None
+    # how the materials are built
+    build: BuildConfig = dataclasses.field(default_factory=BuildConfig)
     # directories not searched for materials (nor watched by automata serve):
     # paths relative to the project, which may be globs (e.g. "past-*")
     ignore: list[str] = dataclasses.field(default_factory=list)
@@ -225,6 +246,7 @@ class Config:
                 **resolved,
                 "website": WebsiteConfig(**resolved["website"]),
                 "course": CourseConfig(**resolved["course"]),
+                "build": BuildConfig(**resolved["build"]),
             }
         )
 
@@ -326,6 +348,7 @@ CONFIG_SCHEMA: smartconfig.types.Schema = {
         # errors are located like any other; a missing section stays None,
         # telling it apart from an empty one
         "calendar": CALENDAR_SCHEMA,
+        "build": BUILD_SCHEMA,
         "ignore": {
             "type": "list",
             "element_schema": {"type": "string"},
@@ -514,6 +537,17 @@ def read_config_with_source_map(
                 source_map=source_map,
             )
         ) from None
+
+    if config.build.jobs is not None and config.build.jobs < 1:
+        raise Error(
+            describe_config_error(
+                f"build.jobs must be at least 1 (or null, for one per CPU), not "
+                f"{config.build.jobs}.",
+                ("build", "jobs"),
+                file=path,
+                source_map=source_map,
+            )
+        )
 
     materials = expand_includes(
         materials, path.parent, path, source_map, keypath=("materials",)

@@ -25,6 +25,7 @@ from .exceptions import Error
 from .extensions import ScriptCommand
 from .extensions._apply import all_extensions
 from .materials import Publication, serialize
+from .materials._build import output_is_live, resolve_jobs
 from .publish import PublishResult
 from .util.resolution import local_time
 
@@ -137,6 +138,19 @@ _verbose_option = typer.Option(
 )
 
 
+_jobs_option = typer.Option(
+    None,
+    "--jobs",
+    "-j",
+    min=1,
+    help=(
+        "How many recipes to run at once (those of one publication still run "
+        "one at a time); 1 builds the materials one at a time. Overrides "
+        "build.jobs in automata.yaml; by default, one per CPU."
+    ),
+)
+
+
 def _find_project_root() -> pathlib.Path | None:
     """The nearest directory, at or above the cwd, containing automata.yaml."""
     config_path = find_config(pathlib.Path.cwd())
@@ -173,13 +187,20 @@ def _load_project() -> Automata:
     return Automata(root)
 
 
-def _project() -> Automata:
-    """Load the project enclosing the current directory, exiting on error."""
+def _project(jobs: int | None = None) -> Automata:
+    """Load the project enclosing the current directory, exiting on error.
+
+    If *jobs* (the --jobs option) is given, the materials are built with that
+    many recipes at once, whatever ``build.jobs`` says.
+    """
     try:
-        return _load_project()
+        project = _load_project()
     except Error as e:
         _error(str(e))
         raise typer.Exit(code=1)
+    if jobs is not None:
+        project.config.build.jobs = jobs
+    return project
 
 
 def _error(message: str) -> None:
@@ -216,7 +237,9 @@ class _BuildProgress:
     Lines are printed (as rich markup) with *echo*. If given, *status* shows
     what is happening now: a transient line on the terminal (with a spinner),
     cleared with None. If *verbose*, each recipe is named with *echo* instead,
-    before its output.
+    before its output: as it starts, when its output goes straight to the
+    terminal (the materials are built one at a time), and otherwise once it
+    has finished, just before its output is printed.
     """
 
     def __init__(
@@ -228,6 +251,8 @@ class _BuildProgress:
         current_time: datetime.datetime | None = None,
     ):
         self.echo, self.status, self.verbose = echo, status, verbose
+        jobs = resolve_jobs(project.config.build.jobs)
+        self.live_output = output_is_live(verbose, jobs)
         # the time the build is for (to say how far off releases are)
         self.now = project.course_time(current_time)
         self.build_directory = project.config.website.build_directory
@@ -245,6 +270,7 @@ class _BuildProgress:
         )
         hooks.on_build_materials_node.register()(lambda args: self._discovered())
         hooks.on_build_artifact_recipe.register()(self._recipe)
+        hooks.on_build_artifact_recipe_done.register()(self._recipe_done)
         hooks.on_build_artifact_success.register()(lambda args: self._built())
         for hook, reason in [
             (hooks.on_build_artifact_too_soon, "not released yet"),
@@ -252,6 +278,7 @@ class _BuildProgress:
             (hooks.on_build_artifact_missing, "missing"),
         ]:
             hook.register()(self._skipper(reason))
+        hooks.on_build_waiting_for_recipes.register()(self._waiting)
         hooks.on_export_node.register()(lambda args: self._exporting())
         hooks.on_render_pre.register()(lambda args: self._rendering())
         hooks.on_render_post.register()(lambda args: self._done())
@@ -301,14 +328,35 @@ class _BuildProgress:
         self._discovered()
         self.by_recipe += 1
         self.recipe = escape(_relative_path(args.workdir / args.path))
-        if self.verbose:
-            # the recipe, the directory it runs in, and its command, before
-            # its output
-            self.echo(f"[bold blue]▶[/] Running the recipe for [cyan]{self.recipe}[/]")
-            workdir = escape(_relative_path(args.workdir))
-            self.echo(f"  [dim]in working directory: {workdir}[/]")
-            self.echo(f"  [dim]$ {escape(args.recipe)}[/]")
+        if self.verbose and self.live_output:
+            self._name_recipe("Running", args)
         self._building()
+
+    def _recipe_done(self, args: Any) -> None:
+        if self.verbose and not self.live_output:
+            self._name_recipe("Ran", args)
+
+    def _name_recipe(self, verb: str, args: Any) -> None:
+        """Say which recipe the output that follows is from: its artifact, the
+        directory it runs in, and its command."""
+        artifact = escape(_relative_path(args.workdir / args.path))
+        self.echo(f"[bold blue]▶[/] {verb} the recipe for [cyan]{artifact}[/]")
+        workdir = escape(_relative_path(args.workdir))
+        self.echo(f"  [dim]in working directory: {workdir}[/]")
+        self.echo(f"  [dim]$ {escape(args.recipe)}[/]")
+
+    def _waiting(self, args: Any) -> None:
+        """Say that the build failed, and waits for the recipes running."""
+        n = len(args.running)
+        names = ", ".join(
+            escape(_relative_path(r.workdir / r.path)) for r in args.running
+        )
+        still = "recipe still running" if n == 1 else "recipes still running"
+        self.echo(
+            f"[bold red]✗[/] A recipe failed: waiting for {n} {still} to "
+            f"finish [dim]({names})[/]…"
+        )
+        self._show(f"Waiting for {_counted(n, 'recipe')} to finish…")
 
     def _built(self) -> None:
         self.built += 1
@@ -472,9 +520,10 @@ def init():
 def build(
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Run the full pipeline and produce the site in the build directory."""
-    project = _project()
+    project = _project(jobs)
     now = _get_current_time(current_time, project)
     with _build_progress(project, verbose, now):
         project.build(current_time=now, verbose=verbose)
@@ -518,9 +567,10 @@ def publish(
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Run the full pipeline and deploy the built site."""
-    project = _project()
+    project = _project(jobs)
     now = _get_current_time(current_time, project)
     try:
         with (
@@ -582,15 +632,17 @@ def serve(
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Build and serve the site locally, rebuilding it when files change."""
-    project = _project()
+    project = _project(jobs)
     project.serve(
         port=port,
         current_time=_get_current_time(current_time, project),
         verbose=verbose,
         echo=typer.echo,
         open_browser=open_browser,
+        jobs=jobs,
     )
 
 
@@ -612,10 +664,11 @@ def archive(
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Build the materials, and zip them up (or write them to a directory). The
     website is untouched."""
-    project = _project()
+    project = _project(jobs)
     now = _get_current_time(current_time, project)
     with _build_progress(project, verbose, now) as progress:
         written = project.archive(
@@ -654,9 +707,10 @@ def clean():
 def build_materials(
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Discover and build materials (run recipes, check release times)."""
-    project = _project()
+    project = _project(jobs)
     discovered = project.discover()
     project.build_materials(
         discovered,
@@ -683,9 +737,10 @@ def export_materials(
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
+    jobs: Optional[int] = _jobs_option,
 ):
     """Discover, build, and export materials to the build directory."""
-    project = _project()
+    project = _project(jobs)
     discovered = project.discover()
     built = project.build_materials(
         discovered,

@@ -62,7 +62,7 @@ and then deploys.
 
 ::
 
-    automata build [--current-time TIME] [--verbose]
+    automata build [--current-time TIME] [--verbose] [--jobs N]
 
 Options:
 
@@ -70,12 +70,29 @@ Options:
   and date-based logic. Accepts ISO datetime (``"2026-01-15T12:00:00"``, in the
   course's time zone; one with an offset is converted to it) or relative days
   (``"+5"`` for 5 days in the future, ``"-3"`` for 3 days in the past).
-- ``--verbose`` / ``-v`` --- Show each recipe's output as it runs. By default
-  it is captured: if a recipe fails, the error names the artifact (e.g.
+- ``--verbose`` / ``-v`` --- Show each recipe's output. By default it is
+  captured: if a recipe fails, the error names the artifact (e.g.
   ``homeworks/01-intro/homework.pdf``), the recipe, its directory, and its exit
   status, followed by the last 30 lines of its output (stdout and stderr
-  together). ``publish``, ``pipeline build-materials``, and
+  together). With ``--verbose``, as recipes run at the same time, each
+  recipe's output is printed whole once it has finished, in the order of the
+  materials; with ``--jobs 1``, it goes to the terminal as the recipe runs.
+  ``serve``, ``publish``, ``archive``, ``pipeline build-materials``, and
   ``pipeline export-materials`` accept it too.
+- ``--jobs N`` / ``-j N`` --- Run up to ``N`` recipes at once (overriding
+  ``build.jobs`` in ``automata.yaml``; by default, one per CPU). The recipes
+  of one publication still run one at a time, in order. ``--jobs 1`` builds
+  the materials one at a time, in order. If a recipe fails, no more are
+  started, and those still running are let finish, rather than stopped
+  halfway, which can take a while; automata says which it is waiting for::
+
+      ✗ A recipe failed: waiting for 2 recipes still running to finish
+      (lectures/03-time_complexity-pt_II/slides.pdf, lectures/04-expected_time/slides.pdf)…
+
+  Then the failure is reported (if several failed, the first in the order of
+  the materials). Interrupted (with
+  Ctrl-C), automata stops the recipes running. The other commands that build
+  the materials accept it too.
 
 It reports its progress: how many collections and publications were
 discovered, how many artifacts were built (and how many by their recipes), how
@@ -91,7 +108,8 @@ On a terminal, this is in color, and a spinner shows what is happening at the
 moment (discovering, building materials, with the count so far and the recipe
 running, exporting, or rendering), on a line that each of these replaces when
 done. With ``--verbose``, there is no spinner: each recipe is named before its
-output instead. ``automata publish`` reports the same.
+output instead (as ``▶ Ran the recipe for ...``, or, with ``--jobs 1``, as it
+starts, ``▶ Running the recipe for ...``). ``automata publish`` reports the same.
 
 
 ``automata serve``
@@ -103,6 +121,7 @@ project changes, until stopped with Ctrl-C.
 ::
 
     automata serve [--port PORT] [--no-open] [--current-time TIME] [--verbose]
+                   [--jobs N]
 
 The site is served at ``http://127.0.0.1:8000`` (or ``--port``), under
 ``website.base_path`` if that is an absolute path such as ``/course/``, and
@@ -128,6 +147,7 @@ untouched.
 ::
 
     automata archive [PATH] [--all] [--current-time TIME] [--verbose]
+                     [--jobs N]
 
 If ``PATH`` ends in ``.zip``, it is the zip written; by default, one named after
 the course in the project directory (e.g. ``dsc-40b-fall-2026-materials.zip``).
@@ -162,7 +182,7 @@ Build the site, then deploy it to the targets configured under ``publish:`` in
 ::
 
     automata publish [TARGET] [--dry-run] [--json] [--current-time TIME]
-                     [--verbose]
+                     [--verbose] [--jobs N]
 
 With no ``TARGET``, publishes to every configured target, in order, and says
 what each one changed::
@@ -366,6 +386,7 @@ Discover and build materials (run recipes, check release times).
 ::
 
     automata pipeline build-materials [--current-time TIME] [--verbose]
+                                      [--jobs N]
 
 ``automata pipeline export-materials``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -375,7 +396,7 @@ Discover, build, and export materials to the build directory.
 ::
 
     automata pipeline export-materials [--all] [--to DIR] [--current-time TIME]
-                                       [--verbose]
+                                       [--verbose] [--jobs N]
 
 ``--all`` includes the artifacts that are not released yet, or not ready (so
 their recipes run too). ``--to DIR`` exports to ``DIR`` instead of the build
