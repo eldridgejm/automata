@@ -188,14 +188,9 @@ def _extension_from_files(
 
     static_dir = directory / "static"
 
-    templates = (
-        {key: file.read_text() for key, file in files_in(templates_dir).items()}
-        if templates_dir.is_dir()
-        else {}
-    )
-    static_files: dict[str, str | bytes | Traversable] = (
-        dict(files_in(static_dir)) if static_dir.is_dir() else {}
-    )
+    templates = {key: file.read_text() for key, file in files_in(templates_dir).items()}
+    # a copy, typed as Extension's static files are
+    static_files: dict[str, str | bytes | Traversable] = dict(files_in(static_dir))
 
     # Load schema from schema.json if present
     schema_file = directory / "schema.json"
@@ -295,9 +290,12 @@ def _chain_hooks(hook_name: str, first: Callable, second: Callable) -> Callable:
 def files_in(directory: Traversable) -> dict[str, Traversable]:
     """The files in a directory tree, keyed by their path in it (``a/b.txt``).
 
-    Hidden files, and the files in hidden directories, are left out.
+    Hidden files, and the files in hidden directories, are left out. A
+    directory that doesn't exist has no files.
     """
-    files = {}
+    files: dict[str, Traversable] = {}
+    if not directory.is_dir():
+        return files
     for entry in directory.iterdir():
         if entry.name.startswith("."):
             continue
