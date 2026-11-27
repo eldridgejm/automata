@@ -109,7 +109,7 @@ def discover_inline(
     if hooks is None:
         hooks = DiscoverHooks()
 
-    # the file errors name, and the hooks are given
+    # errors, and the hooks, name automata.yaml as the source
     source = project_path / "automata.yaml"
     collections: dict[str, Collection[UnbuiltArtifact]] = {}
 
