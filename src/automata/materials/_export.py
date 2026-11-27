@@ -163,7 +163,7 @@ def export(
     if isinstance(root, BuiltArtifact):
         return _export_artifact(root, outdir, prefix, hooks)
 
-    if isinstance(root, Artifact) and not isinstance(root, BuiltArtifact):
+    if isinstance(root, Artifact):
         raise ValueError("Cannot export an unbuilt artifact.")
 
     new_children = {}
