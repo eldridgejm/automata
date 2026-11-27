@@ -397,17 +397,13 @@ def serialize(node) -> str:
         The object serialized as JSON.
 
     """
-
-    def object_serializer(o):
-        """Generic serializer for unknown objects."""
-        return str(o)
-
     if isinstance(node, Artifact):
         dct = dataclasses.asdict(node)
     else:
         dct = node._deep_asdict()
 
-    return json.dumps(dct, default=object_serializer, indent=4)
+    # other values, e.g. paths and dates, are written as their str()
+    return json.dumps(dct, default=str, indent=4)
 
 
 # the forms serialize() writes dates and datetimes in: str() of a date, or of a
@@ -418,24 +414,23 @@ _DATETIME_PATTERN = re.compile(
 )
 
 
-def _convert_to_time(s: str) -> datetime.date | datetime.datetime:
-    """Convert a string written by serialize() to a date or datetime object.
+def _convert_to_time(s: str) -> str | datetime.date | datetime.datetime:
+    """Convert a string written by serialize() to a date or datetime object, or
+    return it unchanged if it isn't one.
 
     Only the exact forms serialize() writes are converted: other strings that
     look like dates (e.g. "20250101" or "2025-W40", which
     ``datetime.date.fromisoformat`` also accepts) stay strings.
 
-    Raises
-    ------
-    ValueError
-        If the string is not a date or datetime in those forms.
-
     """
-    if _DATE_PATTERN.fullmatch(s):
-        return datetime.date.fromisoformat(s)
-    if _DATETIME_PATTERN.fullmatch(s):
-        return datetime.datetime.fromisoformat(s)
-    raise ValueError("Not a time.")
+    try:
+        if _DATE_PATTERN.fullmatch(s):
+            return datetime.date.fromisoformat(s)
+        if _DATETIME_PATTERN.fullmatch(s):
+            return datetime.datetime.fromisoformat(s)
+    except ValueError:  # e.g. "2025-13-45"
+        pass
+    return s
 
 
 def deserialize(s: str) -> Universe | Collection | Publication | Artifact:
@@ -457,16 +452,7 @@ def deserialize(s: str) -> Universe | Collection | Publication | Artifact:
     # datestring to date/datetime objects
     def hook(pairs):
         """Hook for json.loads to convert date/time-like values."""
-        d = {}
-        for k, v in pairs:
-            if isinstance(v, str):
-                try:
-                    d[k] = _convert_to_time(v)
-                except ValueError:
-                    d[k] = v
-            else:
-                d[k] = v
-        return d
+        return {k: _convert_to_time(v) if isinstance(v, str) else v for k, v in pairs}
 
     dct = json.loads(s, object_pairs_hook=hook)
 
