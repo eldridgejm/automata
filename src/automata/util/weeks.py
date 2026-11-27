@@ -2,7 +2,7 @@
 
 import dataclasses
 import datetime
-from typing import Any, Callable, Collection, TypeVar
+from typing import Any, Callable, Collection
 
 from .. import materials
 
@@ -147,10 +147,7 @@ def find_week(weeks: Collection[Week], current_date: datetime.date) -> Week | No
     return None
 
 
-T = TypeVar("T")
-
-
-def place_into_weeks(
+def place_into_weeks[T](
     weeks: Collection[Week],
     items: Collection[T],
     date: Callable[[T], datetime.date],
@@ -246,7 +243,7 @@ def find_display_week(
     return find_week(weeks, target_date)
 
 
-def place_into_display_weeks(
+def place_into_display_weeks[T](
     items: Collection[T],
     weeks: Collection[Week],
     start_displaying_on: Callable[[T], datetime.date],
