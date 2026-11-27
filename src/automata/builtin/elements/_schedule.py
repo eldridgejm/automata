@@ -327,95 +327,20 @@ class Activity:
 # make_activity ------------------------------------------------------------------------
 
 
-def fixup_metadata_links_resource_config(
-    config: dict, publication: automata.materials.Publication
-) -> dict:
-    """Converts an evaluated metadata links resource into a simple links resource.
-
-    Each link's text and url are templates of their own, evaluated once per entry
-    of the publication's metadata, with that entry as ``link``. They see the
-    publication and the render context's names from the template they are in.
-
-    Any markdown-to-html conversion is handled in the schedule.html template.
-
-    Parameters
-    ----------
-    config : dict
-        The metadata links resource, from the evaluated activity.
-    publication : automata.materials.Publication
-        The publication from which to source the links.
-
-    Returns
-    -------
-    dict
-        The links resource configuration.
-
-    Raises
-    ------
-    automata.util.resolution.TemplateError
-        If a link's template cannot be evaluated.
-
-    """
-    links = publication.metadata.get(config["metadata_key_for_links"], [])
-    for_each_link = config["for_each_link"]
-    return {
-        "type": "links",
-        "title": config["title"],
-        "icon": config["icon"],
-        "style": config["style"],
-        "links": [
-            {
-                "text": evaluate_template(for_each_link["text"], {"link": link}),
-                "url": evaluate_template(for_each_link["url"], {"link": link}),
-            }
-            for link in links
-        ],
-    }
-
-
-def fixup_artifact_links_resource_config(
-    config: dict, publication: automata.materials.Publication
-) -> dict:
-    """Converts artifact links resource configuration into links resource configuration.
-
-    This function converts artifact references to actual URLs by looking up the artifact
-    paths in the publication. If the artifact doesn't exist (i.e., it hasn't yet been
-    released), that link is omitted.
-
-    Parameters
-    ----------
-    config : dict
-        The artifact links resource configuration.
-    publication : automata.materials.Publication
-        The publication from which to resolve artifact paths.
-
-    Returns
-    -------
-    dict
-        The resolved links resource configuration.
-
-    """
-    return {
-        "type": "links",
-        "title": config["title"],
-        "icon": config["icon"],
-        "style": config["style"],
-        "links": [
-            {
-                "text": link["text"],
-                "url": publication.artifacts[link["artifact"]].path,
-            }
-            for link in config["links"]
-            if link["artifact"] in publication.artifacts
-        ],
-    }
-
-
 def make_resource(
     config: dict, publication: automata.materials.Publication | None = None
 ) -> dict:
     """Converts an evaluated resource into one of type ``html``, ``markdown`` or
     ``links``.
+
+    A ``metadata_links`` resource becomes a link per entry of the publication's
+    metadata under ``metadata_key_for_links``: each link's text and url are
+    templates of their own, evaluated once per entry, with that entry as
+    ``link``. They see the publication and the render context's names from the
+    template they are in. An ``artifact_links`` resource becomes a link to each
+    of its artifacts in the publication; an artifact that doesn't exist (it
+    hasn't been released yet) is left out. Any markdown-to-html conversion is
+    handled in the schedule.html template.
 
     Parameters
     ----------
@@ -437,15 +362,34 @@ def make_resource(
 
     """
     resource_type = config["type"]
+    publication = cast(automata.materials.Publication, publication)
     if resource_type == "metadata_links":
-        return fixup_metadata_links_resource_config(
-            config, cast(automata.materials.Publication, publication)
-        )
-    if resource_type == "artifact_links":
-        return fixup_artifact_links_resource_config(
-            config, cast(automata.materials.Publication, publication)
-        )
-    return config
+        for_each_link = config["for_each_link"]
+        links = [
+            {
+                "text": evaluate_template(for_each_link["text"], {"link": link}),
+                "url": evaluate_template(for_each_link["url"], {"link": link}),
+            }
+            for link in publication.metadata.get(config["metadata_key_for_links"], [])
+        ]
+    elif resource_type == "artifact_links":
+        links = [
+            {
+                "text": link["text"],
+                "url": publication.artifacts[link["artifact"]].path,
+            }
+            for link in config["links"]
+            if link["artifact"] in publication.artifacts
+        ]
+    else:
+        return config
+    return {
+        "type": "links",
+        "title": config["title"],
+        "icon": config["icon"],
+        "style": config["style"],
+        "links": links,
+    }
 
 
 def make_activity(
