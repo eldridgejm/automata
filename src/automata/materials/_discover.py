@@ -84,9 +84,7 @@ def _scan_filesystem(
     skip: Optional[Callable[[pathlib.Path], bool]] = None,
     *,
     hooks: DiscoverHooks,
-    list_directory: Callable[[pathlib.Path], Iterable[pathlib.Path]] = (
-        pathlib.Path.iterdir
-    ),
+    list_directory: Callable[[pathlib.Path], Iterable[pathlib.Path]],
 ) -> dict[Optional[pathlib.Path], list[pathlib.Path]]:
     """Perform a BFS to find all collections and publications in the filesystem.
 
