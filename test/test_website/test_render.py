@@ -682,7 +682,7 @@ def test_theme_template_errors_name_the_template_and_line(tmpsite, tmp_path):
 
 def test_errors_in_an_element_give_the_line_of_the_page_that_calls_it(tmpsite):
     # the element's template fails on its own line 2; the page calls it on line 3
-    class BoomElement(automata.website.TemplateElement):
+    class BoomElement(automata.website.Element):
         template = "boom.html"
         schema = None
 
@@ -705,7 +705,7 @@ def test_errors_in_an_element_give_the_line_of_the_page_that_calls_it(tmpsite):
 def test_errors_in_an_element_s_own_jinja_template_give_the_page_line(tmpsite):
     # an element may render a template string itself, which Jinja also reports
     # as "<template>"; the line is still the page's (3), not the element's (4)
-    class InlineElement(automata.website.BasicElement):
+    class InlineElement(automata.website.Element):
         schema = None
 
         def render(self, config):
@@ -1124,7 +1124,9 @@ def test_render_supports_theme_elements(tmpsite):
     )
 
     class SimpleElement(automata.website.Element):
-        def __call__(self, config):
+        schema = {"type": "any"}
+
+        def render(self, config):
             return f'<span data-element="simple">{config["label"]}</span>'
 
     theme = Extension(
@@ -1151,8 +1153,8 @@ def test_render_with_template_element(tmpsite):
         "optional_keys": {"tone": {"type": "string", "default": "info"}},
     }
 
-    class BadgeElement(automata.website.TemplateElement):
-        """Template element implementation using the TemplateElement protocol."""
+    class BadgeElement(automata.website.Element):
+        """An element rendering a template, with a template variable of its own."""
 
         schema = badge_schema
         template = "badge.html"
@@ -1197,9 +1199,9 @@ _REQUIRED_BADGE_SCHEMA = {
 
 
 def _badge_theme(schema=_BADGE_SCHEMA):
-    """A theme providing a page.html template and a "badge" TemplateElement."""
+    """A theme providing a page.html template and a "badge" element with a template."""
 
-    class BadgeElement(automata.website.TemplateElement):
+    class BadgeElement(automata.website.Element):
         template = "badge.html"
 
     BadgeElement.schema = schema
@@ -1380,7 +1382,7 @@ def test_a_template_error_in_a_pre_resolved_config_is_located_once(tmpsite, tmp_
         keypath=("website", "elements", "note", "text"),
     )
 
-    class Note(automata.website.BasicElement):
+    class Note(automata.website.Element):
         schema = {"type": "dict", "required_keys": {"text": {"type": "any"}}}
 
         def render(self, config):
@@ -1415,6 +1417,61 @@ def test_passed_element_config_errors_name_the_element(tmpsite):
         "the configuration passed to elements.badge: label: Expected a string, "
         "but got a list."
     )
+
+
+def _shout_theme():
+    """A theme with a "shout" element that has no template: it overrides render."""
+
+    class Shout(automata.website.Element):
+        schema = _BADGE_SCHEMA
+
+        def render(self, config):
+            return f"<b>{config['label'].upper()}</b>"
+
+    return Extension(
+        name="test-theme",
+        templates={"page.html": "<html><body>${ content }</body></html>"},
+        elements={"shout": Shout},
+    )
+
+
+def test_a_template_less_element_s_passed_config_is_checked_against_its_schema(
+    tmpsite,
+):
+    tmpsite.make_page("index.html", '${ elements.shout({"label": ["a"]}) }')
+
+    with raises(automata.website.exceptions.PageError) as excinfo:
+        _render(tmpsite, theme=_shout_theme())
+
+    assert str(excinfo.value).endswith(
+        "the configuration passed to elements.shout: label: Expected a string, "
+        "but got a list."
+    )
+
+
+def test_a_template_less_element_s_passed_config_is_resolved(tmpsite):
+    # its default is applied and its ${ } evaluated
+    tmpsite.make_page(
+        "index.html",
+        '${ elements.shout({}) } ${ elements.shout({"label": "${ 2 + 3 }"}) }',
+    )
+
+    _render(tmpsite, theme=_shout_theme())
+
+    output = tmpsite.get_output("index.html")
+    assert "<b>DEFAULT LABEL</b> <b>5</b>" in output
+
+
+def test_a_template_less_element_s_unresolved_configured_config_is_resolved(tmpsite):
+    tmpsite.make_page("index.html", "${ elements.shout() }")
+
+    _render(
+        tmpsite,
+        theme=_shout_theme(),
+        element_configs={"shout": {"label": "${ 'a' + 'b' }"}},
+    )
+
+    assert "<b>AB</b>" in tmpsite.get_output("index.html")
 
 
 def test_configuring_unknown_element_raises(tmpsite):
@@ -1908,7 +1965,7 @@ def _greeting_theme(template, schema=None):
     With no *schema*, the element's config reaches the template unresolved.
     """
 
-    class Greeting(automata.website.TemplateElement):
+    class Greeting(automata.website.Element):
         template = "greeting.html"
 
     Greeting.schema = schema

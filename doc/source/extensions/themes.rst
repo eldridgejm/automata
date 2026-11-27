@@ -7,6 +7,11 @@ and optionally custom elements: the ``templates``, ``static_files`` and
 and elements of the same name override the theme's (see
 :doc:`overview`).
 
+A theme's elements are subclasses of ``automata.website.Element`` (see
+:doc:`elements`). An element that names a ``template`` finds it among the
+templates of the theme and the extensions, such as ``elements/badge.html`` in
+a theme's ``templates/`` directory.
+
 A site has exactly one theme, set with ``website.theme`` in ``automata.yaml``.
 A theme must provide a ``page.html`` template; this is checked when the theme
 is loaded.

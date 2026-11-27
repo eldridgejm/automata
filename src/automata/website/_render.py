@@ -28,12 +28,13 @@ from ..util.resolution import (
     explain,
     format_keypath,
     now,
+    resolve,
 )
 from ..util.undefined import StrictUndefined
 from ..util.yaml import SourceMap, value_at
 from ._content import Page
 from ._context import RenderContext
-from ._elements import TEMPLATE_ONLY_NAMES, BasicElement
+from ._elements import TEMPLATE_ONLY_NAMES, Element
 from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
@@ -215,7 +216,7 @@ class _BoundElement:
     def __init__(
         self,
         name: str,
-        element: Callable[..., str],
+        element: Element,
         configured: smartconfig.types.Configuration | None,
         config_source_map: SourceMap | None = None,
         configured_resolved: bool = False,
@@ -265,11 +266,16 @@ class _BoundElement:
                 )
 
         try:
-            # a BasicElement resolves its configuration, unless told it already
-            # is; other elements take it as it is
-            if resolved and isinstance(self.element, BasicElement):
-                return self.element(config, resolved=True)
-            return self.element(config)
+            # an element renders a resolved configuration. A configuration
+            # passed in a page is resolved here; one from website.elements may
+            # already be, and isn't resolved again (which would evaluate a ${ in
+            # its values a second time). Without a schema (only for an element
+            # given to render() directly: Automata requires one, see
+            # element_schemas) the configuration is used as it is
+            schema = getattr(self.element, "schema", None)
+            if not resolved and schema is not None:
+                config = resolve(config, schema)
+            return self.element.render(config)
         except smartconfig.exceptions.ResolutionError as e:
             # the templates of a resolved configuration were made when
             # automata.yaml was read, so a TemplateError's keypath is already
