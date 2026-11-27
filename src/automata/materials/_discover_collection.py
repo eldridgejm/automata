@@ -114,7 +114,7 @@ def parse_collection(
     raw_contents: dict,
     *,
     source: pathlib.Path,
-    vars: Optional[Mapping[str, Any]] = None,
+    vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
 ) -> tuple[Collection[UnbuiltArtifact], Optional[dict]]:
@@ -132,9 +132,9 @@ def parse_collection(
         The parsed YAML dictionary from a ``collection.yaml`` file.
     source : Path
         The file that the data was read from, used for error messages.
-    vars : Optional[Mapping[str, Any]]
+    vars : Mapping[str, Any]
         A dictionary of variables available during interpolation through the
-        ``${vars}`` variable. If None, no variables will be made available.
+        ``${vars}`` variable.
     line_of : Callable[[Sequence[Any]], int | None] | None
         The line of a keypath in *source*, for error messages that mention a
         second place in it (e.g., the template a ``!template`` is inside).
@@ -166,7 +166,7 @@ def parse_collection(
             cast(smartconfig.types.ConfigurationDict, raw_contents),
             COLLECTION_SCHEMA,
             global_variables={
-                "vars": vars if vars is not None else {},
+                "vars": vars,
                 "course": course if course is not None else {},
             },
         )

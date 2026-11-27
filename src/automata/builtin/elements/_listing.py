@@ -162,9 +162,6 @@ def _cell_content(
 
 def _is_something_missing(publication: Publication, requirements) -> bool:
     """Check if a publication is missing required artifacts or metadata."""
-    if requirements is None:
-        return False
-
     for artifact in requirements.get("artifacts", []):
         if artifact not in publication.artifacts:
             return True

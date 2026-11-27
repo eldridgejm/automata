@@ -260,7 +260,6 @@ def make_server(
     base_path: str,
     live: LiveReload,
     port: int,
-    host: str = "127.0.0.1",
 ) -> ThreadingHTTPServer:
     """A server for the site in *build_dir*, under *base_path*, whose pages
     reload after each build *live* is told of. Raises
@@ -339,7 +338,7 @@ def make_server(
                     return  # the page closed
 
     try:
-        return ThreadingHTTPServer((host, port), Handler)
+        return ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
             raise Error(f"Port {port} is in use: choose another with --port.") from None

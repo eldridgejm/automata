@@ -264,16 +264,13 @@ def parse_yaml(
             value = loader.construct_scalar(node)
         elif isinstance(node, SequenceNode):
             value = loader.construct_sequence(node)
-        elif isinstance(node, MappingNode):
+        else:  # a MappingNode, the only other kind
             value = loader.construct_mapping(node)
-        else:
-            raise ValueError(f"Unknown YAML node type: {type(node)!r}")
 
         return {f"__{tag_suffix}__": value}
 
     yaml = YAML(typ="safe")
     yaml.Constructor = _Constructor
-    yaml.default_flow_style = False
     yaml.constructor.add_multi_constructor("!", generic_constructor)
     try:
         return yaml.load(yaml_content)

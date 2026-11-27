@@ -20,9 +20,7 @@ from ._types import Publication, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
 
 
-def _make_publication_schema(
-    publication_schema: Optional[PublicationSchema],
-) -> dict:
+def _make_publication_schema(publication_schema: PublicationSchema) -> dict:
     """Construct a smartconfig schema for validating and resolving a publication.
 
     A function is necessary here in order to dynamically convert the
@@ -31,27 +29,16 @@ def _make_publication_schema(
 
     Parameters
     ----------
-    publication_schema : Optional[PublicationSchema]
+    publication_schema : PublicationSchema
         The schema that describes the necessary artifacts of the publication
-        and what metadata it should have. If None, a default schema is assumed
-        in which only very basic validation is done (see below). Default: None.
+        and what metadata it should have.
 
     Returns
     -------
     dict
         The smartconfig schema for the publication.
 
-    Notes
-    -----
-    If no publication schema is provided, a default schema is assumed in which
-    only very basic validation is done. Namely, the metadata schema and required/
-    optional artifacts are not enforced.
-
     """
-
-    if publication_schema is None:
-        publication_schema = PublicationSchema([], allow_unspecified_artifacts=True)
-
     artifact_schema = {
         "type": "dict",
         "optional_keys": {
@@ -109,8 +96,8 @@ def parse_publication(
     workdir: pathlib.Path,
     *,
     source: pathlib.Path,
-    publication_schema: Optional[PublicationSchema] = None,
-    vars: Optional[Mapping[str, Any]] = None,
+    publication_schema: PublicationSchema,
+    vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     previous: Optional[Publication] = None,
     templates: Optional[Mapping[str, Any]] = None,
@@ -127,13 +114,12 @@ def parse_publication(
         The working directory for artifact recipes and paths.
     source : Path
         The file that the data was read from, used for error messages.
-    publication_schema : Optional[PublicationSchema]
+    publication_schema : PublicationSchema
         A schema that describes the necessary artifacts of the publication and
-        what metadata it should have. If `None`, only very basic validation is
-        done. Default: None.
-    vars : Optional[Mapping[str, Any]]
+        what metadata it should have.
+    vars : Mapping[str, Any]
         A dictionary of variables that will be available during interpolation
-        through the ``${vars}`` variable. Default: None.
+        through the ``${vars}`` variable.
     previous : Optional[Publication]
         The previous publication, available during interpolation through the
         ``${previous}`` variable. Default: None.
@@ -173,7 +159,7 @@ def parse_publication(
             cast(smartconfig.types.ConfigurationDict, combined_dict),
             combined_schema,
             global_variables={
-                "vars": vars if vars is not None else {},
+                "vars": vars,
                 "course": course if course is not None else {},
             },
         )["this"]
