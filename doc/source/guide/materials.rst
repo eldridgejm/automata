@@ -1,114 +1,14 @@
 Defining Materials
 ==================
 
-Materials can be defined in two ways: **inline** in ``automata.yaml`` for
-simple cases, or on the **filesystem** using ``collection.yaml`` and
-``publication.yaml`` files for more complex needs (build recipes, templates).
+Materials are described by files next to them: a ``collection.yaml`` for each
+collection, and a ``publication.yaml`` for each publication. automata discovers
+them by walking the project directory (skipping the build directory, hidden
+directories, and those listed under ``ignore``).
 
-
-Inline materials
-----------------
-
-Define materials directly in ``automata.yaml`` under the ``materials`` key.
-Each top-level key is a collection name:
-
-.. code-block:: yaml
-
-    materials:
-      exams:
-        schema:
-          required_artifacts: [exam.pdf]
-          optional_artifacts: [solution.pdf]
-          metadata_schema:
-            required_keys:
-              name: { type: string }
-              date: { type: date }
-          is_ordered: true
-        publications:
-          midterm:
-            metadata:
-              name: "Midterm Exam"
-              date: ${ vars.midterm_date }
-            artifacts:
-              exam.pdf:
-                path: exams/midterm/exam.pdf
-              solution.pdf:
-                path: exams/midterm/solution.pdf
-                release_time: 3 days after ${ vars.midterm_date } at 00:00:00
-
-**Inline materials cannot have recipes.** If you need to run a build command to
-produce an artifact (e.g., compiling LaTeX), use filesystem materials instead.
-
-Like a ``publication.yaml``, an inline publication can refer to itself as
-``this``, and, in an ordered collection (``is_ordered: true``), to the
-publication before it as ``previous`` (see :ref:`relative-dates`):
-
-.. code-block:: yaml
-
-    publications:
-      01-introduction:
-        metadata:
-          date: ${ vars.first_lecture }
-        artifacts:
-          slides.pdf:
-            path: lectures/01-introduction.pdf
-            release_time: ${ this.metadata.date } at 08:00:00
-      02-linear-regression:
-        metadata:
-          date: first tuesday, thursday after ${ previous.metadata.date }
-        artifacts:
-          slides.pdf:
-            path: lectures/02-linear-regression.pdf
-            release_time: ${ this.metadata.date } at 08:00:00
-
-The publications of an inline collection are in the order they're written.
-
-.. note::
-
-    ``materials`` is read separately from the rest of ``automata.yaml``. The
-    rest of the file is resolved first, and each publication is resolved when
-    the materials are discovered, one by one, so that it can use ``this`` and
-    ``previous``. Inline materials can refer to ``vars`` and ``course``, but
-    nothing else in ``automata.yaml`` can refer to the materials: a value both
-    need, such as an exam's date, belongs in ``vars``. Inline materials can be
-    split into other files with ``!include``, but its path must be written
-    out, without ``${ ... }``.
-
-Each artifact requires at least a ``path`` (relative to the project root).
-Optional fields:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 20 15 65
-
-   * - Field
-     - Default
-     - Description
-   * - ``path``
-     - *(required)*
-     - Path to the artifact file, relative to the project root.
-   * - ``release_time``
-     - ``null``
-     - When the artifact becomes visible. Before this time, it is excluded
-       from built materials.
-   * - ``ready``
-     - ``true``
-     - If ``false``, the artifact is excluded from built materials regardless
-       of release time.
-   * - ``missing_ok``
-     - ``false``
-     - If ``true``, no error is raised when the file doesn't exist.
-
-
-Filesystem materials
---------------------
-
-For more complex materials, define them on the filesystem. automata discovers
-materials by walking the project directory looking for ``collection.yaml`` and
-``publication.yaml`` files.
 
 Directory structure
-^^^^^^^^^^^^^^^^^^^
+-------------------
 
 .. code-block:: text
 
@@ -129,13 +29,18 @@ Directory structure
                 slides.tex
 
 Each collection directory contains a ``collection.yaml`` and one or more
-subdirectories, each containing a ``publication.yaml``.
+subdirectories, each containing a ``publication.yaml``. A publication's
+directory usually holds its files too, though an artifact's ``path``
+(relative to the publication's directory) can point elsewhere.
+
+A ``publication.yaml`` that isn't inside any collection belongs to the
+``default`` collection, which takes any artifacts and has no metadata schema.
 
 
 .. _publication-schemas:
 
 ``collection.yaml``
-^^^^^^^^^^^^^^^^^^^
+-------------------
 
 Defines the schema for all publications in the collection:
 
@@ -226,7 +131,7 @@ only while the materials are discovered: they aren't written to
 
 
 ``publication.yaml``
-^^^^^^^^^^^^^^^^^^^^
+--------------------
 
 Defines a single publication's metadata and artifacts:
 
@@ -275,10 +180,10 @@ Artifact fields:
 .. _metadata-in-materials:
 
 Using a publication's metadata in its files
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+-------------------------------------------
 
-A homework can print its own due date and number, as ``publication.yaml`` (or
-``automata.yaml``) gives them, so that they are written once. ``automata
+A homework can print its own due date and number, as ``publication.yaml`` gives
+them, so that they are written once. ``automata
 resolve TARGET --template FILE`` prints *FILE* with each ``${ ... }`` in it
 replaced, computed from the publication (as ``publication``), ``vars`` and
 ``course``; nothing else in the file is special, so a LaTeX template can use
@@ -322,7 +227,7 @@ so that a failure leaves no half-written file:
 .. _relative-dates:
 
 Relative dates with ``previous``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+--------------------------------
 
 In ordered collections (``is_ordered: true``), each publication has access to
 the previous publication via the ``previous`` variable. This enables computing
@@ -411,42 +316,3 @@ Phrases are recognized only in fields typed as dates. Elsewhere, such as in
 as a date where it is used in a date field. To get a date in an untyped place,
 use the explicit function ``__datetime.parse__`` (or the YAML tag
 ``!datetime.parse``), which accepts the same phrases.
-
-
-Inline publications in ``collection.yaml``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Publications can also be defined inline within ``collection.yaml`` itself,
-instead of as separate directories with ``publication.yaml`` files:
-
-.. code-block:: yaml
-
-    publication_schema:
-      required_artifacts: []
-      metadata_schema:
-        required_keys:
-          name: { type: string }
-
-    publications:
-      item1:
-        metadata:
-          name: "First Item"
-        artifacts: {}
-      item2:
-        metadata:
-          name: "Second Item"
-        artifacts: {}
-
-.. note::
-
-    You cannot mix inline publications in ``collection.yaml`` with
-    filesystem ``publication.yaml`` files in the same collection.
-
-
-Merging inline and filesystem materials
----------------------------------------
-
-Inline materials (in ``automata.yaml``) and filesystem materials are merged
-during discovery. A collection can appear in one or the other, but not both ---
-if a collection name appears in both ``automata.yaml`` and on the filesystem,
-discovery will raise an error.

@@ -36,11 +36,10 @@ When you run ``automata build``, these steps happen in sequence:
 0. **Clean.** The build directory is emptied (keeping entries such as
    ``.git``), so it holds only what this build produces.
 
-1. **Discover.** automata finds all materials --- both from the filesystem
-   (``collection.yaml`` / ``publication.yaml`` files) and from inline
-   definitions in ``automata.yaml``.
+1. **Discover.** automata finds all materials: the ``collection.yaml`` and
+   ``publication.yaml`` files in the project.
 
-2. **Build materials.** For filesystem materials with recipes, automata runs
+2. **Build materials.** For artifacts with recipes, automata runs
    the shell commands to produce artifact files. Artifacts with future release
    times or ``ready: false`` are filtered out.
 
@@ -58,7 +57,7 @@ Variable interpolation
 automata uses a Jinja2-based interpolation system. Variables defined in the
 ``vars`` section of ``automata.yaml`` are available everywhere:
 
-- In ``automata.yaml`` itself (including materials definitions)
+- In ``automata.yaml`` itself
 - In ``collection.yaml`` and ``publication.yaml`` files
 - In website pages (Markdown and HTML)
 
