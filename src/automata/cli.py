@@ -1162,8 +1162,6 @@ def check(
 
 # commands from extensions ============================================================
 
-_EXTENSIONS_PANEL = "Extensions"
-
 
 def _builtin_command_names() -> set[str]:
     names = {
@@ -1223,7 +1221,7 @@ def _add_extension_command(
     extension: str,
     command: Any,
     project: Automata,
-    panel: str | None = _EXTENSIONS_PANEL,
+    panel: str | None = "Extensions",
 ) -> None:
     """Add an extension's command to *target*: a function, a script, or a
     group of commands (a dict of them, with its help under "__doc__")."""
