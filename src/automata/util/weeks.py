@@ -189,10 +189,11 @@ def place_into_weeks[T](
 
 def find_display_week(
     weeks: Collection[Week],
-    current_date: datetime.date,
     start_displaying_on: datetime.date,
     week_range_start: datetime.date | None = None,
     week_range_end: datetime.date | None = None,
+    *,
+    current_date: datetime.date,
 ) -> Week | None:
     """
     Find which week to display a publication/listing in based on dates
@@ -208,14 +209,14 @@ def find_display_week(
     ----------
     weeks : Collection[Week]
         List of all weeks in the schedule.
-    current_date : datetime.date
-        The current date used for determining placement.
     start_displaying_on : datetime.date
         Date when the item should start appearing on the schedule.
     week_range_start : datetime.date | None
         Earliest date for week placement. If None, defaults to start_displaying_on.
     week_range_end : datetime.date | None
         Latest date for week placement. If None, defaults to week_range_start.
+    current_date : datetime.date
+        The current date used for determining placement.
 
     Returns
     -------
@@ -249,6 +250,7 @@ def place_into_display_weeks[T](
     start_displaying_on: Callable[[T], datetime.date],
     week_range_start: Callable[[T], datetime.date | None],
     week_range_end: Callable[[T], datetime.date | None],
+    *,
     current_date: datetime.date,
 ) -> dict[int | None, list[T]]:
     """Place items into weeks based on their display dates."""
@@ -258,10 +260,10 @@ def place_into_display_weeks[T](
     for item in items:
         display_week = find_display_week(
             weeks,
-            current_date,
-            start_displaying_on(item),
-            week_range_start(item),
-            week_range_end(item),
+            start_displaying_on=start_displaying_on(item),
+            week_range_start=week_range_start(item),
+            week_range_end=week_range_end(item),
+            current_date=current_date,
         )
 
         if display_week is not None:
