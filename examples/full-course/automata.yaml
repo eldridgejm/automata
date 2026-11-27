@@ -16,42 +16,6 @@ vars:
 extensions:
   - extensions/practice-problems
 
-materials:
-  exams:
-    schema:
-      required_artifacts:
-        - exam.pdf
-      optional_artifacts:
-        - solution.pdf
-      metadata_schema:
-        required_keys:
-          name: { type: string }
-          date: { type: date }
-      is_ordered: true
-    publications:
-      midterm:
-        metadata:
-          name: "Midterm Exam"
-          date: ${ vars.midterm_date }
-        artifacts:
-          exam.pdf:
-            path: exams/midterm/exam.pdf
-            release_time: 3 days after ${ vars.midterm_date } at 00:00:00
-          solution.pdf:
-            path: exams/midterm/solution.pdf
-            release_time: 3 days after ${ vars.midterm_date } at 00:00:00
-      final:
-        metadata:
-          name: "Final Exam"
-          date: ${ vars.final_date }
-        artifacts:
-          exam.pdf:
-            path: exams/final/exam.pdf
-            release_time: 3 days after ${ vars.final_date } at 00:00:00
-          solution.pdf:
-            path: exams/final/solution.pdf
-            release_time: 3 days after ${ vars.final_date } at 00:00:00
-
 calendar:
   # dates from the publications' metadata
   collections:

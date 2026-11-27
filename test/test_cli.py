@@ -19,17 +19,6 @@ def project(tmp_path, monkeypatch):
     project.mkdir()
     (project / "automata.yaml").write_text(
         dedent("""\
-            materials:
-              homeworks:
-                schema:
-                  required_artifacts:
-                    - homework.pdf
-                publications:
-                  hw01:
-                    artifacts:
-                      homework.pdf:
-                        path: homeworks/hw01/homework.pdf
-
             website:
               theme:
                 use: "default"
@@ -49,12 +38,23 @@ def project(tmp_path, monkeypatch):
         """)
     )
     (project / "homeworks" / "hw01").mkdir(parents=True)
+    (project / "homeworks" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts:\n    - homework.pdf\n"
+    )
+    (project / "homeworks" / "hw01" / "publication.yaml").write_text(
+        "artifacts:\n  homework.pdf:\n    path: homework.pdf\n"
+    )
     (project / "homeworks" / "hw01" / "homework.pdf").write_text("hw1")
     (project / "content").mkdir()
     (project / "content" / "index.md").write_text("# Home")
 
     monkeypatch.chdir(project)
     return project
+
+
+def _homework(project):
+    """The homework's publication.yaml."""
+    return project / "homeworks" / "hw01" / "publication.yaml"
 
 
 def _invoke(*args):
@@ -786,32 +786,25 @@ def _with_homework_metadata(project):
     """The project, with the homework's number and due date (a datetime), and
     vars."""
     config = project / "automata.yaml"
-    text = "vars: {course_code: DSC 40B}\n" + config.read_text()
-    for old, new in [
-        (
-            "      required_artifacts:\n",
-            "      metadata_schema:\n"
-            "        required_keys:\n"
-            "          number: {type: integer}\n"
-            "          due: {type: datetime}\n"
-            "      required_artifacts:\n",
-        ),
-        (
-            "      hw01:\n",
-            "      hw01:\n"
-            "        metadata:\n"
-            "          number: 2\n"
-            "          due: 2025-10-13 23:59:00\n",
-        ),
-        (
-            "            path: homeworks/hw01/homework.pdf\n",
-            "            path: homeworks/hw01/homework.pdf\n"
-            "            release_time: 2025-10-06 09:00:00\n",
-        ),
-    ]:
-        assert old in text
-        text = text.replace(old, new)
-    config.write_text(text)
+    config.write_text("vars: {course_code: DSC 40B}\n" + config.read_text())
+    (project / "homeworks" / "collection.yaml").write_text(
+        "publication_schema:\n"
+        "  metadata_schema:\n"
+        "    required_keys:\n"
+        "      number: {type: integer}\n"
+        "      due: {type: datetime}\n"
+        "  required_artifacts:\n"
+        "    - homework.pdf\n"
+    )
+    _homework(project).write_text(
+        "metadata:\n"
+        "  number: 2\n"
+        "  due: 2025-10-13 23:59:00\n"
+        "artifacts:\n"
+        "  homework.pdf:\n"
+        "    path: homework.pdf\n"
+        "    release_time: 2025-10-06 09:00:00\n"
+    )
     return project
 
 
@@ -967,13 +960,9 @@ def test_publish_target_completion_outside_a_project_is_empty(tmp_path):
 
 
 def test_errors_during_the_build_print_without_a_traceback(project):
-    # given: an inline artifact with a recipe, which is not allowed
-    config = project / "automata.yaml"
-    lines = config.read_text().splitlines()
-    i = next(n for n, line in enumerate(lines) if "path: homeworks" in line)
-    indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
-    lines.insert(i + 1, f"{indent}recipe: make")
-    config.write_text("\n".join(lines) + "\n")
+    # given: an artifact whose recipe fails
+    homework = _homework(project)
+    homework.write_text(homework.read_text() + "    recipe: exit 1\n")
 
     result = runner.invoke(app, ["build"])
 
@@ -1092,27 +1081,15 @@ def test_configuration_errors_print_without_a_traceback(project, bad_vars, expec
 
 
 def _schedule_homework(project, release_time):
-    """Give the homework a release time (next to its path, at the same indent)."""
-    config = project / "automata.yaml"
-    lines = []
-    for line in config.read_text().splitlines():
-        lines.append(line)
-        if line.strip() == "path: homeworks/hw01/homework.pdf":
-            indent = line[: len(line) - len(line.lstrip())]
-            lines.append(f"{indent}release_time: {release_time}")
-    config.write_text("\n".join(lines) + "\n")
+    """Give the homework a release time."""
+    homework = _homework(project)
+    homework.write_text(homework.read_text() + f"    release_time: {release_time}\n")
 
 
 def _mark_homework_not_ready(project):
-    """Mark the homework ready: false (next to its path, at the same indent)."""
-    config = project / "automata.yaml"
-    lines = []
-    for line in config.read_text().splitlines():
-        lines.append(line)
-        if line.strip() == "path: homeworks/hw01/homework.pdf":
-            indent = line[: len(line) - len(line.lstrip())]
-            lines.append(f"{indent}ready: false")
-    config.write_text("\n".join(lines) + "\n")
+    """Mark the homework ready: false."""
+    homework = _homework(project)
+    homework.write_text(homework.read_text() + "    ready: false\n")
 
 
 def test_status_verbose_says_why_an_artifact_is_not_ready(project):
@@ -1276,25 +1253,21 @@ def test_check_reports_broken_config_as_a_problem(project):
 
 def _add_calendar(project):
     """Give the homework a due date, and show due dates on the calendar."""
-    config = project / "automata.yaml"
-    text = config.read_text()
-    text = text.replace(
-        "                  required_artifacts:\n",
-        "                  metadata_schema:\n"
-        "                    required_keys:\n"
-        "                      due: {type: datetime}\n"
-        "                  required_artifacts:\n",
+    (project / "homeworks" / "collection.yaml").write_text(
+        "publication_schema:\n"
+        "  metadata_schema:\n"
+        "    required_keys:\n"
+        "      due: {type: datetime}\n"
+        "  required_artifacts:\n"
+        "    - homework.pdf\n"
     )
-    lines = []
-    for line in text.splitlines():
-        lines.append(line)
-        if line.strip() == "hw01:":
-            indent = line[: len(line) - len(line.lstrip())]
-            lines.append(f"{indent}  metadata: {{due: 2025-01-06 09:00:00}}")
+    homework = _homework(project)
+    homework.write_text("metadata: {due: 2025-01-06 09:00:00}\n" + homework.read_text())
+    config = project / "automata.yaml"
     config.write_text(
         "calendar:\n  collections:\n    homeworks:\n      dates:\n        due:\n"
         "  events:\n    exams:\n      dates:\n"
-        "        - {label: Midterm, date: 2025-01-08}\n" + "\n".join(lines) + "\n"
+        "        - {label: Midterm, date: 2025-01-08}\n" + config.read_text()
     )
 
 

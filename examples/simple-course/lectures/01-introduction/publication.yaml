@@ -1,0 +1,8 @@
+metadata:
+  number: 1
+  topic: Introduction
+  date: 2026-09-22
+
+artifacts:
+  slides.pptx:
+    release_time: ${ this.metadata.date } at 08:00:00

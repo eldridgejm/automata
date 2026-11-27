@@ -406,16 +406,33 @@ def test_a_close_name_in_the_elements_is_a_typo(tmp_path):
     )
 
 
-def test_the_materials_outside_the_elements_are_explained(tmp_path):
+def test_the_materials_outside_the_elements_are_undefined(tmp_path):
     project = _project(tmp_path, 'vars:\n  n: "${ materials.collections }"\n')
 
     message = _message(lambda: Automata(project))
 
+    assert message.startswith(
+        f"{project / 'automata.yaml'}:14: vars.n: 'materials' is undefined."
+    )
+
+
+# the forms of materials that are gone =================================================
+
+
+def test_materials_in_automata_yaml_is_an_unknown_key(tmp_path):
+    project = _project(
+        tmp_path,
+        "materials:\n"
+        "  exams:\n"
+        "    schema: {required_artifacts: []}\n"
+        "    publications: {}\n",
+    )
+
+    message = _message(lambda: Automata(project))
+
     assert message == (
-        f"{project / 'automata.yaml'}:14: vars.n: 'materials' is undefined: the "
-        "materials are read after the rest of automata.yaml, so nothing else in "
-        "it can refer to them. Define the value in vars instead, and refer to it "
-        "from the materials as ${ vars.name }."
+        f"{project / 'automata.yaml'}:13: materials: Dictionary contains "
+        'unexpected extra key "materials".'
     )
 
 
