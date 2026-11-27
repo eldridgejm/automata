@@ -137,17 +137,16 @@ week_topics:
 primary_activity_collections:
   - collection: assignments
     for_each_publication:
-      start_displaying_on:
-        __template__: "${ publication.metadata.released }"
-      title:
-        __template__: "${ publication.metadata.name }"
-      resources:
-        - type: artifact_links
-          links:
-            - text: Assignment
-              artifact: assignment.pdf
-            - text: Solution
-              artifact: solution.pdf
+      __template__:
+        start_displaying_on: "${ publication.metadata.released }"
+        title: "${ publication.metadata.name }"
+        resources:
+          - type: artifact_links
+            links:
+              - text: Assignment
+                artifact: assignment.pdf
+              - text: Solution
+                artifact: solution.pdf
 
 secondary_activity_collections: []
 """

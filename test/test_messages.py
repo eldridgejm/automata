@@ -163,6 +163,56 @@ def test_a_template_only_field_passed_from_a_page_says_how_to_write_it(tmp_path)
     )
 
 
+def test_a_for_each_publication_without_template_says_where_to_add_it(tmp_path):
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections:\n"
+        "        - collection: hw\n"
+        "          for_each_publication:\n"
+        "            start_displaying_on: 2025-01-06\n"
+        '            title: "HW ${ publication.metadata.number }"\n'
+        "            resources: []\n"
+        "      secondary_activity_collections: []\n",
+    )
+
+    message = _message(lambda: Automata(project))
+
+    assert message == (
+        f"{project / 'automata.yaml'}:18: website.elements.schedule."
+        "primary_activity_collections.0.for_each_publication: This value is a "
+        f"template: it is filled in later, and can use publication, {_RENDER_NAMES}. "
+        "Add !template after the key:\n"
+        "    for_each_publication: !template"
+    )
+
+
+def test_extra_activities_without_template_say_where_to_add_it(tmp_path):
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections: []\n"
+        "      secondary_activity_collections: []\n"
+        "      extra_primary_activities:\n"
+        "        - title: Review\n"
+        "          start_displaying_on: 2025-01-08\n"
+        "          resources: []\n",
+    )
+
+    message = _message(lambda: Automata(project))
+
+    assert message == (
+        f"{project / 'automata.yaml'}:18: website.elements.schedule."
+        "extra_primary_activities: This value is a template: it is filled in "
+        f"later, and can use {_RENDER_NAMES}. Add !template after the key:\n"
+        "    extra_primary_activities: !template"
+    )
+
+
 # !template on a field that takes none =================================================
 
 
@@ -233,71 +283,109 @@ def test_template_inside_a_template_names_the_enclosing_one(tmp_path):
     )
 
 
+def test_template_on_a_field_inside_for_each_publication_says_to_remove_it(
+    tmp_path,
+):
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections:\n"
+        "        - collection: hw\n"
+        "          for_each_publication: !template\n"
+        "            start_displaying_on: 2025-01-06\n"
+        '            title: !template "HW ${ publication.metadata.number }"\n'
+        "            resources: []\n"
+        "      secondary_activity_collections: []\n",
+    )
+
+    message = _message(lambda: Automata(project))
+
+    assert message == (
+        f"{project / 'automata.yaml'}:20: website.elements.schedule."
+        "primary_activity_collections.0.for_each_publication.title: This "
+        '!template is inside the template at "website.elements.schedule.'
+        'primary_activity_collections.0.for_each_publication" (line 18), which is '
+        "already filled in later as a whole. Remove this !template."
+    )
+
+
 # an undefined name when the file is read ==============================================
 
 
-def test_a_template_name_in_a_plain_element_value_says_to_use_template(tmp_path):
+def test_a_template_name_in_a_plain_element_value_says_it_is_read_now(tmp_path):
+    # given: an announcement, which isn't a template, using url_for
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections: []\n"
+        "      secondary_activity_collections: []\n"
+        "      announcements:\n"
+        "        - week: 1\n"
+        "          content: \"See ${ url_for('syllabus.html') }\"\n",
+    )
+
+    message = _message(lambda: Automata(project))
+
+    # then: no !template is suggested, since the field can't be one
+    assert message == (
+        f"{project / 'automata.yaml'}:20: website.elements.schedule.announcements."
+        "0.content: 'url_for' is only available in a template, which is filled in "
+        "later. This value is read when this file is read."
+    )
+
+
+def test_the_materials_in_a_plain_element_value_says_it_is_read_now(tmp_path):
     project = _project(
         tmp_path,
         "  elements:\n"
         "    listing:\n"
         "      collection: hw\n"
         "      columns:\n"
-        "        - heading: N\n"
-        '          cell_content: !template "${ publication.metadata.number }"\n'
-        "          requires:\n"
-        "            metadata: [topic]\n"
-        '            cell_content_if_missing: "No ${ publication.metadata.due }"\n',
+        '        - heading: "${ materials.collections | length }"\n'
+        '          cell_content: !template "${ publication.metadata.number }"\n',
     )
 
     message = _message(lambda: Automata(project))
 
     assert message == (
-        f"{project / 'automata.yaml'}:21: website.elements.listing.columns.0."
-        "requires.cell_content_if_missing: 'publication' is only available in a "
-        "template, which is filled in later. Write it as\n"
-        '    cell_content_if_missing: !template "No ${ publication.metadata.due }"'
+        f"{project / 'automata.yaml'}:17: website.elements.listing.columns.0."
+        "heading: 'materials' is only available in a template, which is filled in "
+        "later. This value is read when this file is read."
     )
 
 
-def test_the_materials_in_a_plain_element_value_says_to_use_template(tmp_path):
+def test_an_undefined_name_in_a_plain_element_value_is_undefined(tmp_path):
     project = _project(
         tmp_path,
-        "  elements:\n"
-        "    listing:\n"
-        "      collection: hw\n"
-        "      columns:\n"
-        "        - heading: N\n"
-        '          cell_content: !template "${ publication.metadata.number }"\n'
-        "          requires:\n"
-        "            metadata: [topic]\n"
-        '            cell_content_if_missing: "${ materials.collections | length }"\n',
+        '  elements:\n    button:\n      label: Go\n      url: "${ qqq }"\n',
     )
 
     message = _message(lambda: Automata(project))
 
-    assert message == (
-        f"{project / 'automata.yaml'}:21: website.elements.listing.columns.0."
-        "requires.cell_content_if_missing: 'materials' is only available in a "
-        "template, which is filled in later. Write it as\n"
-        '    cell_content_if_missing: !template "${ materials.collections | length }"'
+    assert message.startswith(
+        f"{project / 'automata.yaml'}:16: website.elements.button.url: 'qqq' is "
+        "undefined. Names available here: "
     )
+    assert "!template" not in message
 
 
-def test_an_undefined_name_outside_the_elements_is_a_typo_or_a_template(tmp_path):
+def test_an_undefined_name_outside_the_elements_is_undefined(tmp_path):
+    # given: a name nothing defines, in vars
     project = _project(tmp_path, 'vars:\n  title: "${ publication.title }"\n')
 
     message = _message(lambda: Automata(project))
 
-    assert message == (
+    # then: smartconfig's reason, without a suggestion of !template (nothing
+    # evaluates a template in vars)
+    assert message.startswith(
         f"{project / 'automata.yaml'}:14: vars.title: 'publication' is undefined. "
-        "Either:\n"
-        "  - it's a typo; or\n"
-        "  - this value is meant to be evaluated by whatever uses it, not when "
-        "this file\n"
-        "    is read: write it as\n"
-        '      title: !template "${ publication.title }"'
+        "Names available here: "
     )
+    assert "!template" not in message
 
 
 def test_a_close_name_in_the_elements_is_a_typo(tmp_path):
@@ -374,9 +462,9 @@ def test_an_undefined_name_in_a_schedule_template(tmp_path):
         "      week_topics: [One]\n"
         "      primary_activity_collections:\n"
         "        - collection: hw\n"
-        "          for_each_publication:\n"
+        "          for_each_publication: !template\n"
         "            start_displaying_on: 2025-01-06\n"
-        '            title: !template "HW ${ publicaton.metadata.number }"\n'
+        '            title: "HW ${ publicaton.metadata.number }"\n'
         "            resources: []\n"
         "      secondary_activity_collections: []\n",
         page="${ elements.schedule() }",
@@ -390,6 +478,65 @@ def test_an_undefined_name_in_a_schedule_template(tmp_path):
         "for_each_publication.title: 'publicaton' is undefined. Did you mean "
         '"publication"? (for publication "01")'
     )
+
+
+def test_an_undefined_name_in_a_for_each_link_template(tmp_path):
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections:\n"
+        "        - collection: hw\n"
+        "          for_each_publication: !template\n"
+        "            start_displaying_on: 2025-01-06\n"
+        "            title: HW\n"
+        "            resources:\n"
+        "              - type: metadata_links\n"
+        "                metadata_key_for_links: links\n"
+        "                for_each_link:\n"
+        '                  text: !template "${ lnk.title }"\n'
+        '                  url: !template "${ link.url }"\n'
+        "      secondary_activity_collections: []\n",
+        publication="metadata:\n  number: 1\n  links:\n    - {title: A, url: a}\n"
+        "artifacts: {}\n",
+        page="${ elements.schedule() }",
+    )
+
+    message = _message(lambda: Automata(project).build())
+
+    assert message == (
+        f"{project / 'content' / 'index.md'}:1: {project / 'automata.yaml'}:25: "
+        "website.elements.schedule.primary_activity_collections.0."
+        "for_each_publication.resources.0.for_each_link.text: 'lnk' is undefined. "
+        'Did you mean "link"? (for publication "01")'
+    )
+
+
+def test_a_value_that_does_not_convert_in_a_schedule_template(tmp_path):
+    project = _project(
+        tmp_path,
+        "  elements:\n"
+        "    schedule:\n"
+        "      week_topics: [One]\n"
+        "      primary_activity_collections:\n"
+        "        - collection: hw\n"
+        "          for_each_publication: !template\n"
+        '            start_displaying_on: "${ publication.metadata.number }"\n'
+        "            title: HW\n"
+        "            resources: []\n"
+        "      secondary_activity_collections: []\n",
+        page="${ elements.schedule() }",
+    )
+
+    message = _message(lambda: Automata(project).build())
+
+    assert message.startswith(
+        f"{project / 'content' / 'index.md'}:1: {project / 'automata.yaml'}:19: "
+        "website.elements.schedule.primary_activity_collections.0."
+        'for_each_publication.start_displaying_on: Cannot read "1" as a date'
+    )
+    assert message.endswith('(for publication "01")')
 
 
 def test_an_undefined_name_in_a_listing_template(tmp_path):

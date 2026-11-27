@@ -9,14 +9,8 @@ import smartconfig
 import automata.materials
 import automata.util.weeks
 from automata.extensions import Extension
-from automata.util.resolution import TemplateError
-from automata.website import (
-    RenderContext,
-    TemplateElement,
-    evaluate,
-    template_field,
-    value_or_template,
-)
+from automata.util.resolution import TemplateError, evaluate_template
+from automata.website import RenderContext, TemplateElement, evaluate, template_field
 
 from ._common import get_collection
 
@@ -32,28 +26,34 @@ def flatten(list_of_lists: list[list[T]]) -> list[T]:
 
 # schemas ==============================================================================
 
-# The schedule is one schema, checked in full when the configuration is resolved.
-# Fields that depend on a publication (or the render context) are templates at the
-# leaves: a template-only field must be written with !template, and a
-# plain-or-template field is read when the file is read unless written with
-# !template. They are evaluated when the schedule is rendered, by make_activity().
+# An activity collection's for_each_publication is one template, evaluated once per
+# publication; the result is the whole activity. Inside it, every field is plain in
+# the schema (a title is a string, a date a date), and only for_each_link's text and
+# url are templates of their own, evaluated once per link. Each list of extra
+# activities is one template too, evaluated once. The structure inside a template is
+# checked when the configuration is resolved; its ${ ... } and its conversions (a
+# string to a date) are not, until it is evaluated, by make_activities().
 
 STRING: smartconfig.types.Schema = {"type": "string"}
 
-# the parameters of templates in an activity collection's for_each_publication; the
-# render context's names are always given too
-PUBLICATION_PARAMETERS = ("publication",)
-
 # the resource types an extra activity can use, which need no publication
 EXTRA_ACTIVITY_RESOURCE_TYPES = ("html", "markdown", "links")
+
+# for_each_link's text and url: a template inside for_each_publication's, with the
+# one parameter link. It sees publication and the render context's names from the
+# template around it, so they aren't parameters of its own (smartconfig rejects a
+# parameter named like an outer one).
+LINK_TEMPLATE: smartconfig.types.Schema = {
+    "type": "template",
+    "schema": STRING,
+    "parameters": ["link"],
+}
 
 
 # resource config schemas --------------------------------------------------------------
 
 
-def resource_schema(
-    parameters: tuple[str, ...], publication_resources: bool
-) -> smartconfig.types.DynamicSchema:
+def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSchema:
     """A dynamic schema for a resource, chosen by its ``type``.
 
     An activity can contain a list of several resources, and each can be a
@@ -61,9 +61,6 @@ def resource_schema(
 
     Parameters
     ----------
-    parameters : tuple[str, ...]
-        The parameters of the resource's templates, besides the render context's
-        names (e.g., ``("publication",)``).
     publication_resources : bool
         Whether the resource may be ``metadata_links`` or ``artifact_links``,
         which need a publication.
@@ -74,11 +71,11 @@ def resource_schema(
         The resource schema.
 
     """
-
-    def text(**extras: Any) -> smartconfig.types.DynamicSchema:
-        return value_or_template(STRING, parameters, **extras)
-
-    title = text(nullable=True, default=None)
+    title: smartconfig.types.Schema = {
+        "type": "string",
+        "nullable": True,
+        "default": None,
+    }
     icon: smartconfig.types.Schema = {
         "type": "string",
         "nullable": True,
@@ -87,13 +84,13 @@ def resource_schema(
 
     html: smartconfig.types.Schema = {
         "type": "dict",
-        "required_keys": {"type": STRING, "html": text()},
+        "required_keys": {"type": STRING, "html": STRING},
         "optional_keys": {"title": title, "icon": icon},
     }
 
     markdown: smartconfig.types.Schema = {
         "type": "dict",
-        "required_keys": {"type": STRING, "markdown": text()},
+        "required_keys": {"type": STRING, "markdown": STRING},
         "optional_keys": {"title": title, "icon": icon},
     }
 
@@ -105,7 +102,7 @@ def resource_schema(
                 "type": "list",
                 "element_schema": {
                     "type": "dict",
-                    "required_keys": {"text": text(), "url": text()},
+                    "required_keys": {"text": STRING, "url": STRING},
                 },
             }
         },
@@ -118,7 +115,6 @@ def resource_schema(
     }
 
     # a link per entry of a publication's metadata; each is a template of the link
-    link = template_field(STRING, ("link", *parameters))
     metadata_links: smartconfig.types.Schema = {
         "type": "dict",
         "required_keys": {
@@ -126,7 +122,7 @@ def resource_schema(
             "metadata_key_for_links": STRING,
             "for_each_link": {
                 "type": "dict",
-                "required_keys": {"text": link, "url": link},
+                "required_keys": {"text": LINK_TEMPLATE, "url": LINK_TEMPLATE},
             },
         },
         "optional_keys": {
@@ -165,6 +161,9 @@ def resource_schema(
         "artifact_links": artifact_links,
     }
 
+    # called with the value as written, both when the configuration is resolved
+    # and when the template around it is evaluated, so it looks only at the
+    # structure (and type, which is never written with ${ ... })
     def schema(config: Any, keypath: Any) -> smartconfig.types.Schema:
         if not isinstance(config, dict) or "type" not in config:
             raise smartconfig.exceptions.ResolutionError(
@@ -197,16 +196,11 @@ def resource_schema(
 # activity config and activity collection config schemas -------------------------------
 
 
-def activity_schema(
-    parameters: tuple[str, ...], publication_resources: bool
-) -> smartconfig.types.Schema:
-    """The schema of an activity.
+def activity_schema(publication_resources: bool) -> smartconfig.types.Schema:
+    """The schema of an activity, as a template evaluates to it.
 
     Parameters
     ----------
-    parameters : tuple[str, ...]
-        The parameters of the activity's templates, besides the render context's
-        names (e.g., ``("publication",)``).
     publication_resources : bool
         Whether its resources may be ``metadata_links`` or ``artifact_links``.
 
@@ -217,35 +211,38 @@ def activity_schema(
 
     """
     date: smartconfig.types.Schema = {"type": "date"}
+    optional_date: smartconfig.types.Schema = {
+        "type": "date",
+        "nullable": True,
+        "default": None,
+    }
     return {
         "type": "dict",
         "required_keys": {
-            "title": value_or_template(STRING, parameters),
-            "start_displaying_on": value_or_template(date, parameters),
+            "title": STRING,
+            "start_displaying_on": date,
             "resources": {
                 "type": "list",
-                "element_schema": resource_schema(parameters, publication_resources),
+                "element_schema": resource_schema(publication_resources),
             },
         },
         "optional_keys": {
-            "week_range_start": value_or_template(
-                date, parameters, nullable=True, default=None
-            ),
-            "week_range_end": value_or_template(
-                date, parameters, nullable=True, default=None
-            ),
-            "due_datetime": value_or_template(
-                {"type": "datetime"}, parameters, nullable=True, default=None
-            ),
+            "week_range_start": optional_date,
+            "week_range_end": optional_date,
+            "due_datetime": {"type": "datetime", "nullable": True, "default": None},
         },
     }
 
 
-# an activity per publication of a collection
-PUBLICATION_ACTIVITY_SCHEMA = activity_schema(PUBLICATION_PARAMETERS, True)
+# an activity per publication of a collection: one template, evaluated with the
+# publication (and the render context's names)
+PUBLICATION_ACTIVITY_SCHEMA = template_field(activity_schema(True), ("publication",))
 
-# an activity not tied to a publication
-EXTRA_ACTIVITY_SCHEMA = activity_schema((), False)
+# activities not tied to a publication: one template around the whole list,
+# evaluated with the render context's names. A missing key is an empty list.
+EXTRA_ACTIVITIES_SCHEMA = template_field(
+    {"type": "list", "element_schema": activity_schema(False)}, default=[]
+)
 
 
 ACTIVITY_COLLECTION_CONFIG_SCHEMA = {
@@ -262,12 +259,12 @@ ACTIVITY_COLLECTION_CONFIG_SCHEMA = {
 
 # an announcement. If the week is None, the announcement is shown at the top of
 # the most recent week, every week. If start_displaying_on is set, the
-# announcement is hidden until that date.
+# announcement is hidden until that date. Its content is read when the file is read.
 ANNOUNCEMENT_SCHEMA: smartconfig.types.Schema = {
     "type": "dict",
     "required_keys": {
         "week": {"type": "integer", "nullable": True},
-        "content": value_or_template(STRING),
+        "content": STRING,
     },
     "optional_keys": {
         "urgent": {"type": "boolean", "default": False},
@@ -309,16 +306,8 @@ SCHEDULE_SCHEMA = {
             "element_schema": ANNOUNCEMENT_SCHEMA,
             "default": [],
         },
-        "extra_primary_activities": {
-            "type": "list",
-            "element_schema": EXTRA_ACTIVITY_SCHEMA,
-            "default": [],
-        },
-        "extra_secondary_activities": {
-            "type": "list",
-            "element_schema": EXTRA_ACTIVITY_SCHEMA,
-            "default": [],
-        },
+        "extra_primary_activities": EXTRA_ACTIVITIES_SCHEMA,
+        "extra_secondary_activities": EXTRA_ACTIVITIES_SCHEMA,
     },
 }
 
@@ -339,25 +328,20 @@ class Activity:
 
 
 def fixup_metadata_links_resource_config(
-    config: dict,
-    context: RenderContext,
-    publication: automata.materials.Publication,
+    config: dict, publication: automata.materials.Publication
 ) -> dict:
-    """Evaluates a metadata links resource for a publication, resulting in a simple
-    links resource configuration.
+    """Converts an evaluated metadata links resource into a simple links resource.
 
-    The title is evaluated with the publication, and each link's text and url once
-    per entry of the publication's metadata, with that entry as ``link``. The
-    render context's names are available to every template.
+    Each link's text and url are templates of their own, evaluated once per entry
+    of the publication's metadata, with that entry as ``link``. They see the
+    publication and the render context's names from the template they are in.
 
     Any markdown-to-html conversion is handled in the schedule.html template.
 
     Parameters
     ----------
     config : dict
-        The resolved metadata links resource configuration.
-    context : RenderContext
-        The rendering context.
+        The metadata links resource, from the evaluated activity.
     publication : automata.materials.Publication
         The publication from which to source the links.
 
@@ -369,7 +353,7 @@ def fixup_metadata_links_resource_config(
     Raises
     ------
     automata.util.resolution.TemplateError
-        If a template cannot be evaluated.
+        If a link's template cannot be evaluated.
 
     """
     key = config["metadata_key_for_links"]
@@ -381,17 +365,13 @@ def fixup_metadata_links_resource_config(
     for_each_link = config["for_each_link"]
     return {
         "type": "links",
-        "title": evaluate(config["title"], context, publication=publication),
+        "title": config["title"],
         "icon": config["icon"],
         "style": config["style"],
         "links": [
             {
-                "text": evaluate(
-                    for_each_link["text"], context, link=link, publication=publication
-                ),
-                "url": evaluate(
-                    for_each_link["url"], context, link=link, publication=publication
-                ),
+                "text": evaluate_template(for_each_link["text"], {"link": link}),
+                "url": evaluate_template(for_each_link["url"], {"link": link}),
             }
             for link in links
         ],
@@ -441,74 +421,55 @@ def fixup_artifact_links_resource_config(
     return new_config
 
 
-def make_resource(config: dict, context: RenderContext, **parameters: Any) -> dict:
-    """Evaluates a resolved resource's templates, resulting in a resource of type
-    ``html``, ``markdown`` or ``links``.
+def make_resource(
+    config: dict, publication: automata.materials.Publication | None = None
+) -> dict:
+    """Converts an evaluated resource into one of type ``html``, ``markdown`` or
+    ``links``.
 
     Parameters
     ----------
     config : dict
-        The resolved resource configuration.
-    context : RenderContext
-        The rendering context.
-    **parameters : Any
-        The templates' parameters (e.g., ``publication=...``). A
-        ``metadata_links`` or ``artifact_links`` resource needs ``publication``;
-        the schema allows them only where one is given.
+        The resource, from the evaluated activity.
+    publication : automata.materials.Publication | None
+        The activity's publication. A ``metadata_links`` or ``artifact_links``
+        resource needs one; the schema allows them only where there is one.
 
     Returns
     -------
     dict
-        The resource, with its templates evaluated.
+        The resource.
 
     Raises
     ------
     automata.util.resolution.TemplateError
-        If a template cannot be evaluated.
+        If a link's template cannot be evaluated.
 
     """
     resource_type = config["type"]
-
     if resource_type == "metadata_links":
         return fixup_metadata_links_resource_config(
-            config, context, parameters["publication"]
+            config, cast(automata.materials.Publication, publication)
         )
-
-    # every other type's title may be a template too
-    resource = {**config, "title": evaluate(config["title"], context, **parameters)}
-
     if resource_type == "artifact_links":
-        return fixup_artifact_links_resource_config(resource, parameters["publication"])
-
-    if resource_type == "links":
-        resource["links"] = [
-            {
-                "text": evaluate(link["text"], context, **parameters),
-                "url": evaluate(link["url"], context, **parameters),
-            }
-            for link in config["links"]
-        ]
-    else:
-        # html or markdown
-        resource[resource_type] = evaluate(config[resource_type], context, **parameters)
-
-    return resource
+        return fixup_artifact_links_resource_config(
+            config, cast(automata.materials.Publication, publication)
+        )
+    return config
 
 
-def make_activity(config: dict, context: RenderContext, **parameters: Any) -> Activity:
-    """Makes an Activity from a resolved activity configuration, evaluating its
-    templates.
+def make_activity(
+    config: dict, publication: automata.materials.Publication | None = None
+) -> Activity:
+    """Makes an Activity from an evaluated activity configuration.
 
     Parameters
     ----------
     config : dict
-        The resolved activity configuration: an extra activity, or an activity
-        collection's ``for_each_publication``.
-    context : RenderContext
-        The rendering context, whose names are available to every template.
-    **parameters : Any
-        The templates' own parameters: ``publication=...`` for an activity
-        collection, none for an extra activity.
+        The activity, as its template evaluated to: an extra activity, or an
+        activity collection's ``for_each_publication`` for one publication.
+    publication : automata.materials.Publication | None
+        The activity's publication, if it has one.
 
     Returns
     -------
@@ -518,21 +479,18 @@ def make_activity(config: dict, context: RenderContext, **parameters: Any) -> Ac
     Raises
     ------
     automata.util.resolution.TemplateError
-        If a template cannot be evaluated. Its keypath is the template's own.
+        If a link's template cannot be evaluated.
 
     """
     return Activity(
-        title=evaluate(config["title"], context, **parameters),
+        title=config["title"],
         resources=[
-            make_resource(resource, context, **parameters)
-            for resource in config["resources"]
+            make_resource(resource, publication) for resource in config["resources"]
         ],
-        start_displaying_on=evaluate(
-            config["start_displaying_on"], context, **parameters
-        ),
-        week_range_start=evaluate(config["week_range_start"], context, **parameters),
-        week_range_end=evaluate(config["week_range_end"], context, **parameters),
-        due_datetime=evaluate(config["due_datetime"], context, **parameters),
+        start_displaying_on=config["start_displaying_on"],
+        week_range_start=config["week_range_start"],
+        week_range_end=config["week_range_end"],
+        due_datetime=config["due_datetime"],
     )
 
 
@@ -552,15 +510,15 @@ def make_activities_from_collection_config(
 
         ```yaml
         collection: "some_collection_name"
-        for_each_publication:
-          title: !template "Activity for ${ publication.metadata.title }"
-          start_displaying_on: !template "${ publication.metadata.release_date }"
+        for_each_publication: !template
+          title: "Activity for ${ publication.metadata.title }"
+          start_displaying_on: "${ publication.metadata.release_date }"
           resources:
               ...
         ```
 
-    The templates in `for_each_publication` are evaluated for each publication of
-    the collection; plain values are the same for every publication.
+    `for_each_publication` is a template, evaluated once for each publication of
+    the collection, with the publication and the render context's names.
 
     Parameters
     ----------
@@ -586,11 +544,10 @@ def make_activities_from_collection_config(
     activities = []
     for key, publication in collection.publications.items():
         try:
-            activities.append(
-                make_activity(
-                    config["for_each_publication"], context, publication=publication
-                )
+            activity = evaluate(
+                config["for_each_publication"], context, publication=publication
             )
+            activities.append(make_activity(activity, publication))
         except TemplateError as e:
             raise TemplateError(
                 f'{e.reason} (for publication "{key}")', e.keypath
@@ -656,11 +613,14 @@ def make_activities(
             for entry in config["secondary_activity_collections"]
         ]
     )
+    # each list of extra activities is one template, evaluated once
     primary_activities += [
-        make_activity(entry, context) for entry in config["extra_primary_activities"]
+        make_activity(entry)
+        for entry in evaluate(config["extra_primary_activities"], context)
     ]
     secondary_activities += [
-        make_activity(entry, context) for entry in config["extra_secondary_activities"]
+        make_activity(entry)
+        for entry in evaluate(config["extra_secondary_activities"], context)
     ]
 
     week_to_primary_activities = automata.util.weeks.place_into_display_weeks(
@@ -762,8 +722,7 @@ def make_announcements(
     weeks : list[automata.util.weeks.Week]
         The list of weeks in the schedule.
     context : RenderContext
-        The rendering context: its current time determines the most recent week,
-        and its names are available to a content template.
+        The rendering context: its current time determines the most recent week.
 
     Returns
     -------
@@ -772,8 +731,8 @@ def make_announcements(
 
     Raises
     ------
-    automata.util.resolution.TemplateError
-        If a content template cannot be evaluated.
+    smartconfig.exceptions.ResolutionError
+        If an announcement's week is not in the schedule.
 
     """
     current_date = context.current_time.date()
@@ -812,8 +771,7 @@ def make_announcements(
 
         announcement = Announcement(
             week=announcement_config["week"],
-            # a template is evaluated here, once; its result is not evaluated again
-            content=evaluate(announcement_config["content"], context),
+            content=announcement_config["content"],
             urgent=announcement_config.get("urgent", False),
             display_week=display_week,
         )

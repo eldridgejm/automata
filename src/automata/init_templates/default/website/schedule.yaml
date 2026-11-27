@@ -12,9 +12,9 @@ week_topics:
 #
 # primary_activity_collections:
 #   - collection: lectures
-#     for_each_publication:
-#       start_displaying_on: !template "${ publication.metadata.date }"
-#       title: !template "Lecture ${ publication.metadata.number }"
+#     for_each_publication: !template
+#       start_displaying_on: "${ publication.metadata.date }"
+#       title: "Lecture ${ publication.metadata.number }"
 #       resources:
 #         - type: artifact_links
 #           title: Slides

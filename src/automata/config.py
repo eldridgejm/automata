@@ -485,7 +485,7 @@ def read_config_with_source_map(
         located = source_map.value_at(e.keypath)
         if re.match(r"""'materials' is undefined|"materials" has no key""", e.reason):
             if in_elements:
-                reason = only_in_a_template("materials", e.keypath, located)
+                reason = only_in_a_template("materials")
             else:
                 reason = _REFERENCE_TO_MATERIALS
         else:

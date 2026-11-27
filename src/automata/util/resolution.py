@@ -145,10 +145,15 @@ def explain(
     - A ``!template`` where none belongs: that it should be removed, naming
       the template it is in, if any.
     - An undefined name: a close name is probably a typo, and smartconfig
-      suggests it. A name in *deferred_names* is available only in a template,
-      so the value should be written with ``!template``. A name in a value
-      copied with ``!use`` is in the template it copies. Otherwise, it's a
-      typo, or the value is meant to be evaluated later, with ``!template``.
+      suggests it. A name in *deferred_names* is available only in a
+      template, and this value is read now. A name in a value copied with
+      ``!use`` is in the template it copies. Otherwise, smartconfig's reason,
+      with the names available.
+
+    No undefined name is told to add ``!template``: a value read when the file
+    is read is in a field that is not a template (a template field's value
+    isn't evaluated then), and a ``!template`` there is an error, or (on a
+    field of any type) a template that nothing evaluates.
 
     Any other error's reason is unchanged.
 
@@ -163,7 +168,7 @@ def explain(
         The value at *keypath* as written, to make examples concrete.
     deferred_names : Collection[str]
         The names only a template can use here (e.g., ``publication``, in an
-        element's configuration).
+        element's configuration), which a value read now can't.
     line_of : Callable[[Sequence[Any]], int | None] | None
         The line of a keypath (as shown), to say where an enclosing template
         is.
@@ -184,42 +189,50 @@ def explain(
     if not isinstance(error, smartconfig.exceptions.UndefinedNameError):
         return error.reason
     if error.name in deferred_names:
-        return only_in_a_template(error.name, keypath, located, in_page)
+        return only_in_a_template(error.name, in_page)
     # smartconfig gives "Did you mean", with the same rule as automata used
     # (difflib's closest match)
     if difflib.get_close_matches(error.name, error.available, n=1):
         return error.reason
-    # smartconfig's list of the names available is replaced by the hint
-    reason = f"'{error.name}' is undefined"
     if located is not None and located.use is not None:
         # the value is written in the template !use copies, and is evaluated
         # here; a !template here would be inside that template
-        return f"{reason}. (It is in {located.use}, which is copied here with !use.)"
-    return (
-        f"{reason}. Either:\n"
-        f"  - it's a typo; or\n"
-        f"  - this value is meant to be evaluated by whatever uses it, not when "
-        f"this file\n"
-        f"    is read: write it as\n"
-        f"      {_example(keypath, located, in_page)}"
-    )
+        return (
+            f"'{error.name}' is undefined. (It is in {located.use}, which is "
+            "copied here with !use.)"
+        )
+    # Every field that can be a template is declared as one, and its value
+    # isn't evaluated when the file is read; so this value is in a field that
+    # can't be, and a !template here wouldn't help. smartconfig's reason lists
+    # the names available.
+    return error.reason
 
 
-def only_in_a_template(
-    name: str,
-    keypath: typing.Sequence[typing.Any],
-    located: Located | None = None,
-    in_page: bool = False,
-) -> str:
-    """The reason for using *name*, which only a template can use, in a plain
-    value at *keypath* (written as *located*).
+def only_in_a_template(name: str, in_page: bool = False) -> str:
+    """The reason for using *name*, which only a template can use, in a value
+    that is not a template.
 
-    Parameters are as for :func:`explain`.
+    Parameters
+    ----------
+    name : str
+        The name.
+    in_page : bool
+        Whether the value was passed from a page (read when the element is
+        called) rather than written in a file (read when the file is read).
+
+    Returns
+    -------
+    str
+        The reason to show.
 
     """
+    # the value is in a field that isn't a template (one that is isn't
+    # evaluated when it is read), so !template is not suggested: the field
+    # can't take one
+    when = "the element is called" if in_page else "this file is read"
     return (
         f"'{name}' is only available in a template, which is filled in later. "
-        + _write_it_as(_example(keypath, located, in_page), in_page)
+        f"This value is read when {when}."
     )
 
 

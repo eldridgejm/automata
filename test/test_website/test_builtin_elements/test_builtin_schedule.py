@@ -4,6 +4,10 @@ These tests focus on the internal logic and functionality of the Schedule elemen
 testing it directly rather than through the full render() pipeline. Hand-built
 configurations are first resolved against SCHEDULE_SCHEMA, as the element does:
 a !template is a Template only once the configuration is resolved.
+
+An activity collection's for_each_publication is one template (the helpers wrap
+it), and so is each list of extra activities; inside them, only for_each_link's
+text and url are templates of their own.
 """
 
 import datetime
@@ -61,8 +65,6 @@ def _weekly_config(**overrides):
         "week_topics": ["One", "Two", "Three"],
         "primary_activity_collections": [],
         "secondary_activity_collections": [],
-        "extra_primary_activities": [],
-        "extra_secondary_activities": [],
         "events": [],
         "announcements": [],
     }
@@ -70,14 +72,30 @@ def _weekly_config(**overrides):
     return config
 
 
+def _template(value):
+    """*value* as written with !template."""
+    return {"__template__": value}
+
+
 def _lectures_config(for_each_publication, **overrides):
-    """A schedule whose primary activities are one per lecture."""
+    """A schedule whose primary activities are one per lecture, with
+    *for_each_publication* written as a template."""
     return _weekly_config(
         primary_activity_collections=[
-            {"collection": "lectures", "for_each_publication": for_each_publication}
+            {
+                "collection": "lectures",
+                "for_each_publication": _template(for_each_publication),
+            }
         ],
         **overrides,
     )
+
+
+def _for_each_publication(config):
+    """The value of *config*'s lectures' for_each_publication, as written."""
+    return config["primary_activity_collections"][0]["for_each_publication"][
+        "__template__"
+    ]
 
 
 def _lectures(**metadata_by_key):
@@ -125,7 +143,7 @@ def _resolution_error(config):
 def _lecture_with_resource(resource):
     return _lectures_config(
         {
-            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "start_displaying_on": "${ publication.metadata.date }",
             "title": "Lecture",
             "resources": [resource],
         }
@@ -213,6 +231,69 @@ def test_an_icon_cannot_be_a_template():
     assert format_keypath(error.keypath).endswith("resources.0.icon")
 
 
+def test_a_template_on_a_field_inside_the_block_is_an_error_when_resolved():
+    # given: a !template on the title, inside for_each_publication's template
+    config = _lectures_config(
+        {
+            "start_displaying_on": "2024-01-08",
+            "title": _template("Lecture ${ publication.metadata.number }"),
+            "resources": [],
+        }
+    )
+
+    error = _resolution_error(config)
+
+    # then: the error names the template it is in
+    assert isinstance(error, smartconfig.exceptions.UnexpectedTemplateError)
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication.title"
+    )
+    assert error.enclosing == (
+        "primary_activity_collections",
+        "0",
+        "for_each_publication",
+    )
+
+
+def test_for_each_publication_must_be_a_template():
+    config = _weekly_config(
+        primary_activity_collections=[
+            {
+                "collection": "lectures",
+                "for_each_publication": {
+                    "start_displaying_on": "2024-01-08",
+                    "title": "Lecture",
+                    "resources": [],
+                },
+            }
+        ]
+    )
+
+    error = _resolution_error(config)
+
+    assert isinstance(error, smartconfig.exceptions.TemplateRequiredError)
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication"
+    )
+
+
+def test_an_unknown_key_in_an_activity_is_an_error_when_resolved():
+    error = _resolution_error(
+        _lectures_config(
+            {
+                "start_displaying_on": "2024-01-08",
+                "title": "Lecture",
+                "resources": [],
+                "colour": "red",
+            }
+        )
+    )
+
+    assert format_keypath(error.keypath) == (
+        "primary_activity_collections.0.for_each_publication.colour"
+    )
+
+
 @pytest.mark.parametrize(
     "resource",
     [
@@ -229,13 +310,15 @@ def test_an_icon_cannot_be_a_template():
 )
 def test_extra_activities_cannot_use_publication_resources(resource):
     config = _weekly_config(
-        extra_primary_activities=[
-            {
-                "title": "Review session",
-                "start_displaying_on": datetime.date(2024, 1, 10),
-                "resources": [resource],
-            }
-        ]
+        extra_primary_activities=_template(
+            [
+                {
+                    "title": "Review session",
+                    "start_displaying_on": "2024-01-10",
+                    "resources": [resource],
+                }
+            ]
+        )
     )
 
     error = _resolution_error(config)
@@ -246,37 +329,37 @@ def test_extra_activities_cannot_use_publication_resources(resource):
     assert resource["type"] in error.reason
 
 
-def test_extra_activity_errors_give_the_activity_index():
-    good = {
-        "title": "Review session",
-        "start_displaying_on": datetime.date(2024, 1, 10),
-        "resources": [],
-    }
-    bad = {**good, "start_displaying_on": "not a date"}
-
-    error = _resolution_error(_weekly_config(extra_secondary_activities=[good, bad]))
-
-    assert format_keypath(error.keypath) == (
-        "extra_secondary_activities.1.start_displaying_on"
-    )
-
-
-def test_a_plain_value_naming_the_publication_is_an_error_when_resolved():
-    # given: a title that uses the publication, but written without !template
-    config = _lectures_config(
-        {
-            "start_displaying_on": datetime.date(2024, 1, 8),
-            "title": "${ publication.metadata.topic }",
-            "resources": [],
-        }
+def test_extra_activities_must_be_a_template():
+    config = _weekly_config(
+        extra_primary_activities=[
+            {
+                "title": "Review session",
+                "start_displaying_on": "2024-01-10",
+                "resources": [],
+            }
+        ]
     )
 
     error = _resolution_error(config)
 
-    assert isinstance(error, smartconfig.exceptions.UndefinedNameError)
-    assert format_keypath(error.keypath) == (
-        "primary_activity_collections.0.for_each_publication.title"
+    assert isinstance(error, smartconfig.exceptions.TemplateRequiredError)
+    assert format_keypath(error.keypath) == "extra_primary_activities"
+
+
+def test_extra_activity_errors_give_the_activity_index():
+    good = {
+        "title": "Review session",
+        "start_displaying_on": "2024-01-10",
+        "resources": [],
+    }
+    # an extra activity without a title
+    bad = {"start_displaying_on": "2024-01-10", "resources": []}
+
+    error = _resolution_error(
+        _weekly_config(extra_secondary_activities=_template([good, bad]))
     )
+
+    assert format_keypath(error.keypath) == "extra_secondary_activities.1.title"
 
 
 def test_the_element_checks_the_whole_configuration_without_publications(
@@ -308,14 +391,10 @@ def test_dates_are_converted_from_templates_per_publication(schedule_element):
     config = _lectures_config(
         {
             "title": "Lecture",
-            "start_displaying_on": {
-                "__template__": "2 days before ${ publication.metadata.date }"
-            },
-            "week_range_start": {"__template__": "${ publication.metadata.date }"},
-            "week_range_end": {
-                "__template__": "1 week after ${ publication.metadata.date }"
-            },
-            "due_datetime": {"__template__": "${ publication.metadata.due }"},
+            "start_displaying_on": "2 days before ${ publication.metadata.date }",
+            "week_range_start": "${ publication.metadata.date }",
+            "week_range_end": "1 week after ${ publication.metadata.date }",
+            "due_datetime": "${ publication.metadata.due }",
             "resources": [],
         }
     )
@@ -341,7 +420,7 @@ def test_dates_are_converted_from_templates_per_publication(schedule_element):
     ]
 
 
-def test_a_plain_date_is_converted_when_resolved():
+def test_for_each_publication_is_a_template_when_resolved():
     config = _lectures_config(
         {"title": "Lecture", "start_displaying_on": "2024-01-08", "resources": []}
     )
@@ -349,7 +428,45 @@ def test_a_plain_date_is_converted_when_resolved():
     resolved = resolve(config, SCHEDULE_SCHEMA)
 
     activity = resolved["primary_activity_collections"][0]["for_each_publication"]
-    assert activity["start_displaying_on"] == datetime.date(2024, 1, 8)
+    assert isinstance(activity, smartconfig.types.Template)
+    assert activity.keypath == (
+        "primary_activity_collections",
+        "0",
+        "for_each_publication",
+    )
+
+
+def test_a_constant_date_is_converted_for_every_publication(schedule_element):
+    schedule_element.context.materials = _lectures(lecture01={}, lecture02={})
+    config = _lectures_config(
+        {"title": "Lecture", "start_displaying_on": "2024-01-08", "resources": []}
+    )
+
+    activities = _primary_activities(_template_vars(schedule_element, config))
+
+    assert [a.start_displaying_on for a in activities] == [
+        datetime.date(2024, 1, 8),
+        datetime.date(2024, 1, 8),
+    ]
+
+
+def test_a_date_that_does_not_convert_is_reported_with_the_publication(
+    schedule_element,
+):
+    # given: a constant that isn't a date, found only when it is evaluated
+    schedule_element.context.materials = _lectures(lecture01={})
+    config = _lectures_config(
+        {"title": "Lecture", "start_displaying_on": "not a date", "resources": []}
+    )
+
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
+
+    assert format_keypath(excinfo.value.keypath) == (
+        "primary_activity_collections.0.for_each_publication.start_displaying_on"
+    )
+    assert excinfo.value.reason.startswith('Cannot read "not a date" as a date')
+    assert excinfo.value.reason.endswith('(for publication "lecture01")')
 
 
 def test_omitted_optional_dates_are_none(schedule_element):
@@ -377,7 +494,7 @@ def test_activities_placed_in_correct_week(schedule_element):
     schedule_element.context.current_time = datetime.datetime(2024, 1, 20, 12, 0, 0)
     config = _lectures_config(
         {
-            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "start_displaying_on": "${ publication.metadata.date }",
             "title": "Lecture",
             "resources": [],
         }
@@ -398,7 +515,7 @@ def test_activities_outside_week_range_placed_in_none_week(schedule_element):
     schedule_element.context.current_time = datetime.datetime(2024, 2, 25, 12, 0, 0)
     config = _lectures_config(
         {
-            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "start_displaying_on": "${ publication.metadata.date }",
             "title": "Lecture",
             "resources": [],
         }
@@ -432,7 +549,7 @@ def test_a_template_title_is_evaluated_per_publication(schedule_element):
     )
     config = _lectures_config(
         {
-            "title": {"__template__": "Lab ${ publication.metadata.number }"},
+            "title": "Lab ${ publication.metadata.number }",
             "start_displaying_on": "2024-01-08",
             "resources": [],
         }
@@ -451,15 +568,11 @@ def test_a_markdown_template_can_use_url_for(schedule_element):
     config = _lecture_with_resource(
         {
             "type": "markdown",
-            "markdown": {
-                "__template__": "[Notes ${ publication.metadata.number }]"
-                "(${ url_for('notes.html') })"
-            },
+            "markdown": "[Notes ${ publication.metadata.number }]"
+            "(${ url_for('notes.html') })",
         }
     )
-    config["primary_activity_collections"][0]["for_each_publication"][
-        "start_displaying_on"
-    ] = "2024-01-08"
+    _for_each_publication(config)["start_displaying_on"] = "2024-01-08"
 
     [activity] = _primary_activities(_template_vars(schedule_element, config))
 
@@ -471,18 +584,16 @@ def test_links_text_and_url_can_be_templates(schedule_element):
     config = _lecture_with_resource(
         {
             "type": "links",
-            "title": {"__template__": "Lecture ${ publication.metadata.number }"},
+            "title": "Lecture ${ publication.metadata.number }",
             "links": [
                 {
-                    "text": {"__template__": "Code ${ publication.metadata.number }"},
+                    "text": "Code ${ publication.metadata.number }",
                     "url": "https://example.com",
                 }
             ],
         }
     )
-    config["primary_activity_collections"][0]["for_each_publication"][
-        "start_displaying_on"
-    ] = "2024-01-08"
+    _for_each_publication(config)["start_displaying_on"] = "2024-01-08"
 
     [activity] = _primary_activities(_template_vars(schedule_element, config))
 
@@ -668,7 +779,7 @@ def test_an_artifact_links_title_can_be_a_template(schedule_element):
     config = _lecture_with_resource(
         {
             "type": "artifact_links",
-            "title": {"__template__": "Slides ${ publication.metadata.number }"},
+            "title": "Slides ${ publication.metadata.number }",
             "links": [],
         }
     )
@@ -724,24 +835,24 @@ def _extra_activity(**overrides):
 
 
 def test_extra_activity_templates_can_use_the_render_context(schedule_element):
-    # given: an element, a collection and url_for, all used in templates
+    # given: an element, a collection and url_for, all used in the template
     schedule_element.context.elements = {"greeting": lambda: "Hello"}
     schedule_element.context.materials = _lectures(lecture01={})
     config = _weekly_config(
-        extra_primary_activities=[
-            _extra_activity(
-                title={"__template__": "${ elements.greeting() }"},
-                resources=[
-                    {
-                        "type": "html",
-                        "html": {
-                            "__template__": "${ materials.collections | length } "
-                            "collection at ${ url_for('review.html') }"
-                        },
-                    }
-                ],
-            )
-        ]
+        extra_primary_activities=_template(
+            [
+                _extra_activity(
+                    title="${ elements.greeting() }",
+                    resources=[
+                        {
+                            "type": "html",
+                            "html": "${ materials.collections | length } "
+                            "collection at ${ url_for('review.html') }",
+                        }
+                    ],
+                )
+            ]
+        )
     )
 
     # when
@@ -754,9 +865,9 @@ def test_extra_activity_templates_can_use_the_render_context(schedule_element):
 
 def test_extra_activity_templates_cannot_use_the_publication(schedule_element):
     config = _weekly_config(
-        extra_primary_activities=[
-            _extra_activity(title={"__template__": "${ publication.metadata.x }"})
-        ]
+        extra_primary_activities=_template(
+            [_extra_activity(title="${ publication.metadata.x }")]
+        )
     )
 
     with pytest.raises(TemplateError) as excinfo:
@@ -766,14 +877,16 @@ def test_extra_activity_templates_cannot_use_the_publication(schedule_element):
     assert format_keypath(excinfo.value.keypath) == "extra_primary_activities.0.title"
 
 
-def test_extra_activities_with_plain_values(schedule_element):
+def test_extra_activities_with_constant_values(schedule_element):
     config = _weekly_config(
-        extra_secondary_activities=[
-            _extra_activity(
-                due_datetime="2024-01-12 23:59:00",
-                resources=[{"type": "markdown", "markdown": "Bring **questions**"}],
-            )
-        ]
+        extra_secondary_activities=_template(
+            [
+                _extra_activity(
+                    due_datetime="2024-01-12 23:59:00",
+                    resources=[{"type": "markdown", "markdown": "Bring **questions**"}],
+                )
+            ]
+        )
     )
 
     tvars = _template_vars(schedule_element, config)
@@ -783,6 +896,23 @@ def test_extra_activities_with_plain_values(schedule_element):
     assert activity.start_displaying_on == datetime.date(2024, 1, 10)
     assert activity.due_datetime == datetime.datetime(2024, 1, 12, 23, 59)
     assert activity.resources[0]["markdown"] == "Bring **questions**"
+
+
+def test_an_extra_activity_date_that_does_not_convert_is_reported_when_rendered(
+    schedule_element,
+):
+    config = _weekly_config(
+        extra_primary_activities=_template(
+            [_extra_activity(), _extra_activity(start_displaying_on="not a date")]
+        )
+    )
+
+    with pytest.raises(TemplateError) as excinfo:
+        _template_vars(schedule_element, config)
+
+    assert format_keypath(excinfo.value.keypath) == (
+        "extra_primary_activities.1.start_displaying_on"
+    )
 
 
 def test_omitted_extra_activities_are_none(schedule_element):
@@ -807,7 +937,7 @@ def test_publication_errors_give_the_keypath_and_the_publication(schedule_elemen
     )
     config = _lectures_config(
         {
-            "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
+            "start_displaying_on": "${ publication.metadata.date }",
             "title": "Lecture",
             "resources": [],
         }
@@ -827,7 +957,7 @@ def test_publication_metadata_typos_suggest_the_key(schedule_element):
     config = _lectures_config(
         {
             "start_displaying_on": "2024-01-08",
-            "title": {"__template__": "${ publication.metadata.topc }"},
+            "title": "${ publication.metadata.topc }",
             "resources": [],
         }
     )
@@ -857,7 +987,7 @@ def test_an_undefined_name_in_a_template_is_reported_once_by_the_element(
     config = _lectures_config(
         {
             "start_displaying_on": "2024-01-08",
-            "title": {"__template__": "${ publicaton.metadata.topic }"},
+            "title": "${ publicaton.metadata.topic }",
             "resources": [],
         }
     )
@@ -902,31 +1032,37 @@ def test_announcements_are_shown_in_their_week(schedule_element):
     assert _announcement_contents(tvars, 3) == ["Midterm next week"]
 
 
-def test_an_announcement_template_can_use_url_for(schedule_element):
+def test_an_announcement_is_read_when_the_configuration_is_resolved():
+    # given: content using another key of the configuration
     config = _weekly_config(
-        announcements=[
-            {
-                "week": 3,
-                "content": {"__template__": "See [the syllabus](${ url_for('s') })"},
-            }
-        ]
+        announcements=[{"week": 3, "content": "${ week_topics.0 } is first"}]
     )
 
-    tvars = _template_vars(schedule_element, config)
+    resolved = resolve(config, SCHEDULE_SCHEMA)
 
-    assert _announcement_contents(tvars, 3) == ["See [the syllabus](/s)"]
+    assert resolved["announcements"][0]["content"] == "One is first"
 
 
-def test_an_announcement_template_result_is_not_evaluated_again(schedule_element):
-    # given: a template whose value contains ${
-    schedule_element.context.vars = {"note": "Write ${ x } for a variable"}
+def test_an_announcement_result_is_not_evaluated_again(schedule_element):
+    # given: content whose value contains ${
     config = _weekly_config(
-        announcements=[{"week": 3, "content": {"__template__": "${ vars.note }"}}]
+        announcements=[{"week": 3, "content": "Write ${ '${' } x } for a variable"}]
     )
 
     tvars = _template_vars(schedule_element, config)
 
     assert _announcement_contents(tvars, 3) == ["Write ${ x } for a variable"]
+
+
+def test_an_announcement_cannot_be_a_template():
+    error = _resolution_error(
+        _weekly_config(
+            announcements=[{"week": 3, "content": _template("See ${ url_for('s') }")}]
+        )
+    )
+
+    assert isinstance(error, smartconfig.exceptions.UnexpectedTemplateError)
+    assert format_keypath(error.keypath) == "announcements.0.content"
 
 
 @pytest.mark.parametrize(
@@ -1017,10 +1153,8 @@ def _videos_schedule(schedule_element, resource):
     schedule_element.context.vars = {"course": "DSC 40B"}
     return _lectures_config(
         {
-            "start_displaying_on": {
-                "__template__": "${ '2024-01-08' if publication.metadata.topic "
-                "== 'Sorting' else '2024-01-15' }"
-            },
+            "start_displaying_on": "${ '2024-01-08' if publication.metadata.topic "
+            "== 'Sorting' else '2024-01-15' }",
             "title": "Lecture",
             "resources": [resource],
         }
@@ -1051,9 +1185,7 @@ def _resources_by_week(tvars):
 def test_a_metadata_links_title_is_evaluated_per_publication(schedule_element):
     config = _videos_schedule(
         schedule_element,
-        _metadata_links(
-            title={"__template__": "Videos for ${ publication.metadata.topic }"}
-        ),
+        _metadata_links(title="Videos for ${ publication.metadata.topic }"),
     )
 
     tvars = _template_vars(schedule_element, config)

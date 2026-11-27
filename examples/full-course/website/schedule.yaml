@@ -41,9 +41,9 @@ announcements:
 
 primary_activity_collections:
   - collection: lectures
-    for_each_publication:
-      start_displaying_on: !template "${ publication.metadata.date }"
-      title: !template "Lecture ${ publication.metadata.number } - ${ publication.metadata.topic }"
+    for_each_publication: !template
+      start_displaying_on: "${ publication.metadata.date }"
+      title: "Lecture ${ publication.metadata.number } - ${ publication.metadata.topic }"
       resources:
         - type: artifact_links
           title: Slides
@@ -57,7 +57,7 @@ primary_activity_collections:
         - type: markdown
           title: Reading
           icon: book-open
-          markdown: !template |
+          markdown: |
             {% if "reading" in publication.metadata %}
               {% if publication.metadata.reading.url %}
                 [${ publication.metadata.reading.title }](${ publication.metadata.reading.url })
@@ -94,11 +94,10 @@ primary_activity_collections:
 
 secondary_activity_collections:
   - collection: homeworks
-    for_each_publication:
-      start_displaying_on:
-        !template "${ publication.metadata.released }"
-      due_datetime: !template "${ publication.metadata.due }"
-      title: !template "Homework ${ publication.metadata.number }"
+    for_each_publication: !template
+      start_displaying_on: "${ publication.metadata.released }"
+      due_datetime: "${ publication.metadata.due }"
+      title: "Homework ${ publication.metadata.number }"
       resources:
         - type: artifact_links
           links:
@@ -108,9 +107,9 @@ secondary_activity_collections:
               artifact: solution.txt
 
   - collection: labs
-    for_each_publication:
-      start_displaying_on: !template "2 days before ${ publication.metadata.released }"
-      due_datetime: !template "${ publication.metadata.due }"
+    for_each_publication: !template
+      start_displaying_on: "2 days before ${ publication.metadata.released }"
+      due_datetime: "${ publication.metadata.due }"
       title: Lab
       resources:
         - type: artifact_links
@@ -120,7 +119,7 @@ secondary_activity_collections:
             - text: Starter Code
               artifact: starter.txt
 
-extra_primary_activities:
+extra_primary_activities: !template
   - title: Exam Review Session
     start_displaying_on: "2026-10-17"
     resources:
@@ -130,14 +129,14 @@ extra_primary_activities:
           We will cover key topics and answer your questions.
           However, we won't have food.
       - type: html
-        html: !template |
+        html: |
           ${ elements.button({
               "label": "Join Review Session",
               "url": "https://example.com/review-session",
           })}
 
 
-extra_secondary_activities:
+extra_secondary_activities: !template
   - title: Extra Credit
     start_displaying_on: "2026-10-21"
     due_datetime: "2026-10-30 23:59:00"

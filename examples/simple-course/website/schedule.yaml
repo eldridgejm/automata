@@ -9,9 +9,9 @@ week_topics:
 # the lectures, shown in the week of their date
 primary_activity_collections:
   - collection: lectures
-    for_each_publication:
-      start_displaying_on: !template "${ publication.metadata.date }"
-      title: !template "Lecture ${ publication.metadata.number }: ${ publication.metadata.topic }"
+    for_each_publication: !template
+      start_displaying_on: "${ publication.metadata.date }"
+      title: "Lecture ${ publication.metadata.number }: ${ publication.metadata.topic }"
       resources:
         - type: artifact_links
           title: Slides

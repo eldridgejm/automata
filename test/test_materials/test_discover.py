@@ -949,12 +949,7 @@ def test_errors_in_publications_written_in_collection_yaml_give_keypath_and_line
     [
         (
             "${ pub.metadata.number }",
-            "'pub' is undefined. Either:\n"
-            "  - it's a typo; or\n"
-            "  - this value is meant to be evaluated by whatever uses it, not when "
-            "this file\n"
-            "    is read: write it as\n"
-            '      title: !template "${ pub.metadata.number }"',
+            "'pub' is undefined. Names available here: this, vars, course.",
         ),
         ("${ thsi.metadata.number }", "'thsi' is undefined. Did you mean \"this\"?"),
     ],

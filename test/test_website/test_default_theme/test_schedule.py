@@ -51,13 +51,11 @@ def test_schedule_element_renders_basic_week(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": []
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -102,13 +100,11 @@ def test_schedule_element_renders_multiple_weeks(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture",
                         "resources": []
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -159,10 +155,8 @@ def test_schedule_element_renders_html_resource(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": [
                             {
@@ -171,7 +165,7 @@ def test_schedule_element_renders_html_resource(tmpsite, theme):
                                 "html": "<a href='slides.pdf'>Slides</a>"
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -222,10 +216,8 @@ def test_schedule_element_renders_markdown_resource(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": [
                             {
@@ -236,7 +228,7 @@ def test_schedule_element_renders_markdown_resource(tmpsite, theme):
                                 ),
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -295,13 +287,9 @@ def test_schedule_element_renders_metadata_links_resource(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "metadata_links",
@@ -313,7 +301,7 @@ def test_schedule_element_renders_metadata_links_resource(tmpsite, theme):
                                 }
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -373,13 +361,9 @@ def test_schedule_element_renders_artifact_links_resource(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "artifact_links",
@@ -390,7 +374,7 @@ def test_schedule_element_renders_artifact_links_resource(tmpsite, theme):
                                 ]
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -451,13 +435,9 @@ def test_schedule_element_artifact_links_only_shows_existing_artifacts(tmpsite, 
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "artifact_links",
@@ -469,7 +449,7 @@ def test_schedule_element_artifact_links_only_shows_existing_artifacts(tmpsite, 
                                 ]
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -528,10 +508,8 @@ def test_schedule_element_html_resource_does_not_render_when_whitespace_only(
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": [
                             {
@@ -540,7 +518,7 @@ def test_schedule_element_html_resource_does_not_render_when_whitespace_only(
                                 "html": "   \\n\\t  "
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -591,10 +569,8 @@ def test_schedule_element_markdown_resource_does_not_render_when_whitespace_only
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": [
                             {
@@ -603,7 +579,7 @@ def test_schedule_element_markdown_resource_does_not_render_when_whitespace_only
                                 "markdown": "\\n\\n   \\n\\t\\t  "
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -658,13 +634,9 @@ def test_schedule_element_metadata_links_resource_does_not_render_when_no_links(
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "metadata_links",
@@ -676,7 +648,7 @@ def test_schedule_element_metadata_links_resource_does_not_render_when_no_links(
                                 }
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -733,13 +705,9 @@ def test_schedule_element_metadata_links_resource_no_render_when_missing_key(
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "metadata_links",
@@ -751,7 +719,7 @@ def test_schedule_element_metadata_links_resource_no_render_when_missing_key(
                                 }
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -802,13 +770,9 @@ def test_schedule_element_artifact_links_does_not_render_when_no_artifacts(
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
-                        "title": {
-                            "__template__": "Lecture ${ publication.metadata.number }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
+                        "title": "Lecture ${ publication.metadata.number }",
                         "resources": [
                             {
                                 "type": "artifact_links",
@@ -819,7 +783,7 @@ def test_schedule_element_artifact_links_does_not_render_when_no_artifacts(
                                 ]
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -868,10 +832,8 @@ def test_schedule_element_resource_with_icon(tmpsite, theme):
             "primary_activity_collections": [
                 {
                     "collection": "lectures",
-                    "for_each_publication": {
-                        "start_displaying_on": {
-                            "__template__": "${ publication.metadata.date }"
-                        },
+                    "for_each_publication": {"__template__": {
+                        "start_displaying_on": "${ publication.metadata.date }",
                         "title": "Lecture {{ publication.metadata.number }}",
                         "resources": [
                             {
@@ -881,7 +843,7 @@ def test_schedule_element_resource_with_icon(tmpsite, theme):
                                 "icon": "file-text"
                             }
                         ]
-                    }
+                    }}
                 }
             ],
             "secondary_activity_collections": []
@@ -925,7 +887,7 @@ def test_schedule_element_renders_extra_primary_listings(tmpsite, theme):
             "week_topics": ["Introduction"],
             "primary_activity_collections": [],
             "secondary_activity_collections": [],
-            "extra_primary_activities": [
+            "extra_primary_activities": {"__template__": [
                 {
                     "title": "Exam Review Session",
                     "start_displaying_on": "2024-01-10",
@@ -938,7 +900,7 @@ def test_schedule_element_renders_extra_primary_listings(tmpsite, theme):
                         }
                     ]
                 }
-            ]
+            ]}
         }) }
         """,
     )
@@ -982,7 +944,7 @@ def test_schedule_element_renders_extra_secondary_listings(tmpsite, theme):
             "week_topics": ["Introduction"],
             "primary_activity_collections": [],
             "secondary_activity_collections": [],
-            "extra_secondary_activities": [
+            "extra_secondary_activities": {"__template__": [
                 {
                     "title": "Office Hours",
                     "start_displaying_on": "2024-01-09",
@@ -995,7 +957,7 @@ def test_schedule_element_renders_extra_secondary_listings(tmpsite, theme):
                         }
                     ]
                 }
-            ]
+            ]}
         }) }
         """,
     )
@@ -1021,7 +983,7 @@ def render_extra_activity(tmpsite, theme, activity, current_time=None):
             "week_topics": ["Introduction"],
             "primary_activity_collections": [],
             "secondary_activity_collections": [],
-            "extra_secondary_activities": [%s]
+            "extra_secondary_activities": {"__template__": [%s]}
         }) }
         """
         % activity,
@@ -1188,7 +1150,8 @@ _ONE_LECTURE = {
 
 def render_lecture_activity(tmpsite, theme, activity):
     """Render a schedule with one activity per lecture, *activity* given as a
-    template string, and return the parsed page."""
+    template string (the value of for_each_publication's template), and return
+    the parsed page."""
     tmpsite.write_materials_json(_ONE_LECTURE)
     tmpsite.make_page(
         "index.html",
@@ -1196,7 +1159,10 @@ def render_lecture_activity(tmpsite, theme, activity):
         ${ elements.schedule({
             "week_topics": ["Introduction"],
             "primary_activity_collections": [
-                {"collection": "lectures", "for_each_publication": %s}
+                {
+                    "collection": "lectures",
+                    "for_each_publication": {"__template__": %s}
+                }
             ],
             "secondary_activity_collections": []
         }) }
@@ -1210,16 +1176,14 @@ def render_lecture_activity(tmpsite, theme, activity):
 def test_schedule_element_renders_a_markdown_template_using_url_for(tmpsite, theme):
     # given: a markdown resource whose template uses the publication and url_for
     activity = """{
-        "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
-        "title": {"__template__": "Lecture ${ publication.metadata.number }"},
+        "start_displaying_on": "${ publication.metadata.date }",
+        "title": "Lecture ${ publication.metadata.number }",
         "resources": [
             {
                 "type": "markdown",
                 "title": "Notes",
-                "markdown": {
-                    "__template__": "[Notes ${ publication.metadata.number }]"
-                        ~ "(${ url_for('n.html') })"
-                }
+                "markdown": "[Notes ${ publication.metadata.number }]"
+                    ~ "(${ url_for('n.html') })"
             }
         ]
     }"""
@@ -1237,8 +1201,8 @@ def test_schedule_element_renders_a_markdown_template_using_url_for(tmpsite, the
 def test_schedule_element_reports_an_undefined_name_in_a_template_once(tmpsite, theme):
     # given: a typo in a template, found when it is evaluated for a publication
     activity = """{
-        "start_displaying_on": {"__template__": "${ publication.metadata.date }"},
-        "title": {"__template__": "Lecture ${ publication.metadata.numbr }"},
+        "start_displaying_on": "${ publication.metadata.date }",
+        "title": "Lecture ${ publication.metadata.numbr }",
         "resources": []
     }"""
 
@@ -1255,10 +1219,8 @@ def test_schedule_element_reports_an_undefined_name_in_a_template_once(tmpsite, 
     assert '(for publication "lecture01")' in message
 
 
-def test_schedule_element_renders_an_announcement_template_using_url_for(
-    tmpsite, theme
-):
-    # given
+def test_schedule_element_rejects_an_announcement_template(tmpsite, theme):
+    # given: an announcement written as a template, which it can't be
     tmpsite.write_materials_json(_ONE_LECTURE)
     tmpsite.make_page(
         "index.html",
@@ -1267,39 +1229,22 @@ def test_schedule_element_renders_an_announcement_template_using_url_for(
             "week_topics": ["Introduction"],
             "primary_activity_collections": [],
             "secondary_activity_collections": [],
-            "announcements": [
-                {
-                    "week": 1,
-                    "content": {
-                        "__template__": "Read [the syllabus](${ url_for('s.html') })"
-                    }
-                }
-            ]
+            "announcements": [{"week": 1, "content": {"__template__": "Hi"}}]
         }) }
         """,
     )
 
     # when
-    render(tmpsite, theme=theme, current_time=datetime(2024, 1, 9))
+    with pytest.raises(PageError) as excinfo:
+        render(tmpsite, theme=theme, current_time=datetime(2024, 1, 9))
 
     # then
-    soup = BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
-    link = soup.find("a", href="/s.html")
-    assert link is not None
-    assert link.get_text() == "the syllabus"
+    message = str(excinfo.value)
+    assert "announcements.0.content: This value is not a template" in message
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        # a plain value
-        "\"Write `${ '${ nobody }' }` in **bold**\"",
-        # a template
-        '{"__template__": "Write `${ \'${ nobody }\' }` in **bold**"}',
-    ],
-)
 def test_schedule_element_shows_a_dollar_brace_in_an_announcement_literally(
-    tmpsite, theme, content
+    tmpsite, theme
 ):
     # given: an announcement that is "${ nobody }" once evaluated
     tmpsite.write_materials_json(_ONE_LECTURE)
@@ -1312,7 +1257,7 @@ def test_schedule_element_shows_a_dollar_brace_in_an_announcement_literally(
             "secondary_activity_collections": [],
             "announcements": [{"week": 1, "content": CONTENT}]
         }) }
-        """.replace("CONTENT", content),
+        """.replace("CONTENT", "\"Write `${ '${ nobody }' }` in **bold**\""),
     )
 
     # when

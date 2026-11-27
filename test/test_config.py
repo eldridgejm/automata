@@ -763,17 +763,6 @@ def test_schema_json_errors_name_the_file(
 # undefined names ======================================================================
 
 
-def _template_hint(example: str) -> str:
-    return (
-        "Either:\n"
-        "  - it's a typo; or\n"
-        "  - this value is meant to be evaluated by whatever uses it, not when "
-        "this file\n"
-        "    is read: write it as\n"
-        f"      {example}"
-    )
-
-
 def _write_yaml(path: Path, text: str) -> Path:
     path.write_text(dedent(text))
     return path
@@ -793,7 +782,7 @@ _WEBSITE = """\
 """
 
 
-def test_a_template_name_in_an_element_config_suggests_a_template(
+def test_a_template_name_in_an_element_config_says_it_is_read_now(
     tmp_path: Path,
 ) -> None:
     config_file = tmp_path / "automata.yaml"
@@ -814,8 +803,7 @@ def test_a_template_name_in_an_element_config_suggests_a_template(
     assert str(excinfo.value) == (
         f"{config_file}:16: website.elements.listing.columns.0.cell_content: "
         "'publication' is only available in a template, which is filled in "
-        "later. Write it as\n"
-        '    cell_content: !template "${ publication.metadata.topic }"'
+        "later. This value is read when this file is read."
     )
 
 
@@ -845,8 +833,7 @@ def test_an_undefined_name_in_an_included_file_shows_its_value(tmp_path: Path) -
         f"{tmp_path / 'schedule.yaml'}:4: website.elements.schedule."
         "primary_activity_collections.0.for_each_publication.title: "
         "'publication' is only available in a template, which is filled in "
-        "later. Write it as\n"
-        '    title: !template "Lecture ${ publication.metadata.number }"'
+        "later. This value is read when this file is read."
     )
 
 
@@ -859,9 +846,8 @@ def test_an_undefined_name_in_a_list_shows_a_list_item(tmp_path: Path) -> None:
     with pytest.raises(exceptions.Error) as excinfo:
         read_config(config_file)
 
-    assert str(excinfo.value) == (
-        f"{config_file}:2: vars.items.0: 'item' is undefined. "
-        + _template_hint('- !template "${ item.name }"')
+    assert str(excinfo.value).startswith(
+        f"{config_file}:2: vars.items.0: 'item' is undefined. Names available here: "
     )
 
 
@@ -1219,7 +1205,9 @@ def test_with_element_schemas_an_invalid_config_in_an_included_file_is_located(
     assert str(excinfo.value).startswith(f"{badge}:2: website.elements.badge.when: ")
 
 
-def test_materials_in_an_element_config_suggest_a_template(tmp_path: Path) -> None:
+def test_materials_in_an_element_config_are_only_in_a_template(
+    tmp_path: Path,
+) -> None:
     # an element's config can use the materials in a template (evaluated at
     # render), so the hint for the rest of automata.yaml (use vars) is wrong
     # there
@@ -1236,6 +1224,6 @@ def test_materials_in_an_element_config_suggest_a_template(tmp_path: Path) -> No
 
     assert str(excinfo.value) == (
         f"{config_file}:13: website.elements.badge.label: 'materials' is only "
-        "available in a template, which is filled in later. Write it as\n"
-        '    label: !template "${ materials.homeworks }"'
+        "available in a template, which is filled in later. This value is read "
+        "when this file is read."
     )
