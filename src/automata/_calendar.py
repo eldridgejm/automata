@@ -1436,10 +1436,11 @@ def _write_pdf(calendar: Calendar, path: Path) -> int:
 
         for i, day in enumerate(week.days):
             left = margin + week_width + i * day_width
+            past = day.date < calendar.current_time.date()
             if day.date == today:
                 pdf.set_fill_color(*_TODAY)
                 pdf.rect(left, row, day_width, height, style="F")
-            elif day.date < calendar.current_time.date():
+            elif past:
                 pdf.set_fill_color(*_PAST_DAY)
                 pdf.rect(left, row, day_width, height, style="F")
 
@@ -1462,7 +1463,6 @@ def _write_pdf(calendar: Calendar, path: Path) -> int:
                 pdf.text(left + padding + 5, row + padding + 7.3, date)
             else:
                 pdf.set_font("Helvetica", "", 7)
-                past = day.date < calendar.current_time.date()
                 pdf.set_text_color(*(_FAINT if past else _MUTED))
                 pdf.text(left + padding + 2, row + padding + 7.3, date)
 
