@@ -98,16 +98,16 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
     links: smartconfig.types.Schema = {
         "type": "dict",
         "required_keys": {
+            "type": STRING,
             "links": {
                 "type": "list",
                 "element_schema": {
                     "type": "dict",
                     "required_keys": {"text": STRING, "url": STRING},
                 },
-            }
+            },
         },
         "optional_keys": {
-            "type": {"type": "string", "default": "links"},
             "title": title,
             "icon": icon,
             "style": {"type": "string", "nullable": True, "default": "numbered"},
@@ -137,16 +137,16 @@ def resource_schema(publication_resources: bool) -> smartconfig.types.DynamicSch
     artifact_links: smartconfig.types.Schema = {
         "type": "dict",
         "required_keys": {
+            "type": STRING,
             "links": {
                 "type": "list",
                 "element_schema": {
                     "type": "dict",
                     "required_keys": {"text": STRING, "artifact": STRING},
                 },
-            }
+            },
         },
         "optional_keys": {
-            "type": {"type": "string", "default": "artifact_links"},
             "title": title,
             "icon": icon,
             "style": {"type": "string", "nullable": True, "default": "buttons"},
