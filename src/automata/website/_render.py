@@ -38,22 +38,23 @@ from ._elements import TEMPLATE_ONLY_NAMES, BasicElement
 from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
+# the syntax of pages and of theme templates
+_JINJA_OPTIONS: dict[str, Any] = {
+    # automata's own copy, since smartconfig 0.6.0 no longer exports one
+    "undefined": StrictUndefined,
+    "variable_start_string": "${",
+    "variable_end_string": "}",
+    "block_start_string": "{%",
+    "block_end_string": "%}",
+}
+
 
 def _interpolate(
     content: str,
     context: RenderContext,
 ) -> str:
     """Uses Jinja2 to interpolate content with the given rendering context."""
-
-    return jinja2.Template(
-        content,
-        # automata's own copy, since smartconfig 0.6.0 no longer exports one
-        undefined=StrictUndefined,
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    ).render(**context.to_dict())
+    return jinja2.Template(content, **_JINJA_OPTIONS).render(**context.to_dict())
 
 
 class _NamedDictLoader(jinja2.DictLoader):
@@ -92,15 +93,7 @@ def _template_line(
 
 def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
-    return jinja2.Environment(
-        loader=_NamedDictLoader(templates),
-        # automata's own copy, since smartconfig 0.6.0 no longer exports one
-        undefined=StrictUndefined,
-        variable_start_string="${",
-        variable_end_string="}",
-        block_start_string="{%",
-        block_end_string="%}",
-    )
+    return jinja2.Environment(loader=_NamedDictLoader(templates), **_JINJA_OPTIONS)
 
 
 def _load_materials(
