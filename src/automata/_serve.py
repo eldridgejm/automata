@@ -359,6 +359,7 @@ def serve(
 ) -> None:
     """Build the project at *path*, serve it (opening it with *open_url*, if
     given), and rebuild it when it changes, until interrupted (with Ctrl-C)."""
+    # (here, since _automata imports this module)
     from ._automata import Automata
 
     project = Automata(path)

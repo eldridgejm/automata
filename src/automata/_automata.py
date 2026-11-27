@@ -6,6 +6,7 @@ import functools
 import re
 import shutil
 import tempfile
+import webbrowser
 import zipfile
 import zoneinfo
 from collections.abc import Callable, Sequence
@@ -16,6 +17,7 @@ from . import constants, materials
 from ._calendar import Calendar, make_calendar
 from ._check import Problem, check_publish_target, run_checks
 from ._init import create_project
+from ._serve import serve as _serve
 from ._status import Status, make_status
 from .config import (
     CONFIGURATION_FILENAME,
@@ -302,11 +304,7 @@ class Automata:
             If the port is in use.
 
         """
-        import webbrowser
-
-        from ._serve import serve
-
-        serve(
+        _serve(
             self.path,
             port,
             current_time,
@@ -664,10 +662,8 @@ class Automata:
 
     def _publishers(self) -> dict[str, Any]:
         """The publish strategies: the built-in ones, and those extensions add."""
-        from . import publish as publish_module
-
         registry = self.hooks.on_register_publishers(
-            PublisherRegistryArgs(publishers=publish_module.registry.all())
+            PublisherRegistryArgs(publishers=publish_registry.all())
         )
         return registry.publishers
 
