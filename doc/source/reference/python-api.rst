@@ -125,8 +125,8 @@ The primary interface is the ``Automata`` class.
 
     .. method:: discover()
 
-        Discover materials from the filesystem and from inline definitions
-        in ``automata.yaml``.
+        Discover materials: the ``collection.yaml`` and ``publication.yaml``
+        files under the project directory.
 
         :returns: The discovered materials universe.
         :rtype: Universe[UnbuiltArtifact]
@@ -485,11 +485,6 @@ Materials types
 
     :param collections: A dictionary mapping collection names to Collection
         objects.
-
-    .. method:: merge(other)
-
-        Merge two universes. Raises ``KeyError`` if both contain a collection
-        with the same name.
 
 .. class:: Collection(publication_schema, publications)
 

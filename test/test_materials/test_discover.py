@@ -915,7 +915,7 @@ def test_collection_errors_name_the_file_and_the_keypath_as_written(
     assert str(excinfo.value).startswith(f"{collection_file}{expected}")
 
 
-def test_errors_in_publications_written_in_collection_yaml_give_keypath_and_line(
+def test_publications_written_in_collection_yaml_are_an_unknown_key(
     temporary_course,
 ):
     temporary_course.create_collection(
@@ -923,13 +923,8 @@ def test_errors_in_publications_written_in_collection_yaml_give_keypath_and_line
         """
         publication_schema:
             required_artifacts: []
-            metadata_schema:
-                required_keys:
-                    number: {type: integer}
         publications:
             hw01:
-                metadata:
-                    number: one
                 artifacts: {}
         """,
     )
@@ -939,8 +934,8 @@ def test_errors_in_publications_written_in_collection_yaml_give_keypath_and_line
         discover(temporary_course.path)
 
     assert str(excinfo.value) == (
-        f"{collection_file}:9: publications.hw01.metadata.number: Cannot convert to "
-        "integer: 'one'."
+        f"{collection_file}:3: publications: Dictionary contains unexpected extra "
+        'key "publications".'
     )
 
 
@@ -1038,284 +1033,6 @@ def test_discover_reads_plain_date_phrases(temporary_course):
     assert pubs["02"].artifacts["homework.pdf"].release_time == datetime.datetime(
         2026, 10, 8, 0, 0
     )
-
-
-# inline publications
-# --------------------------------------------------------------------------------------
-
-
-def test_inline_publications(temporary_course):
-    """Test that publications defined inline in collection.yaml are discovered."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework.pdf
-
-            publications:
-                01-intro:
-                    metadata: {}
-                    artifacts:
-                        homework.pdf:
-                            recipe: touch homework.pdf
-                02-python:
-                    metadata: {}
-                    artifacts:
-                        homework.pdf:
-                            recipe: touch homework.pdf
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-
-    assert universe.collections["homeworks"].publications.keys() == {
-        "01-intro",
-        "02-python",
-    }
-
-
-def test_inline_publications_with_metadata(temporary_course):
-    """Test that inline publications have correct metadata."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework.pdf
-
-            publications:
-                01-intro:
-                    metadata:
-                        name: Homework 01
-                    artifacts:
-                        homework.pdf:
-                            recipe: touch homework.pdf
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-
-    pub = universe.collections["homeworks"].publications["01-intro"]
-    assert pub.metadata["name"] == "Homework 01"
-
-
-def test_inline_publications_conflict_with_filesystem(temporary_course):
-    """Test that inline + filesystem publications raise an error."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework.pdf
-
-            publications:
-                01-intro:
-                    metadata: {}
-                    artifacts:
-                        homework.pdf:
-                            recipe: touch homework.pdf
-        """,
-    )
-
-    # also create a filesystem publication under the same collection
-    temporary_course.create_publication(
-        "homeworks",
-        "02-python",
-        """
-            metadata: {}
-            artifacts:
-                homework.pdf:
-                    recipe: touch homework.pdf
-        """,
-    )
-
-    with raises(DiscoveryError):
-        discover(temporary_course.path)
-
-
-def test_inline_publications_validates_metadata_schema(temporary_course):
-    """Test that inline publications are validated against the metadata schema."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework
-
-                metadata_schema:
-                    required_keys:
-                        name:
-                            type: string
-
-            publications:
-                01-intro:
-                    metadata:
-                        what: ok
-                    artifacts:
-                        homework:
-                            recipe: make
-        """,
-    )
-
-    with raises(DiscoveryError):
-        discover(temporary_course.path)
-
-
-def test_inline_publications_with_previous(temporary_course):
-    """Test that ${previous} works for inline publications in ordered collections."""
-    temporary_course.create_collection(
-        "lectures",
-        """
-            publication_schema:
-                required_artifacts: []
-                metadata_schema:
-                    required_keys:
-                        name:
-                            type: string
-                        date:
-                            type: datetime
-                is_ordered: true
-
-            publications:
-                01-intro:
-                    metadata:
-                        name: Lecture 01
-                        date: 2021-01-05 23:00:00
-                    artifacts: {}
-                02-foo:
-                    metadata:
-                        name: Lecture 02
-                        date:
-                            !datetime.parse >-
-                                first tuesday or thursday after
-                                ${previous.metadata.date}
-                    artifacts: {}
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-
-    pubs = universe.collections["lectures"].publications
-    assert pubs["01-intro"].metadata["date"] == datetime.datetime(2021, 1, 5, 23, 0)
-    assert pubs["02-foo"].metadata["date"] == datetime.datetime(2021, 1, 7, 23, 0)
-
-
-def test_inline_publications_with_vars(temporary_course):
-    """Test that ${vars} interpolation works for inline publications."""
-    vars = {"recipe": "make homework"}
-
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework.pdf
-
-            publications:
-                01-intro:
-                    metadata: {}
-                    artifacts:
-                        homework.pdf:
-                            recipe: ${vars.recipe}
-        """,
-    )
-
-    universe = discover(temporary_course.path, vars=vars)
-
-    artifact = (
-        universe.collections["homeworks"]
-        .publications["01-intro"]
-        .artifacts["homework.pdf"]
-    )
-    assert artifact.recipe == "make homework"
-
-
-def test_inline_publications_with_this_reference(temporary_course):
-    """Test that ${this} self-references work in inline publications."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts: []
-                allow_unspecified_artifacts: true
-
-            publications:
-                01-intro:
-                    metadata:
-                        due: 2020-09-10 23:59:00
-                    artifacts:
-                        solution:
-                            path: ./solution.pdf
-                            release_time: ${this.metadata.due}
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-    pub = universe.collections["homeworks"].publications["01-intro"]
-
-    assert pub.artifacts["solution"].release_time == pub.metadata["due"]
-
-
-def test_inline_publications_hook_fires(temporary_course):
-    """Test that on_discover_publication hook fires for inline publications."""
-    publication_args = []
-    hooks = Hooks()
-
-    @hooks.on_discover_publication.register()
-    def track_publications(args: DiscoverHookArgs) -> None:
-        publication_args.append(args)
-
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts: []
-
-            publications:
-                01-intro:
-                    metadata: {}
-                    artifacts: {}
-                02-python:
-                    metadata: {}
-                    artifacts: {}
-        """,
-    )
-
-    discover(temporary_course.path, hooks=hooks)
-
-    assert len(publication_args) == 2
-    assert all(a.path.name == "collection.yaml" for a in publication_args)
-    keys = {a.key for a in publication_args}
-    assert keys == {"01-intro", "02-python"}
-
-
-def test_inline_publications_workdir(temporary_course):
-    """Test that inline publication artifacts use the collection dir as workdir."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework.pdf
-
-            publications:
-                01-intro:
-                    metadata: {}
-                    artifacts:
-                        homework.pdf:
-                            recipe: make homework
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-
-    artifact = (
-        universe.collections["homeworks"]
-        .publications["01-intro"]
-        .artifacts["homework.pdf"]
-    )
-    assert artifact.workdir == (temporary_course.path / "homeworks").resolve()
 
 
 # collection schema parsing
@@ -2037,35 +1754,6 @@ def test_publication_error_for_missing_artifacts_key(temporary_course):
     assert "artifacts" in error_message
 
 
-def test_inline_publication_error_points_to_collection_file(temporary_course):
-    """Test that errors from inline publications reference collection.yaml."""
-    temporary_course.create_collection(
-        "homeworks",
-        """
-            publication_schema:
-                required_artifacts:
-                    - homework
-
-            publications:
-                01-intro:
-                    metadata:
-                        name: ${vars.undefined}
-                    artifacts:
-                        homework:
-                            recipe: make
-        """,
-    )
-
-    with raises(DiscoveryError) as exc_info:
-        discover(temporary_course.path, vars={})
-
-    assert exc_info.value.path.name == "collection.yaml"
-
-
-# templates
-# --------------------------------------------------------------------------------------
-
-
 def test_templates_simple_metadata_value(temporary_course):
     """Test that a publication can use !use to reference a collection template."""
     temporary_course.create_collection(
@@ -2230,32 +1918,6 @@ def test_templates_publication_ignores_templates(temporary_course):
     universe = discover(temporary_course.path)
     pub = universe.collections["hw"].publications["01"]
     assert pub.metadata["title"] == "Custom Title"
-
-
-def test_templates_with_inline_publications(temporary_course):
-    """Test that inline publications can use !use to reference templates."""
-    temporary_course.create_collection(
-        "hw",
-        """
-            publication_schema:
-                required_artifacts: []
-                allow_unspecified_artifacts: true
-
-            templates:
-                title: !template "Homework ${this.metadata.number}"
-
-            publications:
-                01-intro:
-                    metadata:
-                        number: 1
-                        title: !use templates.title
-                    artifacts: {}
-        """,
-    )
-
-    universe = discover(temporary_course.path)
-    pub = universe.collections["hw"].publications["01-intro"]
-    assert pub.metadata["title"] == "Homework 1"
 
 
 def test_templates_combined_with_vars(temporary_course):

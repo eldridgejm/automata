@@ -1,7 +1,6 @@
 import dataclasses
 import datetime
 import fnmatch
-import re
 import zoneinfo
 from collections.abc import Mapping
 from pathlib import Path
@@ -23,9 +22,7 @@ from .extensions._apply import all_extensions, check_theme
 from .extensions._common import ExtensionConfigError
 from .util.resolution import (
     describe_config_error,
-    expand_includes,
     explain,
-    only_in_a_template,
     relative_includes,
     resolve,
 )
@@ -220,10 +217,6 @@ class Config:
     # - a dict with "use" (name/path) and optional "config" keys
     extensions: list[Any] = dataclasses.field(default_factory=list)
 
-    # inline materials definitions. Each key is a collection name, mapping to
-    # a dict with "schema" and "publications" keys.
-    materials: dict[str, Any] = dataclasses.field(default_factory=dict)
-
     # publish/deployment configurations, keyed by name
     publish: dict[str, Any] = dataclasses.field(default_factory=dict)
     # the calendar (automata calendar): under "collections", for each
@@ -342,7 +335,6 @@ CONFIG_SCHEMA: smartconfig.types.Schema = {
             "element_schema": {"type": "any"},
             "default": [],
         },
-        "materials": _any_dict(),
         "publish": _any_dict(),
         # the calendar's shape is checked when automata.yaml is read, so its
         # errors are located like any other; a missing section stays None,
@@ -488,11 +480,6 @@ def read_config_with_source_map(
         _check_element_names(config_dict, element_schemas, path, source_map)
         schema = _config_schema(element_schemas)
 
-    # the materials are resolved when they are discovered, publication by
-    # publication (so that each can refer to itself, as "this", and to the one
-    # before it, as "previous"), not with the rest of the configuration
-    materials = config_dict.pop("materials", {})
-
     try:
         resolved = resolve(
             config_dict, schema, base_path=path.parent, source_map=source_map
@@ -501,24 +488,16 @@ def read_config_with_source_map(
         smartconfig.exceptions.ResolutionError,
         smartconfig.exceptions.InvalidSchemaError,
     ) as e:
-        # "materials" is the (empty) default, while the rest is resolved. An
-        # element's configuration is different: a template in it can use the
-        # materials, and the render context's other names
+        # a template in an element's configuration can use the render
+        # context's names, which nothing else in automata.yaml can
         in_elements = tuple(e.keypath[: len(_ELEMENTS)]) == _ELEMENTS
-        located = source_map.value_at(e.keypath)
-        if re.match(r"""'materials' is undefined|"materials" has no key""", e.reason):
-            if in_elements:
-                reason = only_in_a_template("materials")
-            else:
-                reason = _REFERENCE_TO_MATERIALS
-        else:
-            reason = explain(
-                e,
-                e.keypath,
-                located,
-                deferred_names=TEMPLATE_ONLY_NAMES if in_elements else (),
-                line_of=lambda keypath: source_map.locate(keypath)[1],
-            )
+        reason = explain(
+            e,
+            e.keypath,
+            source_map.value_at(e.keypath),
+            deferred_names=TEMPLATE_ONLY_NAMES if in_elements else (),
+            line_of=lambda keypath: source_map.locate(keypath)[1],
+        )
         raise Error(
             describe_config_error(reason, e.keypath, file=path, source_map=source_map)
         ) from None
@@ -549,19 +528,6 @@ def read_config_with_source_map(
             )
         )
 
-    materials = expand_includes(
-        materials, path.parent, path, source_map, keypath=("materials",)
-    )
-    if not isinstance(materials, dict):
-        raise Error(
-            describe_config_error(
-                "materials must be a mapping of collection names to collections.",
-                ("materials",),
-                file=path,
-                source_map=source_map,
-            )
-        )
-    config.materials = materials
     return config, source_map
 
 
@@ -682,13 +648,6 @@ def _config_schema(element_schemas: ElementSchemas) -> smartconfig.types.Schema:
         **CONFIG_SCHEMA,
         "required_keys": {**CONFIG_SCHEMA["required_keys"], "website": website},
     }
-
-
-_REFERENCE_TO_MATERIALS = (
-    "'materials' is undefined: the materials are read after the rest of "
-    "automata.yaml, so nothing else in it can refer to them. Define the value "
-    "in vars instead, and refer to it from the materials as ${ vars.name }."
-)
 
 
 def _load_extension_spec(

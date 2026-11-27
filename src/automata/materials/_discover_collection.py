@@ -117,14 +117,11 @@ def parse_collection(
     vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
-) -> tuple[Collection[UnbuiltArtifact], Optional[dict]]:
+) -> Collection[UnbuiltArtifact]:
     """Build a :class:`Collection` from a "raw" dictionary of collection contents.
 
-    If the contents include a ``publications`` key, the raw (unresolved) publications
-    dict is extracted and returned separately. It is not included in the smartconfig
-    resolution of the collection itself, because each publication needs its own
-    resolution pass in order to validate the publication schema defined in the
-    collection specification against each publication individually.
+    The collection has no publications: they are read from their own
+    ``publication.yaml`` files, and added to it later.
 
     Parameters
     ----------
@@ -141,10 +138,8 @@ def parse_collection(
 
     Returns
     -------
-    tuple[Collection, Optional[dict]]
-        The collection object (with no attached publications) and the raw
-        inline publications dict, or ``None`` if no ``publications`` key
-        was present.
+    Collection
+        The collection, with no publications.
 
     Raises
     ------
@@ -158,8 +153,6 @@ def parse_collection(
             f"must be a mapping with a publication_schema key, but it is {found}.",
             source,
         )
-
-    raw_publications = raw_contents.pop("publications", None)
 
     try:
         resolved: Dict[str, Any] = resolve(
@@ -190,7 +183,6 @@ def parse_collection(
 
     publication_schema = PublicationSchema(**resolved["publication_schema"])
     templates = resolved.get("templates")
-    collection = Collection(
+    return Collection(
         publication_schema=publication_schema, publications={}, templates=templates
     )
-    return collection, raw_publications

@@ -17,10 +17,9 @@ course:
 vars:
   first_lecture: 2026-09-22
 
-# your materials can be defined here, or with collection.yaml and
-# publication.yaml files next to the materials themselves. See "Defining
-# Materials" in the documentation.
-materials: {}
+# your materials are described not here but by collection.yaml and
+# publication.yaml files next to them. See "Defining Materials" in the
+# documentation.
 
 website:
   theme:

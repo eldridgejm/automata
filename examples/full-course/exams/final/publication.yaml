@@ -1,0 +1,9 @@
+metadata:
+  name: "Final Exam"
+  date: ${ vars.final_date }
+
+artifacts:
+  exam.pdf:
+    release_time: 3 days after ${ vars.final_date } at 00:00:00
+  solution.pdf:
+    release_time: 3 days after ${ vars.final_date } at 00:00:00

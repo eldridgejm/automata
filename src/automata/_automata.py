@@ -459,10 +459,10 @@ class Automata:
     def discover(self) -> Universe[UnbuiltArtifact]:
         """Discover materials from the project directory.
 
-        Discovers materials from the filesystem and merges any inline
-        materials defined in ``automata.yaml``. The build directory,
-        directories whose names start with a dot (``.git``, ``.venv``), and
-        those listed under ``ignore`` are skipped.
+        Discovers the collections and publications under the project
+        directory. The build directory, directories whose names start with a
+        dot (``.git``, ``.venv``), and those listed under ``ignore`` are
+        skipped.
 
         Returns
         -------
@@ -493,7 +493,7 @@ class Automata:
                 or is_ignored(directory, self.path, self.config.ignore)
             )
 
-        universe = materials.discover(
+        return materials.discover(
             self.path,
             skip=skip,
             vars=self.config.vars,
@@ -501,30 +501,6 @@ class Automata:
             hooks=hooks,
             errors=errors,
         )
-
-        if self.config.materials:
-            inline = materials.discover_inline(
-                self.config.materials,
-                self.path,
-                vars=self.config.vars,
-                course=course_variables(self.config.course),
-                hooks=hooks,
-                source_map=self.source_map,
-                errors=errors,
-            )
-            for key in sorted(inline.collections.keys() & universe.collections.keys()):
-                error = Error(
-                    f'Collection "{key}" is defined both under materials in '
-                    f"{CONFIGURATION_FILENAME} and as the directory "
-                    f"{self.path / key}. Rename one of them."
-                )
-                if errors is None:
-                    raise error
-                errors.append(error)
-                del inline.collections[key]
-            universe = inline.merge(universe)
-
-        return universe
 
     @_in_course_time
     def status(self, current_time: datetime.datetime | None = None) -> Status:

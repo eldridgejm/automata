@@ -1,0 +1,13 @@
+publication_schema:
+  metadata_schema:
+    required_keys:
+      name: { type: string }
+      date: { type: date }
+
+  required_artifacts:
+    - exam.pdf
+
+  optional_artifacts:
+    - solution.pdf
+
+  is_ordered: true

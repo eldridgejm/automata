@@ -4,7 +4,6 @@ from . import exceptions
 from ._build import build
 from ._discover import discover, find_parent_collection
 from ._export import export
-from ._inline import discover_inline
 from ._types import (
     Artifact,
     BuiltArtifact,
@@ -30,7 +29,6 @@ __all__ = [
     "serialize",
     "deserialize",
     "discover",
-    "discover_inline",
     "find_parent_collection",
     "build",
     "export",

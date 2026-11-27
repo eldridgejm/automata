@@ -1017,20 +1017,6 @@ def test_include_can_be_written_as_a_tag(tmp_path: Path) -> None:
     assert config.vars["schedule"] == {"week_topics": ["Intro"]}
 
 
-def test_materials_can_be_included_with_the_tag(tmp_path: Path) -> None:
-    (tmp_path / "materials.yaml").write_text(
-        "exams:\n  schema: {required_artifacts: []}\n  publications: {}\n"
-    )
-    config_file = _write_config(tmp_path, _DEFAULT_THEME)
-    config_file.write_text(
-        'materials: !include "materials.yaml"\n' + config_file.read_text()
-    )
-
-    config = read_config(config_file)
-
-    assert list(config.materials) == ["exams"]
-
-
 # website.elements: the two passes =====================================================
 
 # the elements' schemas, as the second pass is given them

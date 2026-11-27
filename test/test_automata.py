@@ -537,18 +537,6 @@ def _write_release_project(
     project.mkdir(exist_ok=True)
     (project / "automata.yaml").write_text(
         dedent(f"""\
-            materials:
-              homeworks:
-                schema:
-                  required_artifacts:
-                    - homework.pdf
-                publications:
-                  hw01:
-                    artifacts:
-                      homework.pdf:
-                        path: homeworks/hw01/homework.pdf
-                        release_time: 2025-01-10 12:00:00
-
             course:
               name: Test
               title: Test Course
@@ -568,6 +556,12 @@ def _write_release_project(
         """)
     )
     (project / "homeworks" / "hw01").mkdir(parents=True, exist_ok=True)
+    (project / "homeworks" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts: [homework.pdf]\n"
+    )
+    (project / "homeworks" / "hw01" / "publication.yaml").write_text(
+        "artifacts:\n  homework.pdf:\n    release_time: 2025-01-10 12:00:00\n"
+    )
     (project / "homeworks" / "hw01" / "homework.pdf").write_text("hw1")
     content = project / content_directory
     content.mkdir(parents=True, exist_ok=True)
@@ -1246,23 +1240,6 @@ def test_malformed_publish_targets_are_reported_before_building(
 
     assert expected in str(excinfo.value)
     assert not (project_dir / "_build").exists()
-
-
-def test_a_collection_defined_inline_and_on_disk_is_reported(project_dir):
-    # project_dir has a homeworks/ collection on disk; define one inline too
-    config = project_dir / "automata.yaml"
-    config.write_text(
-        "materials:\n  homeworks:\n    schema: {required_artifacts: []}\n"
-        "    publications: {}\n" + config.read_text()
-    )
-
-    with pytest.raises(Error) as excinfo:
-        Automata(project_dir).discover()
-
-    message = str(excinfo.value)
-    assert '"homeworks"' in message
-    assert "automata.yaml" in message
-    assert str(project_dir / "homeworks") in message
 
 
 def test_a_missing_content_directory_is_reported(project_dir):

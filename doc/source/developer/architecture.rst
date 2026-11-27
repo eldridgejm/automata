@@ -42,7 +42,6 @@ Module overview
     │   ├── _discover.py         # Filesystem discovery
     │   ├── _discover_collection.py  # collection.yaml parsing
     │   ├── _discover_publication.py # publication.yaml parsing
-    │   ├── _inline.py           # Inline materials from config
     │   ├── _build.py            # Recipe execution, release-time filtering
     │   ├── _export.py           # Copy artifacts to build directory
     │
@@ -162,8 +161,7 @@ Data flow
         │
         ├─── discover() ──── Universe[UnbuiltArtifact]
         │        │
-        │        ├── filesystem (collection.yaml / publication.yaml)
-        │        └── inline (automata.yaml materials section)
+        │        └── collection.yaml / publication.yaml files
         │
         ├─── build_materials() ──── Universe[BuiltArtifact]
         │        │

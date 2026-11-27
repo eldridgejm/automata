@@ -13,7 +13,6 @@ Tests are in the ``test/`` directory, mirroring the source structure:
     ├── test_automata.py           # Automata class API tests
     ├── test_config.py             # Configuration loading tests
     ├── test_extension.py          # Extension + apply_extension tests
-    ├── test_inline_materials.py   # Inline materials tests
     ├── test_integration.py        # End-to-end integration tests
     │
     ├── test_materials/            # Materials pipeline tests

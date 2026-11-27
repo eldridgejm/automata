@@ -271,9 +271,5 @@ def test_lectures_are_numbered_from_the_previous_one(name, tmp_path):
     numbers = [p.metadata["number"] for p in lectures.publications.values()]
     assert numbers == list(range(1, len(numbers) + 1))
     for key, publication in list(lectures.publications.items())[1:]:
-        raw = (
-            EXAMPLES / name / "automata.yaml"
-            if name == "simple-course"
-            else EXAMPLES / name / "lectures" / key / "publication.yaml"
-        ).read_text()
+        raw = (EXAMPLES / name / "lectures" / key / "publication.yaml").read_text()
         assert "number: ${ previous.metadata.number + 1 }" in raw

@@ -36,19 +36,22 @@ Let's say you already have some course materials and you'd like to use automata
 to turn them into a course webpage. In the simplest case your materials are
 just files, like PowerPoint slides, that don't need to be built from source.
 
-For example, say your course's lectures are PowerPoint files in the following
-directory structure:
+For example, say your course's lectures are PowerPoint files, each in its own
+directory:
 
 .. code-block:: text
 
     my-course/
         lectures/
-            01-introduction.pptx
-            02-linear-regression.pptx
-            03-gradient-descent.pptx
+            01-introduction/
+                slides.pptx
+            02-linear-regression/
+                slides.pptx
+            03-gradient-descent/
+                slides.pptx
 
 Let's set up a website that posts each lecture's slides on the day of the
-lecture, without moving or changing any of these files.
+lecture, without changing any of these files.
 
 **1. Initialize the project.** In the course's directory, run
 ``automata init``::
@@ -80,26 +83,54 @@ These details will be used throughout the site, as we'll see when we edit the
 syllabus in a later step.
 
 
-**3. Describe the lectures.** Still in ``automata.yaml``, replace
-``materials: {}`` with a ``lectures`` collection like so:
+**3. Describe the lectures.** In the parlance of automata, each lecture is a
+*publication*. It has metadata (its number, topic, and date) and *artifacts*,
+the files students get (here, just one: the slides). The lectures together are
+a *collection*. A collection is described by a ``collection.yaml`` in its
+directory, and each of its publications by a ``publication.yaml`` in its own:
 
-.. literalinclude:: ../../../examples/simple-course/automata.yaml
+.. code-block:: text
+
+    my-course/
+        automata.yaml
+        lectures/
+            collection.yaml
+            01-introduction/
+                publication.yaml
+                slides.pptx
+            02-linear-regression/
+                publication.yaml
+                slides.pptx
+            03-gradient-descent/
+                publication.yaml
+                slides.pptx
+
+automata finds these files on its own. First, ``lectures/collection.yaml``
+gives the lectures' *schema*:
+
+.. literalinclude:: ../../../examples/simple-course/lectures/collection.yaml
    :language: yaml
-   :caption: automata.yaml
-   :start-at: materials:
-   :end-before: website:
+   :caption: lectures/collection.yaml
 
-The ``schema`` entry says what every lecture must have: a number, a topic, a
-date, and slides. Schemas help ensure that all of your materials are described
-consistently, and that that you don't forget to include important information.
-You can read more about defining schemas in :ref:`the materials guide
-<publication-schemas>`.
+It says what every lecture must have: a number, a topic, a date, and slides.
+Schemas help ensure that all of your materials are described consistently, and
+that you don't forget to include important information. You can read more
+about defining schemas in :ref:`the materials guide <publication-schemas>`.
 
-After the schema, we have described each of our three lectures. In the parlance
-of automata, each lecture is a *publication*. It has metadata (its number,
-topic, and date) and *artifacts* (in this case, just one: the PowerPoint
-file). Each artifact's ``path`` points to the existing file, and its
-``release_time`` says when it goes online.
+Then each lecture's ``publication.yaml`` gives its metadata and artifacts,
+starting with the first:
+
+.. literalinclude:: ../../../examples/simple-course/lectures/01-introduction/publication.yaml
+   :language: yaml
+   :caption: lectures/01-introduction/publication.yaml
+
+The artifact ``slides.pptx`` is the file of that name next to
+``publication.yaml``, and its ``release_time`` says when it goes online. The
+second lecture's is much the same:
+
+.. literalinclude:: ../../../examples/simple-course/lectures/02-linear-regression/publication.yaml
+   :language: yaml
+   :caption: lectures/02-linear-regression/publication.yaml
 
 In this simple example, we already see one of the most powerful features of automata: the
 ability to define values relative to other values in the configuration. For example,
@@ -305,13 +336,11 @@ homework has a solution:
                 homework.tex
                 solution.tex
 
-You could list all of these in ``automata.yaml``, as in Example 1, but with
-more than a few lectures and homeworks, that quickly becomes cluttered.
-Instead, you can describe each lecture and homework in a small file next to its
-source: a ``publication.yaml``. Each collection of them --- the lectures, the
-homeworks --- gets a ``collection.yaml``. automata finds these files on its
-own, and builds each PDF from its source before releasing it, so the PDF on the
-website is never out of date.
+As in Example 1, each lecture and homework is described by a
+``publication.yaml`` next to its source, and each collection of them --- the
+lectures, the homeworks --- by a ``collection.yaml``. What's new is that the
+PDFs are built: automata runs each one's *recipe*, compiling it from its
+source, before releasing it, so the PDF on the website is never out of date.
 
 Start as in Example 1: run ``automata init``, and fill in the course's details
 in ``automata.yaml``. Then add the date of the first lecture to ``vars``, so
@@ -323,10 +352,9 @@ that every other date can be defined from it:
    :start-at: vars:
    :end-before: # your materials
 
-**1. Describe the collections.** In automata, publications are organized into
-*collections*. In the previous example, there was just one collection
-(lectures), but here we have two: lectures and homeworks. Each collection has a
-``collection.yaml`` that describes the publications in it. Its location in the
+**1. Describe the collections.** In the previous example, there was just one
+collection (lectures), but here we have two: lectures and homeworks. As
+before, each has a ``collection.yaml`` that describes the publications in it. Its location in the
 filesystem is important: when automata finds a ``collection.yaml`` in a
 directory, any publication in that directory or its subdirectories is assumed
 to be part of that collection.

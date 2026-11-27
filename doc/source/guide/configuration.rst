@@ -1,7 +1,10 @@
 Configuration
 =============
 
-All configuration lives in ``automata.yaml`` at the project root.
+All configuration lives in ``automata.yaml`` at the project root. The
+materials aren't configured here: each collection and publication is described
+by a ``collection.yaml`` or ``publication.yaml`` next to it (see
+:doc:`materials`).
 
 
 Top-level structure
@@ -24,11 +27,6 @@ Top-level structure
     # Extensions to load (optional)
     extensions:
       - my-extension
-
-    # Inline materials definitions (optional)
-    materials:
-      exams:
-        ...
 
     # Directories not searched for materials (optional)
     ignore:
@@ -162,21 +160,6 @@ with the same name.
 
 Templates can read an extension's config through ``extensions``, keyed by name
 (e.g., ``${ extensions["practice-problems"].config.show_answers }``).
-
-
-``materials``
--------------
-
-Inline materials definitions. See :doc:`materials` for the full format. This is
-optional --- materials can also (or instead) be defined on the filesystem.
-
-Unlike the rest of ``automata.yaml``, ``materials`` isn't resolved when the
-file is read. Each publication is resolved when the materials are discovered,
-so that it can refer to itself (``this``) and to the publication before it
-(``previous``). Materials can refer to ``vars`` and ``course``, but nothing
-else in ``automata.yaml`` can refer to the materials: define a value both need
-in ``vars``. ``!include`` works in ``materials`` as elsewhere, but its path
-must be written out, without ``${ ... }``.
 
 
 ``ignore``
