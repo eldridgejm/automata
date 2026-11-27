@@ -428,6 +428,54 @@ Example: custom hooks
         universe is not modified.
 
 
+``Element``
+-----------
+
+.. code-block:: python
+
+    from automata.website import Element
+
+.. class:: Element(jinja_env, context)
+
+    Base class of elements (see :doc:`../extensions/elements`). The page calls
+    an element with its configuration, resolved against the class's
+    ``schema``, and gets the HTML that :meth:`render` returns.
+
+    .. attribute:: schema
+
+        The smartconfig schema of the element's configuration
+        (``{"type": "any"}`` if it takes any). Required.
+
+    .. attribute:: template
+
+        The name of the Jinja template that :meth:`render` renders, or
+        ``None`` (the default) for an element that overrides :meth:`render`.
+
+    .. attribute:: jinja_env
+
+        The website's Jinja environment.
+
+    .. attribute:: context
+
+        The render context (``automata.website.RenderContext``) of the page
+        being rendered.
+
+    .. method:: template_vars(config)
+
+        Variables for the template besides ``element_config`` and the render
+        context's fields. By default, none.
+
+    .. method:: render(config)
+
+        The element's HTML, for a resolved *config*. By default, renders
+        ``template`` with ``element_config`` (*config*), ``context``, the
+        render context's fields and :meth:`template_vars`, with the
+        ``md_to_html`` filter, and strips each line's leading whitespace.
+
+        :raises automata.website.exceptions.WebsiteError: If the element has
+            no ``template`` and doesn't override this method.
+
+
 Materials types
 ---------------
 

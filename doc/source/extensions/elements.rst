@@ -1,58 +1,28 @@
 Creating Custom Elements
 ========================
 
-Elements are callable Python classes that generate HTML. An extension lists
-them in its ``elements``, and they become available in pages as
+Elements are Python classes that generate HTML. An extension lists them in its
+``elements``, and they become available in pages as
 ``${ elements.my_element(config) }``.
 
 
-Basic element
--------------
+Writing an element
+------------------
 
-The simplest element is a class that inherits from ``Element``:
+An element is a subclass of ``Element`` from ``automata.website``. It declares
+a ``schema``, and either names a Jinja2 ``template`` or overrides ``render``:
 
 .. code-block:: python
 
     from automata.website import Element
 
-    class Greeting(Element):
-        schema = {"type": "any"}
-
-        def __call__(self, config):
-            name = config.get("name", "World")
-            return f'<p class="greeting">Hello, {name}!</p>'
-
-Every element declares a ``schema``: the smartconfig schema of its
-configuration, or ``{"type": "any"}`` if it takes any configuration. Its entry
-in ``website.elements`` is checked against it when the project is loaded (see
-:ref:`element-configuration`), so an element class without one is an error.
-
-Usage in a page:
-
-.. code-block:: markdown
-
-    ${ elements.greeting({"name": "Students"}) }
-
-
-Template element
-----------------
-
-For elements that render Jinja2 templates, use ``TemplateElement``:
-
-.. code-block:: python
-
-    from automata.website import TemplateElement
-
-    class Badge(TemplateElement):
+    class Badge(Element):
         schema = {
             "type": "dict",
             "required_keys": {"label": {"type": "string"}},
             "optional_keys": {"tone": {"type": "string", "default": "info"}},
         }
         template = "elements/badge.html"
-
-        def template_vars(self, config):
-            return {}
 
 The template (provided by the theme or extension):
 
@@ -62,9 +32,40 @@ The template (provided by the theme or extension):
         ${ element_config.label }
     </span>
 
-``TemplateElement`` handles schema validation and default application
-automatically. The resolved config is available in the template as
-``element_config``.
+``schema`` is the smartconfig schema of the element's configuration, or
+``{"type": "any"}`` if it takes any configuration. An element always receives
+its configuration resolved against it, with types converted and defaults filled
+in. Its entry in ``website.elements`` is resolved when the project is loaded,
+and a configuration passed in a page when the page calls the element (see
+:ref:`element-configuration`). An element class without a schema is an error.
+
+The template is given the configuration as ``element_config``, the render
+context as ``context``, the render context's fields (``vars``, ``course``,
+``url_for``, ``materials``, ...), and whatever ``template_vars(config)``
+returns (nothing by default). It may use the ``md_to_html`` filter, which
+renders a Markdown string as HTML. Each line of the rendered template has its
+leading whitespace removed, so that the Markdown renderer doesn't read indented
+HTML as a code block.
+
+An element that has no template overrides ``render(config)``, which returns
+the element's HTML:
+
+.. code-block:: python
+
+    class Greeting(Element):
+        schema = {
+            "type": "dict",
+            "optional_keys": {"name": {"type": "string", "default": "World"}},
+        }
+
+        def render(self, config):
+            return f'<p class="greeting">Hello, {config["name"]}!</p>'
+
+Usage in a page:
+
+.. code-block:: markdown
+
+    ${ elements.greeting({"name": "Students"}) }
 
 
 .. _element-configuration:
@@ -79,8 +80,9 @@ defaults filled in, and mistakes reported with their file and line, whether or
 not a page uses the element. A ``${ ... }`` in a value is filled in then, from
 ``automata.yaml`` (``vars``, ``course``, and so on), and the value isn't
 filled in again when the element is rendered. A configuration passed in a page,
-as in ``${ elements.badge({"label": "New"}) }``, is resolved when the element is
-called.
+as in ``${ elements.badge({"label": "New"}) }``, is resolved when the page
+calls the element, and an error in it is reported as one in "the configuration
+passed to elements.badge".
 
 A value that can only be known when the element is rendered (because it uses
 ``publication``, say, or ``url_for``) is a *template field*, declared in the
@@ -121,9 +123,9 @@ each publication:
 
 .. code-block:: python
 
-    from automata.website import TemplateElement, evaluate, template_field
+    from automata.website import Element, evaluate, template_field
 
-    class Deadlines(TemplateElement):
+    class Deadlines(Element):
         template = "elements/deadlines.html"
         schema = {
             "type": "dict",
@@ -141,7 +143,6 @@ each publication:
         def template_vars(self, config):
             collection = self.context.materials.collections[config["collection"]]
             return {
-                **super().template_vars(config),
                 "heading": config["heading"],
                 "labels": [
                     evaluate(config["label"], self.context, publication=publication)
@@ -176,11 +177,6 @@ A few rules follow from templates being smartconfig templates:
 - In an element whose schema is ``{"type": "any"}``, a ``!template`` value is
   a template with no parameters, which ``evaluate`` can't fill in. Declare a
   template field for it instead.
-
-Element templates used to have a ``resolve()`` helper, which filled in a
-``${ ... }`` in a value a second time, at render. It has been removed, and
-calling it is an error: declare a template field instead, and use the
-evaluated value directly in the template.
 
 
 Registering elements as an extension

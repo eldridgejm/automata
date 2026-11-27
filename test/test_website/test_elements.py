@@ -5,13 +5,12 @@ import pytest
 import smartconfig
 import smartconfig.exceptions
 from pytest import fixture, raises
-from smartconfig.types import ConfigurationDict, Template
+from smartconfig.types import Template
 
 from automata.materials import ExportedArtifact, Universe
 from automata.util.resolution import TemplateError, resolve
 from automata.website import (
     RENDER_CONTEXT_NAMES,
-    BasicElement,
     Element,
     RenderContext,
     element_schemas,
@@ -45,30 +44,99 @@ def jinja_env():
     )
 
 
-def test_basic_element_raises_if_config_does_not_fit_schema(render_context, jinja_env):
-    class MyElement(BasicElement):
+def _env(templates):
+    """A Jinja environment like the website's, with *templates*."""
+    return jinja2.Environment(
+        loader=jinja2.DictLoader(templates),
+        undefined=jinja2.StrictUndefined,
+        variable_start_string="${",
+        variable_end_string="}",
+    )
+
+
+def test_an_element_renders_its_template_with_its_config(render_context):
+    class Badge(Element):
+        schema = {"type": "any"}
+        template = "badge.html"
+
+    env = _env({"badge.html": "<b>${ element_config.label }</b>"})
+
+    assert Badge(env, render_context).render({"label": "Hi"}) == "<b>Hi</b>"
+
+
+def test_an_element_s_template_gets_its_template_vars_and_the_context(
+    render_context,
+):
+    class Badge(Element):
+        schema = {"type": "any"}
+        template = "badge.html"
+
+        def template_vars(self, config):
+            return {"suffix": "!"}
+
+    env = _env({"badge.html": "${ context.base_path }${ base_path }${ suffix }"})
+
+    assert Badge(env, render_context).render({}) == "//!"
+
+
+def test_an_element_strips_the_leading_whitespace_of_each_line(render_context):
+    # markdown would read indented HTML as a code block
+    class Badge(Element):
+        schema = {"type": "any"}
+        template = "badge.html"
+
+    env = _env({"badge.html": "<div>\n    <b>hi</b>\n  </div>"})
+
+    assert Badge(env, render_context).render({}) == "<div>\n<b>hi</b>\n</div>"
+
+
+def test_an_element_s_template_can_use_md_to_html(render_context):
+    class Badge(Element):
+        schema = {"type": "any"}
+        template = "badge.html"
+
+    env = _env({"badge.html": "${ element_config.text | md_to_html }"})
+
+    assert Badge(env, render_context).render({"text": "*hi*"}) == "<em>hi</em>"
+
+
+def test_an_element_without_a_template_overrides_render(render_context, jinja_env):
+    class Greeting(Element):
+        schema = {"type": "any"}
+
+        def render(self, config):
+            return f"Hello, {config['name']}!"
+
+    assert Greeting(jinja_env, render_context).render({"name": "Ada"}) == "Hello, Ada!"
+
+
+def test_an_element_with_neither_a_template_nor_render_is_an_error(
+    render_context, jinja_env
+):
+    class Greeting(Element):
+        schema = {"type": "any"}
+
+    with raises(WebsiteError) as excinfo:
+        Greeting(jinja_env, render_context).render({})
+
+    assert str(excinfo.value) == (
+        "The element class Greeting has no template. Give it a template "
+        "attribute (the name of a Jinja template), or override its render() "
+        "method."
+    )
+
+
+def test_an_element_renders_its_config_as_given(render_context, jinja_env):
+    # the config was resolved before the element is called (by website.render)
+    class Greeting(Element):
         schema = {"type": "dict", "required_keys": {"title": {"type": "string"}}}
 
-        def render(self, config: ConfigurationDict) -> str:
+        def render(self, config):
             return f"Title: {config['title']}"
 
-    element = MyElement(jinja_env, render_context)
+    element = Greeting(jinja_env, render_context)
 
-    with raises(Exception):
-        element({"wrong_key": "value"})
-
-
-def test_basic_element_does_not_resolve_a_resolved_config(render_context, jinja_env):
-    # a configured element's config was resolved when automata.yaml was read
-    class MyElement(BasicElement):
-        schema = {"type": "dict", "required_keys": {"title": {"type": "string"}}}
-
-        def render(self, config: ConfigurationDict) -> str:
-            return f"Title: {config['title']}"
-
-    element = MyElement(jinja_env, render_context)
-
-    assert element({"title": "${ nobody }"}, resolved=True) == "Title: ${ nobody }"
+    assert element.render({"title": "${ nobody }"}) == "Title: ${ nobody }"
 
 
 # element schemas ======================================================================
@@ -78,14 +146,12 @@ def test_element_schemas_are_the_schemas_of_the_element_classes():
     class Plain(Element):
         schema = {"type": "any"}
 
-        def __call__(self, config):
-            return ""
-
-    class Basic(BasicElement):
-        schema = {"type": "string"}
-
         def render(self, config):
             return ""
+
+    class Basic(Element):
+        schema = {"type": "string"}
+        template = "basic.html"
 
     assert element_schemas({"plain": Plain, "basic": Basic}) == {
         "plain": {"type": "any"},
@@ -96,7 +162,7 @@ def test_element_schemas_are_the_schemas_of_the_element_classes():
 @pytest.mark.parametrize("declare_none", [False, True])
 def test_an_element_without_a_schema_is_an_error(declare_none):
     class Greeting(Element):
-        def __call__(self, config):
+        def render(self, config):
             return ""
 
     if declare_none:

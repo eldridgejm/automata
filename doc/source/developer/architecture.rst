@@ -50,7 +50,7 @@ Module overview
     │   ├── __init__.py          # Public API for website
     │   ├── _config.py           # WebsiteConfig
     │   ├── _render.py           # Website rendering pipeline
-    │   ├── _elements.py         # Element, BasicElement, TemplateElement
+    │   ├── _elements.py         # Element, template fields
     │   ├── _frontmatter.py      # Frontmatter parsing
     │   └── exceptions.py        # WebsiteError, PageError
     │
@@ -218,7 +218,10 @@ of the file, are loaded:
 The whole document is resolved at once in each pass, so that references
 between sections keep working. The configured
 elements are then not resolved again at render: ``render_website`` passes
-``element_configs_resolved=True`` to ``website.render``, and an element's
+``element_configs_resolved=True`` to ``website.render``. A configuration passed
+in a page is resolved against the element's schema when the page calls it
+(``_BoundElement`` in ``website/_render.py``), so ``Element.render`` always gets
+a resolved configuration. An element's
 template fields are filled in with ``evaluate`` (``website/_elements.py``),
 which gives a template the render context's fields and its own parameters.
 

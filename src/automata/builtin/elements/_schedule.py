@@ -9,7 +9,7 @@ import smartconfig
 import automata.materials
 import automata.util.weeks
 from automata.util.resolution import TemplateError, evaluate_template
-from automata.website import RenderContext, TemplateElement, evaluate, template_field
+from automata.website import Element, RenderContext, evaluate, template_field
 
 from ._common import get_collection
 
@@ -707,7 +707,7 @@ def order_weeks(
 # schedule element =====================================================================
 
 
-class Schedule(TemplateElement):
+class Schedule(Element):
     """Element that displays a weekly course schedule."""
 
     template = "elements/schedule.html"

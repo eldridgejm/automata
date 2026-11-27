@@ -362,7 +362,7 @@ def test_extra_activity_errors_give_the_activity_index():
     assert format_keypath(error.keypath) == "extra_secondary_activities.1.title"
 
 
-def test_the_element_checks_the_whole_configuration_without_publications(
+def test_the_schema_checks_the_whole_configuration_without_publications(
     schedule_element,
 ):
     # given: a for_each_link written without !template, and no publications
@@ -377,7 +377,7 @@ def test_the_element_checks_the_whole_configuration_without_publications(
 
     # when / then
     with pytest.raises(smartconfig.exceptions.TemplateRequiredError):
-        schedule_element(config)
+        schedule_element.render(resolve(config, SCHEDULE_SCHEMA))
 
 
 # dates ================================================================================
@@ -992,9 +992,9 @@ def test_an_undefined_name_in_a_template_is_reported_once_by_the_element(
         }
     )
 
-    # when: the element resolves and renders the configuration
+    # when: the configuration is resolved and rendered, as website.render does
     with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        schedule_element(config)
+        schedule_element.render(resolve(config, SCHEDULE_SCHEMA))
 
     # then: the keypath is the template's, without a doubled prefix
     assert format_keypath(excinfo.value.keypath) == (

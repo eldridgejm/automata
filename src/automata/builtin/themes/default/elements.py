@@ -1,9 +1,9 @@
 """The default theme's own elements."""
 
-from automata.website import TemplateElement
+from automata.website import Element
 
 
-class Button(TemplateElement):
+class Button(Element):
     template = "elements/button.html"
     schema = {
         "type": "dict",
@@ -11,7 +11,7 @@ class Button(TemplateElement):
     }
 
 
-class DatePill(TemplateElement):
+class DatePill(Element):
     template = "elements/date_pill.html"
     schema = {
         "type": "dict",
@@ -46,7 +46,7 @@ GROUP_SCHEMA = {
 }
 
 
-class People(TemplateElement):
+class People(Element):
     """Element that displays groups of people with photos and info."""
 
     template = "elements/people.html"

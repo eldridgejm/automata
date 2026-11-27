@@ -866,9 +866,9 @@ def test_element_configs_read_times_in_the_course_time_zone(project_dir):
         project_dir,
         """\
         from automata.extensions import Extension
-        from automata.website import TemplateElement
+        from automata.website import Element
 
-        class Clock(TemplateElement):
+        class Clock(Element):
             template = "clock.html"
             schema = {
                 "type": "dict",
@@ -895,7 +895,7 @@ def test_an_element_without_a_schema_is_an_error(project_dir):
         from automata.website import Element
 
         class Clock(Element):
-            def __call__(self, config):
+            def render(self, config):
                 return "tick"
         """,
     )

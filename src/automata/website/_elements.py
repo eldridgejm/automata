@@ -1,13 +1,12 @@
 import dataclasses
-from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
-from typing import Any, NoReturn
+from typing import Any
 
 import jinja2
 import smartconfig
 
 from ..util import markdown as markdown_util
-from ..util.resolution import evaluate_template, resolve
+from ..util.resolution import evaluate_template
 from ._context import RenderContext
 from .exceptions import WebsiteError
 
@@ -95,19 +94,26 @@ def evaluate(
     return evaluate_template(template, {**context.to_dict(), **parameters})
 
 
-class Element(ABC):
+class Element:
     """Base class for all elements.
 
     Subclasses must provide the ``schema`` attribute: the schema of the
-    element's configuration (``{"type": "any"}`` if it takes any). A
-    configuration in ``website.elements`` is resolved against it when
-    ``automata.yaml`` is read.
+    element's configuration (``{"type": "any"}`` if it takes any). Its
+    configuration is resolved against it before the element renders: a
+    configuration in ``website.elements`` when ``automata.yaml`` is read, one
+    passed in a page when the page calls the element.
+
+    An element renders the Jinja template named by ``template``, or, without
+    one, overrides :meth:`render`.
 
     """
 
     # every element declares a schema, since automata.yaml's website.elements is
     # resolved against the elements' schemas (see element_schemas)
     schema: smartconfig.types.Schema
+
+    # the name of the Jinja template the default render() renders
+    template: str | None = None
 
     def __init__(self, jinja_env: jinja2.Environment, context: RenderContext):
         """Initialize the element with a Jinja environment and render context.
@@ -123,76 +129,74 @@ class Element(ABC):
         self.jinja_env = jinja_env
         self.context = context
 
-    @abstractmethod
-    def __call__(
+    def template_vars(
         self,
         config: smartconfig.types.Configuration,
-    ) -> str: ...
-
-
-class BasicElement(Element):
-    """An Element that does basic configuration resolution and validation.
-
-    Subclasses should provide the ``schema`` attribute and implement the ``render``
-    method.
-
-    """
-
-    def __call__(
-        self,
-        config: smartconfig.types.Configuration,
-        *,
-        resolved: bool = False,
-    ) -> str:
-        """Render the element with *config*.
+    ) -> dict[str, Any]:
+        """Variables for the element's template, besides its configuration
+        (``element_config``) and the render context's fields.
 
         Parameters
         ----------
         config : smartconfig.types.Configuration
-            The element's configuration.
-        resolved : bool
-            Whether *config* is already resolved against the schema, as a
-            configuration from ``website.elements`` is when ``automata.yaml``
-            is read. If so, it is not resolved again (which would evaluate a
-            ``${`` in its values a second time).
+            The element's resolved configuration.
+
+        Returns
+        -------
+        dict[str, Any]
+            The variables, by name. By default, none.
+
+        """
+        return {}
+
+    def render(
+        self,
+        config: smartconfig.types.Configuration,
+    ) -> str:
+        """Render the element with *config*.
+
+        By default, this renders ``template`` with ``element_config`` (the
+        configuration), ``context`` (the render context), the render context's
+        fields, and :meth:`template_vars`, and strips each line's leading
+        whitespace. The template may use the ``md_to_html`` filter.
+
+        Parameters
+        ----------
+        config : smartconfig.types.Configuration
+            The element's configuration, already resolved against ``schema``.
 
         Returns
         -------
         str
             The rendered element.
 
-        """
-        # a None schema is still accepted here, for elements given to render()
-        # directly; Automata requires a schema of every element (element_schemas)
-        if not resolved and self.schema is not None:
-            config = resolve(config, self.schema)
-        config = self.extra_resolution(config)
-        return self.render(config)
-
-    @abstractmethod
-    def render(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> str: ...
-
-    def extra_resolution(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> smartconfig.types.Configuration:
-        """Perform any extra resolution/validation on the resolved configuration.
-
-        Parameters
-        ----------
-        config : smartconfig.types.Configuration
-            The resolved configuration for this element.
-
-        Returns
-        -------
-        smartconfig.types.Configuration
-            The further resolved/validated configuration.
+        Raises
+        ------
+        WebsiteError
+            If the element has no ``template``.
 
         """
-        return config
+        if self.template is None:
+            raise WebsiteError(
+                f"The element class {type(self).__name__} has no template. Give "
+                f"it a template attribute (the name of a Jinja template), or "
+                f"override its render() method."
+            )
+        self.jinja_env.filters["md_to_html"] = _md_to_html
+        template = self.jinja_env.get_template(self.template)
+        rendered = template.render(
+            {
+                "element_config": config,
+                "context": self.context,
+                **self.context.to_dict(),
+                **self.template_vars(config),
+            }
+        )
+        # strip leading whitespace from every line. We do this because, while the
+        # element returns HTML, this HTML is processed by the markdown renderer. Some
+        # markdown renderers get finicky with the indentation in this HTML and treat
+        # it as an indented code block. This prevents that from happening.
+        return "\n".join(line.lstrip() for line in rendered.splitlines())
 
 
 # website.elements is resolved, when automata.yaml is read, against a schema
@@ -232,20 +236,6 @@ def element_schemas(
     return schemas
 
 
-# resolve() evaluated a "${ ... }" string in an element template a second time.
-# Values are now evaluated once, by the element's schema (template fields), so
-# the helper is gone. It is kept as a name that fails, since Jinja's own error
-# ("'resolve' is undefined") would not say what to do instead.
-def _removed_resolve(*args: Any, **kwargs: Any) -> NoReturn:
-    """Raise an error saying that ``resolve()`` was removed."""
-    raise WebsiteError(
-        "The resolve() helper for element templates was removed. To evaluate "
-        "a value at render time, declare a template field in the element's "
-        "schema (see automata.website.template_field) and use the value "
-        "directly in the template."
-    )
-
-
 def _md_to_html(md_text: str) -> str:
     """Convert markdown text to HTML."""
     md_text = md_text.strip()
@@ -253,56 +243,3 @@ def _md_to_html(md_text: str) -> str:
     if html.startswith("<p>") and html.endswith("</p>"):
         html = html[3:-4]
     return html
-
-
-class TemplateElement(BasicElement):
-    """An Element that renders a Jinja2 template.
-
-    Subclasses should provide both the ``schema`` attribute and the ``template``
-    attribute. They may optionally override the ``template_vars`` method to provide
-    additional variables to the template context.
-
-    This inherits from BasicElement, so configuration resolution and validation
-    is handled automatically.
-
-    """
-
-    template: str
-
-    def template_vars(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> dict[str, Any]:
-        return {
-            # a template calling resolve() gets an error saying it was removed
-            "resolve": _removed_resolve,
-            **self.context.to_dict(),
-        }
-
-    def template_filters(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> dict[str, Any]:
-        return {
-            "md_to_html": _md_to_html,
-        }
-
-    def render(
-        self,
-        config: smartconfig.types.Configuration,
-    ) -> str:
-        filters = self.template_filters(config)
-        self.jinja_env.filters.update(**filters)
-
-        template = self.jinja_env.get_template(self.template)
-        extra_vars = self.template_vars(config)
-        rendered = template.render(
-            element_config=config,
-            context=self.context,
-            **extra_vars,
-        )
-        # strip leading whitespace from every line. We do this because, while the
-        # element returns HTML, this HTML is processed by the markdown renderer. Some
-        # markdown renderers get finicky with the indentation in this HTML and treat
-        # it as an indented code block. This prevents that from happening.
-        return "\n".join(line.lstrip() for line in rendered.splitlines())

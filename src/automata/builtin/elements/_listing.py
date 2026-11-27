@@ -7,7 +7,7 @@ import smartconfig
 
 from automata.materials import Publication
 from automata.util.resolution import TemplateError
-from automata.website import TemplateElement, evaluate, template_field
+from automata.website import Element, evaluate, template_field
 
 from ._common import get_collection
 
@@ -53,7 +53,7 @@ COLUMN_CONFIG_SCHEMA = {
 }
 
 
-class Listing(TemplateElement):
+class Listing(Element):
     """Element that displays publications from a collection in a table."""
 
     template = "elements/listing.html"
