@@ -128,23 +128,21 @@ def publish(
         publishing fails.
 
     """
-    if prepared is None:
-        with prepare(config, project_directory, dry_run=dry_run) as checkout:
-            return publish(
-                build_directory,
-                config,
-                project_directory,
-                dry_run=dry_run,
-                prepared=checkout,
-            )
-    return push(
-        build_directory,
-        project_directory,
-        prepared,
-        message=config.get("message", "Publish the site"),
-        config=config,
-        dry_run=dry_run,
+    # a checkout prepared by the caller is closed by the caller
+    fetching = (
+        prepare(config, project_directory, dry_run=dry_run)
+        if prepared is None
+        else contextlib.nullcontext(prepared)
     )
+    with fetching as checkout:
+        return push(
+            build_directory,
+            project_directory,
+            checkout,
+            message=config.get("message", "Publish the site"),
+            config=config,
+            dry_run=dry_run,
+        )
 
 
 class Checkout:

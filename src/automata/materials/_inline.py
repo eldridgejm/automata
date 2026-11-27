@@ -9,21 +9,11 @@ from automata.hooks import DiscoverHookArgs, DiscoverHooks
 
 from ..util.resolution import describe_config_error
 from ..util.yaml import SourceMap
+from ._discover import last_publication
 from ._discover_collection import parse_collection
 from ._discover_publication import parse_publication
 from ._types import Collection, UnbuiltArtifact, Universe
 from .exceptions import DiscoveryError
-
-
-def _last_publication(collection: Collection) -> Optional[Any]:
-    """Return the last publication in an ordered collection, or None."""
-    if not collection.publication_schema.is_ordered:
-        return None
-    try:
-        key_of_last = list(collection.publications)[-1]
-    except IndexError:
-        return None
-    return collection.publications[key_of_last]
 
 
 def _check_inline_collection(name: str, collection_def: Any) -> None:
@@ -119,6 +109,8 @@ def discover_inline(
     if hooks is None:
         hooks = DiscoverHooks()
 
+    # the file errors name, and the hooks are given
+    source = project_path / "automata.yaml"
     collections: dict[str, Collection[UnbuiltArtifact]] = {}
 
     for collection_name, collection_def in materials_config.items():
@@ -128,7 +120,7 @@ def discover_inline(
                     describe_config_error(
                         f"{constants.DEFAULT_COLLECTION_RESERVED} Rename it.",
                         ("materials", collection_name),
-                        file=project_path / "automata.yaml",
+                        file=source,
                         source_map=source_map,
                     )
                 )
@@ -138,16 +130,8 @@ def discover_inline(
 
             # Build a collection.yaml-style dict for parse_collection
             collection_yaml = {
-                "publication_schema": {
-                    "required_artifacts": schema_def.get("required_artifacts", []),
-                    **{
-                        k: v for k, v in schema_def.items() if k != "required_artifacts"
-                    },
-                },
+                "publication_schema": {"required_artifacts": [], **schema_def},
             }
-
-            # Use a synthetic source path for error messages
-            source = project_path / "automata.yaml"
 
             try:
                 collection, _ = parse_collection(
@@ -186,7 +170,7 @@ def discover_inline(
                             f"Use filesystem materials instead."
                         )
 
-                previous = _last_publication(collection)
+                previous = last_publication(collection)
                 try:
                     publication = parse_publication(
                         raw_pub,

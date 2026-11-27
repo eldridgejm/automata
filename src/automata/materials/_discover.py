@@ -25,31 +25,8 @@ from .exceptions import DiscoveryError
 
 
 def _is_collection(dirpath: pathlib.Path) -> bool:
-    """Determines if the directory at the given path is a collection.
-
-    It does this by checking to see if collection.yaml exists at the path.
-
-    Parameters
-    ----------
-    dirpath : pathlib.Path
-        The path to a directory to check.
-
-    """
+    """Whether the directory *dirpath* is a collection (has a collection.yaml)."""
     return (dirpath / constants.COLLECTION_FILE).is_file()
-
-
-def _is_publication(dirpath: pathlib.Path) -> bool:
-    """Determine if the directory at the given path is a publication.
-
-    It does this by checking to see if publication.yaml exists at the path.
-
-    Parameters
-    ----------
-    dirpath : pathlib.Path
-        The path to a directory to check.
-
-    """
-    return (dirpath / constants.PUBLICATION_FILE).is_file()
 
 
 def find_parent_collection(dir_path: pathlib.Path) -> Optional[pathlib.Path]:
@@ -154,7 +131,7 @@ def _scan_filesystem(
             result[current_path] = []
             parent_collection_path = current_path
 
-        if _is_publication(current_path):
+        if (current_path / constants.PUBLICATION_FILE).is_file():
             if parent_publication_path is not None:
                 raise DiscoveryError(
                     f"This publication is inside the publication "
@@ -232,26 +209,12 @@ def _line_of(
     return line_of
 
 
-def _last_publication(collection: Collection) -> Optional[Publication]:
-    """Finds the last publication in an (ordered) collection.
-
-    Returns
-    -------
-    Optional[Publication]
-        The last publication, if it exists. If the collection is unordered,
-        this function returns None. If there is no last publication, as is the
-        case when the collection is empty, this function also returns None.
-
-    """
-    if not collection.publication_schema.is_ordered:
+def last_publication(collection: Collection) -> Optional[Publication]:
+    """The last publication in an ordered collection, or None if the collection
+    is unordered or empty."""
+    if not collection.publication_schema.is_ordered or not collection.publications:
         return None
-
-    try:
-        key_of_last = list(collection.publications)[-1]
-    except IndexError:
-        return None
-
-    return collection.publications[key_of_last]
+    return list(collection.publications.values())[-1]
 
 
 def _read_publication_files(
@@ -277,27 +240,6 @@ def _read_publication_files(
             source_map=source_map,
         )
     return result
-
-
-def _init_default_collection(
-    publication_paths: list[pathlib.Path],
-    root_directory: pathlib.Path,
-) -> tuple[str, Collection, dict[str, _RawPublication]]:
-    """Set up the default collection for isolated publications.
-
-    The collection will not have any publications attached to it. Those will be added
-    later, in _make_collection(), after the publication schema is read and we are ready
-    to resolve the publications.
-
-    """
-    default_schema = PublicationSchema(
-        required_artifacts=[],
-        metadata_schema=None,
-        allow_unspecified_artifacts=True,
-    )
-    collection = Collection(publication_schema=default_schema, publications={})
-    raw_publications = _read_publication_files(publication_paths, root_directory)
-    return constants.DEFAULT_COLLECTION, collection, raw_publications
 
 
 def _init_collection_from_file(
@@ -397,9 +339,11 @@ def _make_collection(
     # gathers the raw publication contents. Step 2 resolves each publication against the
     # schema.
     if collection_path is None:
-        key, collection, raw_publications = _init_default_collection(
-            publication_paths, root_directory
-        )
+        # the default collection, for isolated publications, takes any artifacts
+        key = constants.DEFAULT_COLLECTION
+        schema = PublicationSchema([], allow_unspecified_artifacts=True)
+        collection = Collection(publication_schema=schema, publications={})
+        raw_publications = _read_publication_files(publication_paths, root_directory)
     else:
         key, collection, raw_publications = _init_collection_from_file(
             collection_path,
@@ -413,7 +357,7 @@ def _make_collection(
     # Step 2: resolve each publication against the schema and populate the collection
     # with the publications
     for pub_key, entry in raw_publications.items():
-        previous = _last_publication(collection)
+        previous = last_publication(collection)
         try:
             publication = parse_publication(
                 entry.contents,
