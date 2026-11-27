@@ -271,7 +271,6 @@ def parse_yaml(
 
     yaml = YAML(typ="safe")
     yaml.Constructor = _Constructor
-    yaml.default_flow_style = False
     yaml.constructor.add_multi_constructor("!", generic_constructor)
     try:
         return yaml.load(yaml_content)
