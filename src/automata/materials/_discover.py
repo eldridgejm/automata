@@ -29,6 +29,11 @@ def _is_collection(dirpath: pathlib.Path) -> bool:
     return (dirpath / constants.COLLECTION_FILE).is_file()
 
 
+def _is_publication(dirpath: pathlib.Path) -> bool:
+    """Whether the directory *dirpath* is a publication (has a publication.yaml)."""
+    return (dirpath / constants.PUBLICATION_FILE).is_file()
+
+
 def find_parent_collection(dir_path: pathlib.Path) -> Optional[pathlib.Path]:
     """Search upward from a directory for a parent collection.
 
@@ -129,7 +134,7 @@ def _scan_filesystem(
             result[current_path] = []
             parent_collection_path = current_path
 
-        if (current_path / constants.PUBLICATION_FILE).is_file():
+        if _is_publication(current_path):
             if parent_publication_path is not None:
                 raise DiscoveryError(
                     f"This publication is inside the publication "
@@ -339,7 +344,9 @@ def _make_collection(
     if collection_path is None:
         # the default collection, for isolated publications, takes any artifacts
         key = constants.DEFAULT_COLLECTION
-        schema = PublicationSchema([], allow_unspecified_artifacts=True)
+        schema = PublicationSchema(
+            required_artifacts=[], allow_unspecified_artifacts=True
+        )
         collection = Collection(publication_schema=schema, publications={})
         raw_publications = _read_publication_files(publication_paths, root_directory)
     else:
