@@ -89,15 +89,15 @@ def load_content_directory(
                 and len(filename) > len(no_render_suffix)
             ):
                 output_key = str(relative)[: -len(no_render_suffix)]
-                _claim(output_key, file_path, sources)
+                sources.claim(output_key, file_path)
                 static_content[output_key] = file_path.read_bytes()
             elif file_path.suffix.lower() in (".md", ".html"):
                 # pages keys are output paths; .md files become .html
                 output_key = str(relative.with_suffix(".html"))
-                _claim(output_key, file_path, sources)
+                sources.claim(output_key, file_path)
                 pages[output_key] = Page(file_path.read_text(), file_path)
             else:
-                _claim(str(relative), file_path, sources)
+                sources.claim(str(relative), file_path)
                 static_content[str(relative)] = file_path.read_bytes()
 
     return pages, static_content
@@ -112,33 +112,33 @@ class _Sources:
         # for each directory of the output, a file that becomes a path inside it
         self.directories: dict[str, Path] = {}
 
+    def claim(self, output_key: str, file_path: Path) -> None:
+        """Record that *file_path* becomes *output_key*, unless that conflicts.
 
-def _claim(output_key: str, file_path: Path, sources: _Sources) -> None:
-    """Record that *file_path* becomes *output_key*, unless that conflicts.
+        Two files can't become the same path, and a file can't become a path
+        where another file's output needs a directory.
+        """
 
-    Two files can't become the same path, and a file can't become a path where
-    another file's output needs a directory.
-    """
+        def conflict(file: Path, inside: Path, key: str) -> Error:
+            return Error(
+                f"{file} would become {key} in the built site, but {inside} would "
+                f"be inside a directory with that name. Rename or remove one of "
+                f"them."
+            )
 
-    def conflict(file: Path, inside: Path, key: str) -> Error:
-        return Error(
-            f"{file} would become {key} in the built site, but {inside} would be "
-            f"inside a directory with that name. Rename or remove one of them."
-        )
+        if output_key in self.files:
+            raise Error(
+                f"{self.files[output_key]} and {file_path} would both become "
+                f"{output_key} in the built site. Rename or remove one of them."
+            )
+        if output_key in self.directories:
+            raise conflict(file_path, self.directories[output_key], output_key)
 
-    if output_key in sources.files:
-        raise Error(
-            f"{sources.files[output_key]} and {file_path} would both become "
-            f"{output_key} in the built site. Rename or remove one of them."
-        )
-    if output_key in sources.directories:
-        raise conflict(file_path, sources.directories[output_key], output_key)
+        parents = [str(parent) for parent in PurePosixPath(output_key).parents][:-1]
+        for parent in parents:
+            if parent in self.files:
+                raise conflict(self.files[parent], file_path, parent)
 
-    parents = [str(parent) for parent in PurePosixPath(output_key).parents][:-1]
-    for parent in parents:
-        if parent in sources.files:
-            raise conflict(sources.files[parent], file_path, parent)
-
-    sources.files[output_key] = file_path
-    for parent in parents:
-        sources.directories.setdefault(parent, file_path)
+        self.files[output_key] = file_path
+        for parent in parents:
+            self.directories.setdefault(parent, file_path)
