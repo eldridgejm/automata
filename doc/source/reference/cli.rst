@@ -124,18 +124,28 @@ project changes, until stopped with Ctrl-C.
     automata serve [--port PORT] [--no-open] [--current-time TIME] [--verbose]
                    [--jobs N]
 
-The site is served at ``http://127.0.0.1:8000`` (or ``--port``), under
-``website.base_path`` if that is an absolute path such as ``/course/``, and
-opened in the default browser once it is built (unless ``--no-open``). Pages
-reload themselves after each rebuild. A new or changed page only re-renders the
-website, which is quick; any other change (to ``automata.yaml``, the materials,
-an extension, or a deleted page) reloads the project and builds it all. If a
-build fails, the error is printed, and shown at the bottom of the open pages,
-while the last good build is still served. Files whose names start with a dot
-(such as ``.git``) are not watched, and neither is the build directory, nor
-the files a build writes itself (such as recipes' outputs). With
-``--current-time``, every build is for that time; otherwise, each is for the
-time it runs.
+The site is served at ``http://127.0.0.1:8000`` (or ``--port``, from 0 to
+65535; 0 picks a free port), under ``website.base_path`` if that is an
+absolute path such as ``/course/`` (``/course`` redirects there), and opened
+in the default browser once it is built (unless ``--no-open``). Pages reload
+themselves after each rebuild. A new or changed page only re-renders the
+website, which is quick; any other change (to ``automata.yaml``, the
+materials, including those in the content directory, an extension, or a
+deleted page) reloads the project and builds it all. If a build fails, the
+error is printed, and shown at the bottom of the open pages, while the last
+good build is still served.
+
+Files whose names start with a dot (such as ``.git`` and ``.venv``) are not
+watched, and neither are directories named ``venv``, ``node_modules`` or
+``__pycache__``, those in ``ignore`` (as it is after the last build, so a
+change to it applies at once), or the build directory. Nor are the files a
+build writes itself: those in the directories of publications whose recipes
+ran (their outputs, logs and other byproducts), and the files that are new
+after it. Any other file saved while a build runs (a page, say) is rebuilt
+once the build is done; one in a recipe's directory, though, is taken for the
+build's, and is rebuilt only when it is next saved.
+With ``--current-time``, every build is for that time; otherwise, each is for
+the time it runs.
 
 
 ``automata archive``

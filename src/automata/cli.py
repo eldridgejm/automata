@@ -593,7 +593,9 @@ def _print_dry_run(result: PublishResult) -> None:
 
 @_command()
 def serve(
-    port: int = typer.Option(8000, "--port", "-p", help="The port to serve on."),
+    port: int = typer.Option(
+        8000, "--port", "-p", min=0, max=65535, help="The port to serve on."
+    ),
     open_browser: bool = typer.Option(
         True, "--open/--no-open", help="Open the site in a browser (the default)."
     ),

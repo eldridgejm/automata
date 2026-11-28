@@ -2,7 +2,9 @@
 server."""
 
 import datetime
+import http.client
 import json
+import os
 import socket
 import threading
 import urllib.error
@@ -94,6 +96,29 @@ def test_a_snapshot_skips_ignored_directories(tmp_path):
     (project / "past-2024" / "old.md").write_text("x")
 
     files = snapshot(project, exclude=[], ignore=["_previous", "past-*"])
+
+    assert set(files) == {project / "automata.yaml", project / "content" / "index.md"}
+
+
+def test_a_snapshot_skips_a_symlink_loop(tmp_path):
+    # given: a project with a symlink that points to itself
+    (tmp_path / "notes.md").write_text("x")
+    os.symlink("loop", tmp_path / "loop")
+
+    # when
+    files = snapshot(tmp_path, exclude=[])
+
+    # then: it is skipped, rather than stopping the watcher
+    assert set(files) == {tmp_path / "notes.md"}
+
+
+@pytest.mark.parametrize("directory", ["venv", "node_modules", "lib/__pycache__"])
+def test_a_snapshot_always_skips_tools_directories(tmp_path, directory):
+    project = _project(tmp_path)
+    (project / directory).mkdir(parents=True)
+    (project / directory / "module.py").write_text("x")
+
+    files = snapshot(project, exclude=[])
 
     assert set(files) == {project / "automata.yaml", project / "content" / "index.md"}
 
@@ -217,6 +242,107 @@ def test_files_written_by_the_build_itself_are_not_changes(tmp_path):
     assert not rebuilder.poll()
 
 
+def test_a_page_saved_during_a_build_is_rebuilt(tmp_path):
+    # given: a project, and a load whose build is interrupted by the user
+    # saving the home page (once, after the page has been rendered)
+    project = _project(tmp_path)
+    page = project / "content" / "index.md"
+    page.write_text("# Version one\n")
+    saved = []
+
+    def load() -> Automata:
+        loaded = Automata(project)
+
+        def save(args):
+            if not saved:
+                page.write_text("# Version two\n")
+                saved.append(True)
+
+        loaded.hooks.on_render_post.register()(save)
+        return loaded
+
+    rebuilder, _, _ = _rebuilder(project, load)
+    rebuilder.build()
+
+    # when: the watcher next polls
+    rebuilt = rebuilder.poll()
+
+    # then: the saved page is rebuilt
+    assert rebuilt
+    assert "Version two" in _index(project)
+
+
+def _with_recipe(project: Path, directory: Path, recipe: str) -> Path:
+    """Add a publication in *directory* (under *project*) whose notes.txt is
+    built by *recipe*."""
+    directory.mkdir(parents=True)
+    (directory / "publication.yaml").write_text(
+        f"artifacts:\n  notes.txt:\n    recipe: {recipe}\n"
+    )
+    return directory
+
+
+def test_what_recipes_write_beside_their_outputs_is_not_a_change(tmp_path):
+    # given: a recipe that rewrites a log (as LaTeX does) on every run, built
+    # once already
+    project = _project(tmp_path)
+    _with_recipe(
+        project, project / "notes", "date +%s%N > build.log; echo hi > notes.txt"
+    )
+    rebuilder, _, _ = _rebuilder(project)
+    rebuilder.build()
+
+    # when: it is built again
+    rebuilder.build()
+
+    # then: the log it rewrote isn't taken for a change
+    assert not rebuilder.poll()
+
+
+def test_a_changed_material_under_the_content_directory_is_rebuilt(tmp_path):
+    # given: a project with a publication under the content directory, built
+    # (without cleaning the build directory, which then holds a copy of its
+    # publication.yaml, and so can't be cleaned)
+    project = _project(tmp_path)
+    config = project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "website:\n", "website:\n  clean_build_directory: false\n"
+        )
+    )
+    demo = _with_recipe(
+        project, project / "content" / "demos", "cp source.txt notes.txt"
+    )
+    (demo / "source.txt").write_text("version one\n")
+    rebuilder, _, _ = _rebuilder(project)
+    rebuilder.build()
+
+    # when: its recipe's source changes
+    (demo / "source.txt").write_text("version two\n")
+    rebuilder.poll()
+
+    # then: the recipe runs again, as `automata build` would run it
+    exported = next((project / "_build").rglob("notes.txt"))
+    assert exported.read_text() == "version two\n"
+
+
+def test_a_changed_ignore_applies_to_the_next_poll(tmp_path):
+    # given: a built project, whose ignore then gains a directory
+    project = _project(tmp_path)
+    (project / "scratch").mkdir()
+    rebuilder, _, _ = _rebuilder(project)
+    rebuilder.build()
+    config = project / "automata.yaml"
+    config.write_text(config.read_text() + "ignore: [scratch]\n")
+    assert rebuilder.poll()
+
+    # when: a file in that directory changes
+    (project / "scratch" / "notes.txt").write_text("x")
+
+    # then: it is not watched
+    assert not rebuilder.poll()
+
+
 def test_a_failed_build_is_reported_and_cleared_by_the_next(tmp_path):
     project = _project(tmp_path)
     rebuilder, live, messages = _rebuilder(project)
@@ -317,6 +443,64 @@ def test_the_events_say_the_builds_version_and_error(serve):
 
     assert first == {"version": 1, "error": None}
     assert second == {"version": 2, "error": "It broke."}
+
+
+def _request(build: Path, base_path: str, method: str, path: str):
+    """The (status, Location) of a *method* request for *path* to a server for
+    *build* under *base_path* (on a free port, shut down afterwards)."""
+    server = make_server(build, base_path, LiveReload(), 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", server.server_address[1], timeout=5
+        )
+        connection.request(method, path)
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        return response.status, response.getheader("Location")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_serve_answers_head_under_the_base_path(tmp_path):
+    # given: a built page, served under /course/
+    (tmp_path / "index.html").write_text("<body>hi</body>")
+
+    # when / then: HEAD finds what GET finds
+    assert _request(tmp_path, "/course/", "GET", "/course/index.html")[0] == 200
+    assert _request(tmp_path, "/course/", "HEAD", "/course/index.html")[0] == 200
+    assert _request(tmp_path, "/course/", "HEAD", "/course/")[0] == 200
+
+
+@pytest.mark.parametrize(
+    "base_path, requested",
+    [("/my course/", "/my%20course/index.html"), ("/café/", "/caf%C3%A9/index.html")],
+)
+def test_serve_serves_under_a_base_path_with_spaces_or_unicode(
+    tmp_path, base_path, requested
+):
+    # given: a built page, served under a base path a browser percent-encodes
+    (tmp_path / "index.html").write_text("<body>hi</body>")
+
+    # when / then
+    assert _request(tmp_path, base_path, "GET", requested)[0] == 200
+
+
+def test_serve_serves_files_with_encoded_names(tmp_path):
+    (tmp_path / "my notes.txt").write_text("hi")
+
+    assert _request(tmp_path, "/course/", "GET", "/course/my%20notes.txt")[0] == 200
+
+
+def test_serve_redirects_the_base_path_without_its_slash(tmp_path):
+    # given: a built site, served under /course/
+    (tmp_path / "index.html").write_text("<body>hi</body>")
+
+    # when / then: /course redirects to /course/, as / does
+    assert _request(tmp_path, "/course/", "GET", "/course") == (302, "/course/")
+    assert _request(tmp_path, "/my course/", "GET", "/") == (302, "/my%20course/")
 
 
 def _next_event(response):

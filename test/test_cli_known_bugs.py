@@ -7,18 +7,15 @@ network or a real remote, and servers listen on port 0 and are shut down.
 """
 
 import datetime
-import http.client
 import json
 import os
 import subprocess
-import threading
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from automata import Automata
-from automata._serve import LiveReload, Rebuilder, make_server, snapshot
 from automata.cli import app
 from automata.exceptions import Error
 from automata.publish import Change, _git, _rsync
@@ -94,25 +91,6 @@ class _Recorder:
     def __call__(self, cmd, **kwargs):
         self.commands.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, self.stdout, "")
-
-
-def _request(build: Path, base_path: str, method: str, path: str):
-    """The (status, Location) of a *method* request for *path* to a server for
-    *build* under *base_path* (on a free port, shut down afterwards)."""
-    server = make_server(build, base_path, LiveReload(), 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        connection = http.client.HTTPConnection(
-            "127.0.0.1", server.server_address[1], timeout=5
-        )
-        connection.request(method, path)
-        response = connection.getresponse()
-        response.read()
-        connection.close()
-        return response.status, response.getheader("Location")
-    finally:
-        server.shutdown()
-        server.server_close()
 
 
 @pytest.mark.xfail(
@@ -198,47 +176,6 @@ def test_a_token_in_the_url_is_not_printed_in_errors(tmp_path, monkeypatch):
     # then: the error says where, but not the token
     assert "127.0.0.1" in str(excinfo.value)
     assert "ghp_SECRET123" not in str(excinfo.value)
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: serve never rebuilds a file saved during a build"
-)
-def test_a_page_saved_during_a_build_is_rebuilt(tmp_path):
-    # given: a project, and a load whose build is interrupted by the user
-    # saving the home page (once, after the page has been rendered)
-    project = _write_project(tmp_path / "project")
-    page = project / "content" / "index.md"
-    page.write_text("# Version one\n")
-    saved = []
-
-    def load() -> Automata:
-        loaded = Automata(project)
-
-        def save(args):
-            if not saved:
-                page.write_text("# Version two\n")
-                saved.append(True)
-
-        loaded.hooks.on_render_post.register()(save)
-        return loaded
-
-    rebuilder = Rebuilder(
-        load,
-        root=project,
-        content_dir=project / "content",
-        build_dir=project / "_build",
-        live=LiveReload(),
-        current_time=NOW,
-        echo=lambda message: None,
-    )
-    rebuilder.build()
-
-    # when: the watcher next polls
-    rebuilt = rebuilder.poll()
-
-    # then: the saved page is rebuilt
-    assert rebuilt
-    assert "Version two" in (project / "_build" / "index.html").read_text()
 
 
 @pytest.mark.xfail(
@@ -353,81 +290,6 @@ def test_a_git_repository_inside_the_build_is_published_as_files(tmp_path, monke
     assert changes == [Change("added", "demo/page.html"), Change("added", "index.html")]
 
 
-@pytest.mark.xfail(
-    strict=True, reason="bug: a symlink loop in the project crashes serve's watcher"
-)
-def test_a_snapshot_skips_a_symlink_loop(tmp_path):
-    # given: a project with a symlink that points to itself
-    (tmp_path / "notes.md").write_text("x")
-    os.symlink("loop", tmp_path / "loop")
-
-    # when
-    files = snapshot(tmp_path, exclude=[])
-
-    # then: it is skipped, rather than stopping the watcher
-    assert set(files) == {tmp_path / "notes.md"}
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: serve answers HEAD 404 under a base path (only GET is mapped)",
-)
-def test_serve_answers_head_under_the_base_path(tmp_path):
-    # given: a built page, served under /course/
-    (tmp_path / "index.html").write_text("<body>hi</body>")
-
-    # when / then: HEAD finds what GET finds
-    assert _request(tmp_path, "/course/", "GET", "/course/index.html")[0] == 200
-    assert _request(tmp_path, "/course/", "HEAD", "/course/index.html")[0] == 200
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: serve compares the base path with the percent-encoded request path",
-)
-@pytest.mark.parametrize(
-    "base_path, requested",
-    [("/my course/", "/my%20course/index.html"), ("/café/", "/caf%C3%A9/index.html")],
-)
-def test_serve_serves_under_a_base_path_with_spaces_or_unicode(
-    tmp_path, base_path, requested
-):
-    # given: a built page, served under a base path a browser percent-encodes
-    (tmp_path / "index.html").write_text("<body>hi</body>")
-
-    # when / then
-    assert _request(tmp_path, base_path, "GET", requested)[0] == 200
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: serve 404s the base path without its trailing slash"
-)
-def test_serve_redirects_the_base_path_without_its_slash(tmp_path):
-    # given: a built site, served under /course/
-    (tmp_path / "index.html").write_text("<body>hi</body>")
-
-    # when / then: /course redirects to /course/, as / does
-    assert _request(tmp_path, "/course/", "GET", "/course") == (302, "/course/")
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: serve --port outside 0-65535 is an OverflowError traceback",
-)
-@pytest.mark.parametrize("port", ["70000", "-1"])
-def test_serve_with_an_impossible_port_is_a_clear_error(tmp_path, monkeypatch, port):
-    # given: a project
-    _write_project(tmp_path)
-    monkeypatch.chdir(tmp_path)
-
-    # when
-    result = runner.invoke(app, ["serve", "--no-open", f"--port={port}"])
-
-    # then: a usage error or an automata Error, not a crash
-    assert result.exit_code in (1, 2)
-    assert result.exception is None or isinstance(result.exception, SystemExit)
-
-
 @pytest.mark.integration
 @pytest.mark.xfail(
     strict=True, reason="bug: a numeric git branch or message is a raw TypeError"
@@ -495,36 +357,3 @@ def test_a_dangling_symlink_in_the_build_is_a_clear_error(tmp_path, monkeypatch)
     except Error:
         return
     assert "index.html" in _branch_files(remote, "site")
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: serve only re-renders when a material in content changes",
-)
-def test_a_changed_material_under_the_content_directory_is_rebuilt(tmp_path):
-    # given: a project with a publication under the content directory, built
-    project = _write_project(tmp_path / "project")
-    demo = project / "content" / "demos"
-    demo.mkdir()
-    (demo / "source.txt").write_text("version one\n")
-    (demo / "publication.yaml").write_text(
-        "artifacts:\n  out.txt:\n    recipe: cp source.txt out.txt\n"
-    )
-    rebuilder = Rebuilder(
-        lambda: Automata(project),
-        root=project,
-        content_dir=project / "content",
-        build_dir=project / "_build",
-        live=LiveReload(),
-        current_time=NOW,
-        echo=lambda message: None,
-    )
-    rebuilder.build()
-
-    # when: its recipe's source changes
-    (demo / "source.txt").write_text("version two\n")
-    rebuilder.poll()
-
-    # then: the recipe runs again, as `automata build` would run it
-    exported = next((project / "_build").rglob("out.txt"))
-    assert exported.read_text() == "version two\n"

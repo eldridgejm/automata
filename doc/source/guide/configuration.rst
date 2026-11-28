@@ -179,7 +179,9 @@ serve`` doesn't watch them either. Optional; by default, nothing is ignored.
       - notes/drafts       # only notes/drafts, not drafts elsewhere
 
 Directories whose names start with a dot (such as ``.git``) and the build
-directory are always skipped, without being listed.
+directory are always skipped, without being listed. ``automata serve`` also
+never watches directories named ``venv``, ``node_modules`` or
+``__pycache__``, wherever they are.
 
 
 ``build``
