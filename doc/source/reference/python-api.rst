@@ -31,6 +31,11 @@ The primary interface is the ``Automata`` class.
 
         The parsed :class:`Config` object.
 
+    .. attribute:: timezone
+
+        The course's time zone (``course.timezone``), a
+        ``zoneinfo.ZoneInfo``. The methods read and compare times in it.
+
     .. attribute:: theme
 
         The theme :class:`Extension`, loaded from ``website.theme``.
@@ -51,6 +56,12 @@ The primary interface is the ``Automata`` class.
         the extensions add in their ``publishers``, which override them (see
         :doc:`/guide/deployment`). A program or test can add to it before
         calling :meth:`publish`.
+
+    .. method:: course_time(when=None)
+
+        *when* (by default, now) as a naive time in the course's time zone. A
+        time without an offset is taken to be in it already; one with an
+        offset is converted to it.
 
     .. classmethod:: init(path=None)
 
@@ -73,7 +84,7 @@ The primary interface is the ``Automata`` class.
             (an ``automata.yaml`` is found in a parent directory). Nothing is
             written.
 
-    .. method:: build(current_time=None)
+    .. method:: build(current_time=None, verbose=False)
 
         Run the full pipeline: clean the build directory (if
         ``website.clean_build_directory`` is true), discover, build materials,
@@ -82,6 +93,9 @@ The primary interface is the ``Automata`` class.
         :param current_time: Override the current time. If ``None``, uses
             ``datetime.now()``.
         :type current_time: datetime or None
+        :param verbose: Send the recipes' output to the terminal as they run,
+            rather than capturing it (and showing it only if a recipe fails).
+        :type verbose: bool
 
     .. method:: clean()
 
@@ -89,8 +103,12 @@ The primary interface is the ``Automata`` class.
         with a dot. Does nothing if the build directory does not exist.
 
         :raises automata.exceptions.Error: If the build directory is or
-            contains the project or content directory, lies inside the content
-            directory, or contains an ``automata.yaml`` file.
+            contains the project or content directory; lies outside the
+            project or inside the content directory; contains an
+            ``automata.yaml`` file or course materials (a ``collection.yaml``
+            or ``publication.yaml``, other than the copies that
+            :meth:`export_materials` wrote); or is, contains, or lies inside a
+            directory extension. Nothing is deleted.
 
     .. method:: serve(port=8000, current_time=None, verbose=False, echo=print, open_browser=True, jobs=None)
 
@@ -102,13 +120,20 @@ The primary interface is the ``Automata`` class.
 
         :raises automata.exceptions.Error: If the port is in use.
 
-    .. method:: publish(target=None, *, dry_run=False, current_time=None, verbose=False)
+    .. method:: publish(target=None, *, dry_run=False, current_time=None, verbose=False, on_published=None)
 
         Check the target and strategy names, run :meth:`build`, then deploy to
         the configured targets (all of them, in order, if *target* is
         ``None``). See :doc:`/guide/deployment`. With ``dry_run=True``,
         nothing is published: it says what publishing would change (see
         ``automata publish --dry-run``), and the publish hooks aren't fired.
+
+        *on_published*, if given, is called with each target's
+        ``PublishResult`` as soon as that target is done, so that it can be
+        reported before the next target, which may fail. An error from a
+        target's strategy starts with the target's name
+        (``Publish target "name": ...``); the targets before it were published
+        to, and those after it aren't.
 
         :returns: For each target, in order, an
             ``automata.publish.PublishResult``, with the ``target``, its
@@ -127,10 +152,15 @@ The primary interface is the ``Automata`` class.
     .. method:: discover()
 
         Discover materials: the ``collection.yaml`` and ``publication.yaml``
-        files under the project directory.
+        files under the project directory. The build and content directories,
+        directories whose names start with a dot, and those matched by
+        ``ignore`` are skipped.
 
         :returns: The discovered materials universe.
         :rtype: Universe[UnbuiltArtifact]
+        :raises automata.materials.exceptions.DiscoveryError: If the materials
+            are invalid, or a ``collection.yaml`` or ``publication.yaml`` is in
+            the content directory.
 
     .. method:: build_materials(universe, current_time=None, **kwargs)
 
@@ -142,8 +172,9 @@ The primary interface is the ``Automata`` class.
             ``datetime.now()``.
         :type current_time: datetime or None
         :param kwargs: Additional arguments passed to ``materials.build()``
-            (e.g., ``ignore_release_time=True``, ``ignore_ready=True``, or
-            ``jobs``, how many recipes run at once, which defaults to
+            (e.g., ``ignore_release_time=True``, ``ignore_ready=True``,
+            ``verbose=True``, or ``jobs``, how many recipes run at once, which
+            defaults to
             ``config.build.jobs``: set that to change it for every method
             that builds the materials).
         :returns: The built materials universe.
@@ -179,12 +210,17 @@ The primary interface is the ``Automata`` class.
         :param all_artifacts: Include the artifacts not released yet, or not
             ready.
         :type all_artifacts: bool
+        :param current_time: Override the current time.
+        :type current_time: datetime or None
+        :param verbose: Send the recipes' output to the terminal as they run.
+        :type verbose: bool
         :returns: The zip file or directory written.
         :rtype: Path
         :raises automata.exceptions.Error: If *path* is a directory that isn't
             empty and wasn't written by automata (it has no
-            ``materials.json``), is a file but not a ``.zip``, or is or
-            contains the project directory.
+            ``materials.json``), is a file but not a ``.zip``, is a ``.zip``
+            that is a directory, runs through a file, or is or contains the
+            project directory. This is checked before anything is built.
 
     .. method:: load_exported_materials()
 
@@ -197,7 +233,7 @@ The primary interface is the ``Automata`` class.
         :returns: The exported materials universe.
         :rtype: Universe[ExportedArtifact]
         :raises automata.exceptions.Error: If ``materials.json`` does not exist
-            (for example, after :meth:`clean_build_directory`) or does not
+            (for example, after :meth:`clean`) or does not
             contain a universe.
 
     .. method:: render_website(materials, current_time=None)
@@ -223,6 +259,8 @@ The primary interface is the ``Automata`` class.
             each state, and the next releases; ``status.to_dict()`` gives it as
             JSON-ready data.
         :rtype: Status
+        :raises automata.exceptions.Error: If the materials can't be
+            discovered.
 
     .. method:: calendar(categories=None, keys=None, start=None, end=None, week_start="sunday", all_weeks=False, highlight_today=True, current_time=None)
 
@@ -246,10 +284,13 @@ The primary interface is the ``Automata`` class.
         :returns: The weeks, each day with its entries.
             ``calendar.rich_table()`` renders it for the terminal,
             ``calendar.to_html()`` as an HTML page (or, with
-            ``standalone=False``, a fragment to embed), and
+            ``standalone=False``, a fragment to embed),
+            ``calendar.to_ics()`` as an iCalendar file, and
             ``calendar.write_pdf(path)`` as a PDF; ``calendar.to_dict()`` gives
             it as JSON-ready data.
         :rtype: Calendar
+        :raises automata.exceptions.Error: If the ``calendar`` section is
+            missing or invalid, or the materials can't be discovered.
 
     .. method:: check(current_time=None)
 
@@ -346,7 +387,8 @@ Example: custom hooks
     :param config: Optional configuration dictionary.
     :param schema: Optional smartconfig schema for validating config.
     :param commands: CLI commands, by name (see :ref:`extension-commands`).
-    :param help: The help of the extension's group of commands.
+    :param help: The help of the extension's group of commands (by default,
+        it names the extension).
 
 .. function:: website_inputs(extensions)
 
@@ -391,11 +433,12 @@ Example: custom hooks
 
     from automata.config import load_extensions
 
-.. function:: load_extensions(config, cwd)
+.. function:: load_extensions(config, cwd, source_map=None)
 
     Load the theme (from ``website.theme``) and the extensions (from
     ``extensions``) named in a :class:`Config`. Relative paths are resolved
-    against *cwd*.
+    against *cwd*. *source_map*, the source map of ``automata.yaml``, gives
+    the line of an error in an extension's configuration.
 
     :returns: ``(theme, extensions)``, where *extensions* is a list in the
         order listed.
@@ -411,7 +454,7 @@ Example: custom hooks
 
     from automata.website import render
 
-.. function:: render(build_directory, materials_directory, pages=None, static_content=None, vars=None, current_time=None, render_markdown=..., hooks=None, base_path="/", materials_directory_name="materials", element_configs=None, theme=None, extensions=(), materials=None)
+.. function:: render(build_directory, materials_directory, pages=None, static_content=None, vars=None, course=None, current_time=None, render_markdown=..., hooks=None, base_path="/", materials_directory_name="materials", element_configs=None, config_source_map=None, theme=None, extensions=(), materials=None, element_configs_resolved=False)
 
     Render a static website from exported materials. Most users should call
     :meth:`Automata.render_website` instead.
@@ -427,6 +470,13 @@ Example: custom hooks
     :param materials: The exported materials to render with. If omitted,
         ``materials.json`` is read from *materials_directory*. The given
         universe is not modified.
+    :param element_configs: The elements' configurations, by element name
+        (``website.elements``): an element called without a configuration
+        uses its entry here.
+    :param element_configs_resolved: Whether *element_configs* are already
+        resolved against their elements' schemas, as :class:`Automata`
+        resolves ``website.elements`` when it reads ``automata.yaml``. If
+        false (the default), each is resolved when its element is called.
 
 
 ``Element``
@@ -481,6 +531,17 @@ Example: custom hooks
 Materials types
 ---------------
 
+.. code-block:: python
+
+    from automata.materials import (
+        BuiltArtifact,
+        Collection,
+        ExportedArtifact,
+        Publication,
+        UnbuiltArtifact,
+        Universe,
+    )
+
 .. class:: Universe(collections)
 
     The top-level container holding all collections.
@@ -488,7 +549,7 @@ Materials types
     :param collections: A dictionary mapping collection names to Collection
         objects.
 
-.. class:: Collection(publication_schema, publications)
+.. class:: Collection(publication_schema, publications, templates=None)
 
     A group of related publications.
 
