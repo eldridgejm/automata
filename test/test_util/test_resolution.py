@@ -7,12 +7,15 @@ import smartconfig
 import smartconfig.exceptions
 
 from automata.util.resolution import (
+    ConfigError,
     TemplateError,
     date_or_datetime,
     describe_config_error,
     evaluate_template,
+    located,
     resolve,
 )
+from automata.util.yaml import parse_yaml_with_source_map
 
 # date phrases in date and datetime fields
 # ============================================================================
@@ -123,6 +126,145 @@ def test_config_errors_without_a_line_give_file_keypath_and_reason(tmp_path):
     )
 
     assert message == f"{tmp_path / 'a.yaml'}: website: Expected a dict."
+
+
+# ConfigError and located ============================================================
+
+_YAML = """\
+website:
+  theme:
+    use: plain
+    config:
+      color: red
+"""
+
+
+def _raise(error):
+    raise error
+
+
+def test_an_unlocated_config_error_is_its_keypath_and_reason():
+    error = ConfigError("Expected a color.", ("color",))
+
+    assert str(error) == "color: Expected a color."
+    assert error.reason == "Expected a color."
+    assert error.keypath == ("color",)
+
+
+def test_located_adds_the_prefix_and_the_file_and_line_from_the_source_map(tmp_path):
+    _, source_map = parse_yaml_with_source_map(_YAML)
+    file = tmp_path / "automata.yaml"
+
+    with pytest.raises(ConfigError) as excinfo:
+        with located(file, ("website", "theme", "config"), source_map):
+            _raise(ConfigError("Expected a color.", ("color",)))
+
+    assert str(excinfo.value) == (
+        f"{file}:5: website.theme.config.color: Expected a color."
+    )
+    assert excinfo.value.keypath == ("website", "theme", "config", "color")
+    assert excinfo.value.file == file
+    assert excinfo.value.line == 5
+
+
+def test_located_finds_the_line_in_an_included_file(tmp_path):
+    _, source_map = parse_yaml_with_source_map("calendar:\n  __include__: c.yaml\n")
+    _, included = parse_yaml_with_source_map(
+        "events:\n  exams: {}\n", source=tmp_path / "c.yaml"
+    )
+    source_map.add_include(("calendar",), included)
+
+    with pytest.raises(ConfigError) as excinfo:
+        with located(tmp_path / "automata.yaml", ("calendar",), source_map):
+            _raise(ConfigError("Expected events.", ("events", "exams")))
+
+    assert str(excinfo.value) == (
+        f"{tmp_path / 'c.yaml'}:2: calendar.events.exams: Expected events."
+    )
+
+
+def test_located_without_a_source_map_gives_the_file_alone(tmp_path):
+    with pytest.raises(ConfigError) as excinfo:
+        with located(tmp_path / "a.yaml", ("calendar",)):
+            _raise(ConfigError("Expected events.", ("events",)))
+
+    assert (
+        str(excinfo.value)
+        == f"{tmp_path / 'a.yaml'}: calendar.events: Expected events."
+    )
+
+
+def test_located_without_a_file_gives_the_keypath_alone():
+    with pytest.raises(ConfigError) as excinfo:
+        with located(prefix=("columns",)):
+            _raise(ConfigError("Expected a list.", ("0",)))
+
+    assert str(excinfo.value) == "columns.0: Expected a list."
+
+
+def test_an_error_from_the_root_is_not_prefixed(tmp_path):
+    # a template's error already has its keypath from the top of the file
+    _, source_map = parse_yaml_with_source_map(_YAML)
+
+    with pytest.raises(ConfigError) as excinfo:
+        with located(tmp_path / "a.yaml", ("website",), source_map):
+            _raise(
+                ConfigError("Undefined.", ("website", "theme", "use"), from_root=True)
+            )
+
+    assert str(excinfo.value) == (
+        f"{tmp_path / 'a.yaml'}:3: website.theme.use: Undefined."
+    )
+
+
+def test_an_error_is_located_once_by_the_innermost_located(tmp_path):
+    with pytest.raises(ConfigError) as excinfo:
+        with located(tmp_path / "outer.yaml", ("outer",)):
+            with located(tmp_path / "inner.yaml", ("inner",)):
+                _raise(ConfigError("Wrong.", ("key",)))
+
+    assert str(excinfo.value) == f"{tmp_path / 'inner.yaml'}: inner.key: Wrong."
+
+
+def test_an_error_raised_with_its_file_is_already_located(tmp_path):
+    error = ConfigError("Wrong.", file=tmp_path / "a.yaml", line=3)
+
+    with pytest.raises(ConfigError) as excinfo:
+        with located(tmp_path / "other.yaml", ("prefix",)):
+            _raise(error)
+
+    assert str(excinfo.value) == f"{tmp_path / 'a.yaml'}:3: Wrong."
+
+
+def test_located_keeps_the_type_of_the_error(tmp_path):
+    class SpecificError(ConfigError):
+        pass
+
+    with pytest.raises(SpecificError):
+        with located(tmp_path / "a.yaml"):
+            _raise(SpecificError("Wrong."))
+
+
+def test_located_leaves_other_errors_alone(tmp_path):
+    with pytest.raises(ValueError, match="^boom$"):
+        with located(tmp_path / "a.yaml", ("prefix",)):
+            _raise(ValueError("boom"))
+
+
+def test_a_location_gives_full_keypaths_and_their_lines(tmp_path):
+    # for reasons that depend on where the value is (explain's "line N")
+    _, source_map = parse_yaml_with_source_map(_YAML)
+    location = located(tmp_path / "a.yaml", ("website", "theme"), source_map)
+
+    assert location.keypath(("config", "color")) == (
+        "website",
+        "theme",
+        "config",
+        "color",
+    )
+    assert location.keypath(("website",), from_root=True) == ("website",)
+    assert location.line_of(("website", "theme", "config")) == 4
+    assert located(tmp_path / "a.yaml").line_of(("website",)) is None
 
 
 # datetimes need a time ================================================================

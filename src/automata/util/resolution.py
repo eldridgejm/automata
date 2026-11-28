@@ -99,6 +99,143 @@ def describe_config_error(
     return ": ".join(parts)
 
 
+class ConfigError(Error):
+    """A configured value is wrong.
+
+    It is raised where the value is read, with its keypath relative to what
+    that code reads (e.g. an extension's configuration), and located by the
+    :func:`located` around it, which knows where that is written: it adds the
+    keypath's prefix, and the file and line. Its string is then
+    ``FILE:LINE: KEYPATH: REASON`` (see :func:`describe_config_error`).
+
+    Parameters
+    ----------
+    reason : str
+        What is wrong, without where.
+    keypath : Sequence[Any]
+        The value's keypath, relative to what the raising code reads.
+    from_root : bool
+        Whether *keypath* is already from the top of the file, so that
+        :func:`located` adds no prefix (a template's error is: the template
+        knows where it was written).
+    file, line : optional
+        Where the value is, for an error raised already located (an outer
+        :func:`located` then leaves it alone).
+
+    Attributes
+    ----------
+    reason, keypath, file, line
+        As above; once located, *keypath* is from the top of *file*.
+
+    """
+
+    def __init__(
+        self,
+        reason: str,
+        keypath: typing.Sequence[typing.Any] = (),
+        *,
+        from_root: bool = False,
+        file: str | Path | Traversable | None = None,
+        line: int | None = None,
+    ):
+        super().__init__(reason)
+        self.reason = reason
+        self.keypath = tuple(keypath)
+        self.from_root = from_root
+        self.file = file
+        self.line = line
+        self.located = file is not None
+
+    def __str__(self) -> str:
+        return describe_config_error(
+            self.reason, self.keypath, file=self.file, line=self.line
+        )
+
+
+class Location:
+    """Where configuration read by some code is written: what :func:`located`
+    returns.
+
+    Used as a context manager, it locates each :class:`ConfigError` raised in
+    its block that isn't located yet, and re-raises it (the same exception, so
+    of the same type). Its methods are for code whose reason itself depends on
+    where the value is (as :func:`explain`'s does).
+    """
+
+    def __init__(
+        self,
+        file: str | Path | Traversable | None,
+        prefix: typing.Sequence[typing.Any],
+        source_map: SourceMap | None,
+    ):
+        self.file = file
+        self.prefix = tuple(prefix)
+        self.source_map = source_map
+
+    def keypath(
+        self, keypath: typing.Sequence[typing.Any], from_root: bool = False
+    ) -> tuple:
+        """The full keypath of *keypath* (relative, unless *from_root*)."""
+        return tuple(keypath) if from_root else (*self.prefix, *keypath)
+
+    def line_of(self, keypath: typing.Sequence[typing.Any]) -> int | None:
+        """The line of the full *keypath*, if there is a source map."""
+        if self.source_map is None:
+            return None
+        return self.source_map.locate(keypath)[1]
+
+    def __enter__(self) -> "Location":
+        return self
+
+    def __exit__(self, type_: typing.Any, error: typing.Any, traceback: typing.Any):
+        if isinstance(error, ConfigError) and not error.located:
+            error.keypath = self.keypath(error.keypath, error.from_root)
+            file, line = self.file, None
+            if self.source_map is not None:
+                located_file, line = self.source_map.locate(error.keypath)
+                file = located_file or file
+            error.file, error.line, error.located = file, line, True
+        # the error, if any, is re-raised
+        return False
+
+
+def located(
+    file: str | Path | Traversable | None = None,
+    prefix: typing.Sequence[typing.Any] = (),
+    source_map: SourceMap | None = None,
+) -> Location:
+    """Locate the configuration errors raised in a ``with`` block.
+
+    The code in the block reads configuration written at *prefix* in *file*,
+    and raises :class:`ConfigError` with keypaths relative to it. Each is
+    re-raised with its full keypath, and the file and line of that keypath
+    from *source_map* (following includes), or *file* if it has none::
+
+        with located(path, ("website", "theme", "config"), source_map):
+            ...  # raise ConfigError("Expected a color.", ("color",))
+
+    An error already located (by a ``located`` inside, or raised with its
+    file) is left alone.
+
+    Parameters
+    ----------
+    file : str | Path | Traversable | None
+        The file the configuration is in (also the one named when
+        *source_map* doesn't know the keypath's file), if any.
+    prefix : Sequence[Any]
+        The keypath, in *file*, of what the block reads.
+    source_map : SourceMap | None
+        The source map of *file*, for the line.
+
+    Returns
+    -------
+    Location
+        The context manager.
+
+    """
+    return Location(file, prefix, source_map)
+
+
 # smartconfig's reasons for template errors speak of the {"__template__": ...}
 # form, and its undefined names don't know what automata defers; files are
 # written in YAML, with !template, so automata says it in those terms

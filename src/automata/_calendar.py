@@ -52,12 +52,13 @@ from .config import course_week_number
 from .exceptions import Error
 from .materials import Universe
 from .util.resolution import (
+    ConfigError,
     TemplateError,
     current_timezone,
     date_or_datetime,
-    describe_config_error,
     evaluate_template,
     local_time,
+    located,
 )
 from .util.yaml import SourceMap
 
@@ -382,79 +383,51 @@ def _describe(value: Any) -> str:
     return f"a {type(value).__name__}"
 
 
-class _ConfigErrors:
-    """Errors in the calendar configuration, located in automata.yaml."""
-
-    def __init__(self, config_path: Path, source_map: SourceMap | None):
-        self.config_path = config_path
-        self.source_map = source_map
-
-    def __call__(self, reason: str, *keypath: Any) -> Error:
-        return self.at(reason, ("calendar", *keypath))
-
-    # a template's error already has its full keypath, where it was written in
-    # automata.yaml, so it is located without the "calendar" prefix
-    def at(self, reason: str, keypath: Sequence[Any]) -> Error:
-        """The error *reason* at the full *keypath* (from the top of
-        automata.yaml)."""
-        return Error(
-            describe_config_error(
-                reason, keypath, file=self.config_path, source_map=self.source_map
-            )
-        )
-
-
-def _check_color(color: Any, error: _ConfigErrors, *keypath: Any) -> None:
+def _check_color(color: Any, *keypath: Any) -> None:
     if color is not None and not (
         isinstance(color, str)
         and len(color) == 7
         and color.startswith("#")
         and all(c in "0123456789abcdefABCDEF" for c in color[1:])
     ):
-        raise error(
+        raise ConfigError(
             f'Expected a color like "#4e79a7", but got {_describe(color)}.',
-            *keypath,
-            "color",
+            (*keypath, "color"),
         )
 
 
-def _check_config(config: Mapping[str, Any], error: _ConfigErrors) -> None:
+def _check_config(config: Mapping[str, Any]) -> None:
     """Check what the calendar configuration's schema can't: that it shows
     something, its colors, and that no name is both a collection and an event
     group."""
     # (the shape is checked by the schema when automata.yaml is read)
     if not config["collections"] and not config["events"]:
-        raise error(
+        raise ConfigError(
             'The calendar has no "collections" (whose metadata dates to show) and '
             'no "events" (dates of their own).'
         )
     for name, entry in config["collections"].items():
         if not entry["dates"]:
-            raise error(
+            raise ConfigError(
                 "Expected a mapping of metadata keys (whose dates to show) to "
                 f"labels, but got {_describe(entry['dates'])}.",
-                "collections",
-                name,
-                "dates",
+                ("collections", name, "dates"),
             )
-        _check_color(entry["color"], error, "collections", name)
+        _check_color(entry["color"], "collections", name)
     for name, group in config["events"].items():
         if name in config["collections"]:
-            raise error(
+            raise ConfigError(
                 "The calendar has both a collection and an event group named "
                 f'"{name}".',
-                "events",
-                name,
+                ("events", name),
             )
         if not group["dates"]:
-            raise error(
+            raise ConfigError(
                 'Expected a list of events, each with a "label" and a "date", but '
                 f"got {_describe(group['dates'])}.",
-                "events",
-                name,
-                "dates",
+                ("events", name, "dates"),
             )
-        _check_color(group["color"], error, "events", name)
+        _check_color(group["color"], "events", name)
 
 
 def make_calendar(
@@ -518,7 +491,6 @@ def make_calendar(
     """
     if week_start not in WEEK_STARTS:
         raise Error(f'Weeks can start on "sunday" or "monday", not "{week_start}".')
-    error = _ConfigErrors(config_path, source_map)
     if not config:
         raise Error(
             f'{config_path} has no "calendar" section, which names the dates to '
@@ -527,117 +499,121 @@ def make_calendar(
             f'like "hw01 due") and its release date (labeled by the template), '
             f"and the midterm."
         )
-    _check_config(config, error)
-    collections_config = config["collections"]
-    events_config = config["events"]
+    # the errors in the configuration are located in automata.yaml, under
+    # "calendar" (a label's template knows its own keypath, from the top)
+    with located(config_path, ("calendar",), source_map):
+        _check_config(config)
+        collections_config = config["collections"]
+        events_config = config["events"]
 
-    existing = sorted(
-        name
-        for name, collection in materials.collections.items()
-        if collection.publications
-    )
-    for name in collections_config:
-        if name not in materials.collections:
-            raise error(
-                f'There is no collection "{name}". The collections are: '
-                f"{', '.join(existing)}.",
-                "collections",
-                name,
-            )
-    for name in categories or ():
-        if name not in collections_config and name not in events_config:
-            kinds = [
-                f"{kind} are: {', '.join(sorted(names))}"
-                for kind, names in [
-                    ("collections", collections_config),
-                    ("event groups", events_config),
+        existing = sorted(
+            name
+            for name, collection in materials.collections.items()
+            if collection.publications
+        )
+        for name in collections_config:
+            if name not in materials.collections:
+                raise ConfigError(
+                    f'There is no collection "{name}". The collections are: '
+                    f"{', '.join(existing)}.",
+                    ("collections", name),
+                )
+        for name in categories or ():
+            if name not in collections_config and name not in events_config:
+                kinds = [
+                    f"{kind} are: {', '.join(sorted(names))}"
+                    for kind, names in [
+                        ("collections", collections_config),
+                        ("event groups", events_config),
+                    ]
+                    if names
                 ]
-                if names
-            ]
-            raise Error(f'The calendar has no "{name}". Its {"; its ".join(kinds)}.')
-
-    all_categories = sorted({*collections_config, *events_config})
-    palette = iter(PALETTE * (1 + len(all_categories) // len(PALETTE)))
-    all_colors = {
-        name: (collections_config.get(name) or events_config[name]).get("color")
-        or next(palette)
-        for name in all_categories
-    }
-
-    current_time = local_time(current_time)
-    if start is None and not all_weeks:
-        # by default, from the current week on
-        start = _week_of(current_time.date(), WEEK_STARTS[week_start])
-    variables = {"vars": vars or {}, "course": course or {}}
-
-    def in_range(entry: CalendarEntry) -> bool:
-        days = entry.days
-        return (start is None or days[-1] >= start) and (end is None or days[0] <= end)
-
-    entries: list[CalendarEntry] = []
-    for name in sorted(collections_config):
-        if categories is not None and name not in categories:
-            continue
-        publications = materials.collections[name].publications
-        for key, label in collections_config[name]["dates"].items():
-            if not any(key in p.metadata for p in publications.values()):
-                raise error(
-                    f'No publication in "{name}" has the metadata key "{key}".',
-                    "collections",
-                    name,
-                    "dates",
-                    key,
+                raise Error(
+                    f'The calendar has no "{name}". Its {"; its ".join(kinds)}.'
                 )
-            if keys is not None and not any(fnmatch.fnmatchcase(key, k) for k in keys):
-                continue
-            for publication_key, publication in publications.items():
-                publication_entry = _entry(
-                    name,
-                    publication_key,
-                    publication,
-                    key,
-                    label,
-                    variables,
-                    current_time,
-                    error,
-                )
-                if publication_entry is not None and in_range(publication_entry):
-                    entries.append(publication_entry)
-    for name in sorted(events_config):
-        if (categories is not None and name not in categories) or keys is not None:
-            continue
-        for i, event in enumerate(events_config[name]["dates"]):
-            # (an event's label is plain, so it needs no variables)
-            event_entry = _event_entry(name, i, event, current_time, error)
-            if in_range(event_entry):
-                entries.append(event_entry)
-    entries.sort(key=lambda e: (e.when.date(), not e.all_day, e.when, e.label))
 
-    shown = sorted(categories) if categories is not None else all_categories
-    weeks = _weeks(entries, start, end, WEEK_STARTS[week_start])
-    title = "Calendar"
-    if course:
-        title = f"{course['name']}, {course['term']}"
-        for week in weeks:
-            # the course week containing the middle of this week (the two may
-            # start on different days)
-            week.number = course_week_number(
-                course["first_week_start"],
-                course["first_week_number"],
-                week.start + datetime.timedelta(days=3),
+        all_categories = sorted({*collections_config, *events_config})
+        palette = iter(PALETTE * (1 + len(all_categories) // len(PALETTE)))
+        all_colors = {
+            name: (collections_config.get(name) or events_config[name]).get("color")
+            or next(palette)
+            for name in all_categories
+        }
+
+        current_time = local_time(current_time)
+        if start is None and not all_weeks:
+            # by default, from the current week on
+            start = _week_of(current_time.date(), WEEK_STARTS[week_start])
+        variables = {"vars": vars or {}, "course": course or {}}
+
+        def in_range(entry: CalendarEntry) -> bool:
+            days = entry.days
+            return (start is None or days[-1] >= start) and (
+                end is None or days[0] <= end
             )
-    return Calendar(
-        current_time=current_time,
-        weeks=weeks,
-        categories=shown,
-        colors={name: all_colors[name] for name in shown},
-        week_start=week_start,
-        title=title,
-        highlight_today=highlight_today,
-        start=start,
-        end=end,
-        timezone=current_timezone(),
-    )
+
+        entries: list[CalendarEntry] = []
+        for name in sorted(collections_config):
+            if categories is not None and name not in categories:
+                continue
+            publications = materials.collections[name].publications
+            for key, label in collections_config[name]["dates"].items():
+                if not any(key in p.metadata for p in publications.values()):
+                    raise ConfigError(
+                        f'No publication in "{name}" has the metadata key "{key}".',
+                        ("collections", name, "dates", key),
+                    )
+                if keys is not None and not any(
+                    fnmatch.fnmatchcase(key, k) for k in keys
+                ):
+                    continue
+                for publication_key, publication in publications.items():
+                    publication_entry = _entry(
+                        name,
+                        publication_key,
+                        publication,
+                        key,
+                        label,
+                        variables,
+                        current_time,
+                    )
+                    if publication_entry is not None and in_range(publication_entry):
+                        entries.append(publication_entry)
+        for name in sorted(events_config):
+            if (categories is not None and name not in categories) or keys is not None:
+                continue
+            for i, event in enumerate(events_config[name]["dates"]):
+                # (an event's label is plain, so it needs no variables)
+                event_entry = _event_entry(name, i, event, current_time)
+                if in_range(event_entry):
+                    entries.append(event_entry)
+        entries.sort(key=lambda e: (e.when.date(), not e.all_day, e.when, e.label))
+
+        shown = sorted(categories) if categories is not None else all_categories
+        weeks = _weeks(entries, start, end, WEEK_STARTS[week_start])
+        title = "Calendar"
+        if course:
+            title = f"{course['name']}, {course['term']}"
+            for week in weeks:
+                # the course week containing the middle of this week (the two may
+                # start on different days)
+                week.number = course_week_number(
+                    course["first_week_start"],
+                    course["first_week_number"],
+                    week.start + datetime.timedelta(days=3),
+                )
+        return Calendar(
+            current_time=current_time,
+            weeks=weeks,
+            categories=shown,
+            colors={name: all_colors[name] for name in shown},
+            week_start=week_start,
+            title=title,
+            highlight_today=highlight_today,
+            start=start,
+            end=end,
+            timezone=current_timezone(),
+        )
 
 
 def _entry(
@@ -648,7 +624,6 @@ def _entry(
     label: Any,
     variables: Mapping[str, Any],
     current_time: datetime.datetime,
-    error: _ConfigErrors,
 ) -> PublicationEntry | None:
     """The entry for a publication's date under *key*, or None if it has none."""
     keypath = ("collections", collection, "dates", key)
@@ -662,10 +637,10 @@ def _entry(
         when, all_day = datetime.datetime.combine(value, datetime.time()), True
         past = value < current_time.date()
     else:
-        raise error(
+        raise ConfigError(
             f'In publication "{publication_key}", "{key}" is {_describe(value)}, '
             f"not a date.",
-            *keypath,
+            keypath,
         )
 
     if label is None:
@@ -680,8 +655,10 @@ def _entry(
                 evaluate_template(label, {"publication": publication, **variables})
             )
         except TemplateError as e:
-            raise error.at(
-                f'{e.reason} (for publication "{publication_key}")', e.keypath
+            raise ConfigError(
+                f'{e.reason} (for publication "{publication_key}")',
+                e.keypath,
+                from_root=True,
             ) from None
 
     return PublicationEntry(
@@ -700,7 +677,6 @@ def _event_entry(
     position: int,
     event: Mapping[str, Any],
     current_time: datetime.datetime,
-    error: _ConfigErrors,
 ) -> EventEntry:
     """The entry for the event at *position* in *group*."""
     keypath = ("events", group, "dates", position)
@@ -709,25 +685,25 @@ def _event_entry(
         try:
             return date_or_datetime(event[key])
         except smartconfig.exceptions.ConversionError as e:
-            raise error(str(e), *keypath, key) from None
+            raise ConfigError(str(e), (*keypath, key)) from None
 
     value = read("date")
     last = None
     if event["end"] is not None:
         last = read("end")
         if isinstance(value, datetime.datetime):
-            raise error(
+            raise ConfigError(
                 'An event with an end is all-day, but "date" has a time.',
-                *keypath,
-                "end",
+                (*keypath, "end"),
             )
         if isinstance(last, datetime.datetime):
-            raise error('Expected a date with no time for "end".', *keypath, "end")
+            raise ConfigError(
+                'Expected a date with no time for "end".', (*keypath, "end")
+            )
         if last < value:
-            raise error(
+            raise ConfigError(
                 f"The event ends ({last}) before it starts ({value}).",
-                *keypath,
-                "end",
+                (*keypath, "end"),
             )
 
     if isinstance(value, datetime.datetime):

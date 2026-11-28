@@ -9,6 +9,7 @@ from automata import constants
 from automata.hooks import DiscoverHookArgs, DiscoverHooks
 
 from ..exceptions import Error
+from ..util.resolution import located
 from ..util.yaml import SourceMap, parse_yaml_with_source_map
 from ._discover_collection import parse_collection
 from ._discover_publication import parse_publication
@@ -118,7 +119,7 @@ def _scan_filesystem(
                     f"{parent_collection_path}, and collections can't be nested. "
                     f"Move {current_path} out of {parent_collection_path}, or "
                     f"delete one of the two {constants.COLLECTION_FILE} files.",
-                    current_path / constants.COLLECTION_FILE,
+                    file=current_path / constants.COLLECTION_FILE,
                 )
             if parent_publication_path is not None:
                 raise DiscoveryError(
@@ -128,7 +129,7 @@ def _scan_filesystem(
                     f"{parent_publication_path}, or delete "
                     f"{current_path / constants.COLLECTION_FILE} or "
                     f"{parent_publication_path / constants.PUBLICATION_FILE}.",
-                    current_path / constants.COLLECTION_FILE,
+                    file=current_path / constants.COLLECTION_FILE,
                 )
 
             result[current_path] = []
@@ -141,7 +142,7 @@ def _scan_filesystem(
                     f"{parent_publication_path}, and publications can't be nested. "
                     f"Move {current_path} out of {parent_publication_path}, or "
                     f"delete one of the two {constants.PUBLICATION_FILE} files.",
-                    current_path / constants.PUBLICATION_FILE,
+                    file=current_path / constants.PUBLICATION_FILE,
                 )
 
             result[parent_collection_path].append(current_path)
@@ -183,16 +184,7 @@ def _read_yaml(path: pathlib.Path) -> tuple[Any, SourceMap]:
     try:
         return parse_yaml_with_source_map(path.read_text())
     except Exception as exc:
-        raise DiscoveryError(str(exc), path)
-
-
-def _with_line(exc: DiscoveryError, source_map: SourceMap) -> DiscoveryError:
-    """*exc*, with the line of its keypath."""
-    if exc.reason is None or exc.keypath is None:
-        return exc
-    return DiscoveryError.at(
-        exc.reason, exc.keypath, exc.path, line=source_map.line_of(exc.keypath)
-    )
+        raise DiscoveryError(str(exc), file=path)
 
 
 def last_publication(collection: Collection) -> Optional[Publication]:
@@ -250,20 +242,15 @@ def _init_collection_from_file(
     """
     file_path = collection_path / constants.COLLECTION_FILE
     raw_contents, source_map = _read_yaml(file_path)
-    try:
+    with located(file_path, source_map=source_map) as location:
         collection = parse_collection(
-            raw_contents,
-            vars=vars,
-            course=course,
-            source=file_path,
-            line_of=source_map.line_of,
+            raw_contents, vars=vars, course=course, line_of=location.line_of
         )
-    except DiscoveryError as exc:
-        raise _with_line(exc, source_map) from None
     key = str(collection_path.relative_to(root_directory))
     if key == constants.DEFAULT_COLLECTION:
         raise DiscoveryError(
-            f"{constants.DEFAULT_COLLECTION_RESERVED} Rename the directory.", file_path
+            f"{constants.DEFAULT_COLLECTION_RESERVED} Rename the directory.",
+            file=file_path,
         )
     hooks.on_discover_collection(DiscoverHookArgs(path=file_path, key=key))
 
@@ -316,7 +303,7 @@ def _make_collection(
     # with the publications
     for pub_key, entry in raw_publications.items():
         previous = last_publication(collection)
-        try:
+        with located(entry.source, source_map=entry.source_map) as location:
             publication = parse_publication(
                 entry.contents,
                 workdir=entry.workdir,
@@ -325,11 +312,8 @@ def _make_collection(
                 course=course,
                 previous=previous,
                 templates=collection.templates,
-                source=entry.source,
-                line_of=entry.source_map.line_of,
+                line_of=location.line_of,
             )
-        except DiscoveryError as exc:
-            raise _with_line(exc, entry.source_map) from None
         collection.publications[pub_key] = publication
         hooks.on_discover_publication(DiscoverHookArgs(path=entry.source, key=pub_key))
 

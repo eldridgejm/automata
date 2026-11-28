@@ -19,10 +19,10 @@ from .extensions import (
     extension_from_entry_point,
 )
 from .extensions._apply import all_extensions, check_theme
-from .extensions._common import ExtensionConfigError
 from .util.resolution import (
     describe_config_error,
     explain,
+    located,
     relative_includes,
     resolve,
 )
@@ -694,7 +694,10 @@ def _load_extension_spec(
             f'a mapping with "use" (and optionally "config").'
         )
 
-    try:
+    # an error in the extension's configuration is located where it is written
+    with located(
+        cwd / CONFIGURATION_FILENAME, (*where.split("."), "config"), source_map
+    ):
         if "/" in name or "\\" in name:
             # directory extensions are named after the directory itself
             return extension_from_directory(
@@ -705,18 +708,7 @@ def _load_extension_spec(
                 project_directory=cwd,
                 allow_python=True,
             )
-        else:
-            return extension_from_entry_point(name, config=ext_config, group=group)
-    except ExtensionConfigError as e:
-        keypath = (*where.split("."), "config", *e.cause.keypath)
-        raise Error(
-            describe_config_error(
-                e.cause.reason,
-                keypath,
-                file=cwd / CONFIGURATION_FILENAME,
-                source_map=source_map,
-            )
-        ) from None
+        return extension_from_entry_point(name, config=ext_config, group=group)
 
 
 def load_extensions(

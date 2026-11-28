@@ -228,3 +228,48 @@ The ``calendar`` section has a static schema (``CALENDAR_SCHEMA`` in
 are templates, filled in by ``automata calendar``. The ``materials`` section
 isn't resolved with the rest: each publication is resolved when the materials
 are discovered.
+
+
+Locating configuration errors
+-----------------------------
+
+An error in a configured value reads ``FILE:LINE: KEYPATH: REASON``
+(``describe_config_error`` in ``util/resolution.py``), with the file and line
+where the value is written, following ``__include__`` (``!include``) to the
+file it is in. The code that finds a value wrong usually doesn't know where it
+is written: it reads part of a file (an extension's configuration, the
+``calendar`` section, one element's configuration). So it raises
+``ConfigError(reason, keypath)``, with the keypath relative to what it reads,
+and the caller, which knows where that part is, wraps the call in
+``located``::
+
+    with located(path, ("website", "theme", "config"), source_map):
+        ...  # raise ConfigError("Expected a color.", ("color",))
+
+``located`` adds the prefix to the keypath, finds the file and line in the
+source map (or uses *path*), and re-raises the same exception, so of the same
+type. An error already located, by a ``located`` further in or because it was
+raised with its file, is left alone. A template's error is raised with
+``from_root=True``: the template knows its keypath from the top of the file,
+so no prefix is added.
+
+The places that use it:
+
+- Discovery: ``DiscoveryError`` is a ``ConfigError``. ``parse_collection`` and
+  ``parse_publication`` raise it with the keypath in the file, and
+  ``materials/_discover.py`` locates it in ``collection.yaml`` or
+  ``publication.yaml``.
+- Extensions: ``ExtensionConfigError`` (``extensions/_common.py``) is a
+  ``ConfigError`` with the keypath in the extension's configuration, located by
+  ``config._load_extension_spec`` under ``website.theme.config`` or
+  ``extensions.N.config``. An extension loaded on its own still names the
+  extension.
+- The calendar: ``make_calendar`` (``_calendar.py``) locates its checks under
+  ``calendar``.
+- Elements: ``_BoundElement`` (``website/_render.py``) locates under
+  ``website.elements.<name>``, or within a configuration passed from a page.
+  The reason there depends on where the value is (``explain`` names the line
+  of an enclosing template, and quotes the value as written), so it uses the
+  ``Location`` that ``located`` returns for the full keypath and its line
+  before it raises. It then adds what is specific to elements: "the
+  configuration passed to elements.X" and the note on ``website.elements.X``.

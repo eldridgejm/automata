@@ -1,6 +1,5 @@
 """Provides parse_collection(), which builds an empty Collection from a dict."""
 
-import pathlib
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, cast
 
 import smartconfig
@@ -113,7 +112,6 @@ COLLECTION_SCHEMA = {
 def parse_collection(
     raw_contents: dict,
     *,
-    source: pathlib.Path,
     vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
@@ -127,13 +125,11 @@ def parse_collection(
     ----------
     raw_contents : dict
         The parsed YAML dictionary from a ``collection.yaml`` file.
-    source : Path
-        The file that the data was read from, used for error messages.
     vars : Mapping[str, Any]
         A dictionary of variables available during interpolation through the
         ``${vars}`` variable.
     line_of : Callable[[Sequence[Any]], int | None] | None
-        The line of a keypath in *source*, for error messages that mention a
+        The line of a keypath in the file, for error messages that mention a
         second place in it (e.g., the template a ``!template`` is inside).
 
     Returns
@@ -144,14 +140,15 @@ def parse_collection(
     Raises
     ------
     DiscoveryError
-        If the collection contents are invalid.
+        If the collection contents are invalid, with the keypath of the
+        problem (to be located in the file, see
+        :func:`automata.util.resolution.located`).
 
     """
     if not isinstance(raw_contents, dict):
         found = "empty" if raw_contents is None else f"a {type(raw_contents).__name__}"
         raise DiscoveryError(
-            f"must be a mapping with a publication_schema key, but it is {found}.",
-            source,
+            f"must be a mapping with a publication_schema key, but it is {found}."
         )
 
     try:
@@ -170,7 +167,7 @@ def parse_collection(
             located=value_at(raw_contents, exc.keypath),
             line_of=line_of,
         )
-        raise DiscoveryError.at(reason, tuple(exc.keypath), source) from None
+        raise DiscoveryError(reason, exc.keypath) from None
 
     # the schema each publication's metadata is resolved with must be valid
     metadata_schema = resolved["publication_schema"]["metadata_schema"]
@@ -179,7 +176,7 @@ def parse_collection(
             smartconfig.validate_schema({"type": "dict", **metadata_schema})
         except smartconfig.exceptions.InvalidSchemaError as exc:
             keypath = ("publication_schema", "metadata_schema", *exc.keypath)
-            raise DiscoveryError.at(exc.reason, keypath, source) from None
+            raise DiscoveryError(exc.reason, keypath) from None
 
     publication_schema = PublicationSchema(**resolved["publication_schema"])
     templates = resolved.get("templates")
