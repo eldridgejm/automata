@@ -17,6 +17,7 @@ from automata.website import (
     evaluate,
     template_field,
 )
+from automata.website._elements import _md_to_html
 from automata.website.exceptions import WebsiteError
 
 
@@ -88,6 +89,48 @@ def test_an_element_strips_the_leading_whitespace_of_each_line(render_context):
     env = _env({"badge.html": "<div>\n    <b>hi</b>\n  </div>"})
 
     assert Badge(env, render_context).render({}) == "<div>\n<b>hi</b>\n</div>"
+
+
+def test_an_element_keeps_the_indentation_of_a_code_block(render_context):
+    # given an element whose template renders Markdown with md_to_html
+    class Snippet(Element):
+        schema = {"type": "dict", "required_keys": {"md": {"type": "string"}}}
+        template = "snippet.html"
+
+    env = _env({"snippet.html": "<div>\n  ${ element_config.md | md_to_html }</div>"})
+    markdown = "```\ndef f():\n    return 1\n```"
+
+    # when
+    html = Snippet(env, render_context).render({"md": markdown})
+
+    # then the code keeps its indentation, and the lines around it don't
+    assert html == "<div>\n<pre><code>def f():\n    return 1\n</code></pre></div>"
+
+
+def test_an_element_strips_the_lines_after_a_code_block(render_context):
+    class Snippet(Element):
+        schema = {"type": "any"}
+        template = "snippet.html"
+
+    env = _env({"snippet.html": "  <PRE class='x'>\n  a\n</PRE>\n    <p>b</p>"})
+
+    html = Snippet(env, render_context).render({})
+
+    assert html == "<PRE class='x'>\n  a\n</PRE>\n<p>b</p>"
+
+
+def test_md_to_html_unwraps_a_single_paragraph():
+    assert _md_to_html("*hi* there") == "<em>hi</em> there"
+
+
+def test_md_to_html_keeps_the_tags_of_several_paragraphs_balanced():
+    # given Markdown with two paragraphs
+
+    # when
+    html = _md_to_html("First paragraph.\n\nSecond paragraph.")
+
+    # then
+    assert html == "<p>First paragraph.</p>\n<p>Second paragraph.</p>"
 
 
 def test_an_element_s_template_can_use_md_to_html(render_context):

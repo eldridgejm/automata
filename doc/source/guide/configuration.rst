@@ -261,6 +261,13 @@ Website generation settings:
      - Files ending in this suffix (e.g. ``template.html.no_render``) are
        copied without rendering, with the suffix removed. Set to ``null`` to
        disable.
+   * - ``include_hidden``
+     - ``[]``
+     - Hidden files and directories (names starting with ``.``) in the content
+       directory to publish, as paths or glob patterns relative to it (e.g.
+       ``[.htaccess, "**/.htaccess"]``). Other hidden entries are skipped,
+       except ``.nojekyll`` and ``.well-known/``. Everything in an included
+       directory is published, except its own hidden entries.
    * - ``base_path``
      - ``"/"``
      - URL base path for the site. Set to ``"."`` for relative URLs, or

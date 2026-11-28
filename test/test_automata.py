@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -527,6 +528,48 @@ def test_build_runs_full_pipeline(project_dir):
     assert materials_json.exists()
 
 
+def test_a_content_file_at_an_exported_artifacts_path_is_an_error(project_dir):
+    # given a content file that would become the exported homework.pdf
+    copy = project_dir / "content" / "materials" / "homeworks" / "hw01"
+    copy.mkdir(parents=True)
+    (copy / "homework.pdf").write_text("an old copy")
+
+    # when / then
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).build()
+    message = str(excinfo.value)
+    assert 'the exported artifact "homework.pdf" of homeworks/hw01' in message
+    assert str(copy / "homework.pdf") in message
+
+
+def test_a_content_file_at_the_exported_materials_json_is_an_error(project_dir):
+    copy = project_dir / "content" / "materials"
+    copy.mkdir()
+    (copy / "materials.json").write_text("{}")
+
+    with pytest.raises(Error, match="the exported materials.json"):
+        Automata(project_dir).build()
+
+
+def test_hidden_content_files_are_published_only_if_included(project_dir):
+    content = project_dir / "content"
+    (content / ".htaccess").write_text("Options -Indexes")
+    (content / ".DS_Store").write_bytes(b"\0")
+    config = project_dir / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            '  build_directory: "_build"\n',
+            '  build_directory: "_build"\n  include_hidden: [.htaccess]\n',
+        )
+    )
+
+    Automata(project_dir).build()
+
+    build = project_dir / "_build"
+    assert (build / ".htaccess").read_text() == "Options -Indexes"
+    assert not (build / ".DS_Store").exists()
+
+
 # cleaning the build directory =========================================================
 
 
@@ -800,6 +843,39 @@ def test_build_runs_script_hooks_from_project_root(project_dir, tmp_path):
 
     # then
     assert "Generated" in (project_dir / "_build" / "generated.html").read_text()
+
+
+def test_a_script_hook_of_a_project_opened_by_a_relative_path_gets_absolute_paths(
+    project_dir,
+):
+    # given a directory extension whose on_render_post hook writes its
+    # AUTOMATA_EXTENSION_DIR, whether that exists from where it runs, and the
+    # build_directory it is given
+    hooks = project_dir / "ext" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "on_render_post").write_text(
+        'printf "%s\\n" "$AUTOMATA_EXTENSION_DIR" > hook.txt; '
+        'if [ -d "$AUTOMATA_EXTENSION_DIR" ]; then echo exists; else echo missing; '
+        "fi >> hook.txt; "
+        "cat >> hook.txt"
+    )
+    config = project_dir / "automata.yaml"
+    config.write_text("extensions:\n  - ./ext\n" + config.read_text())
+    # (relative to the current directory, so as not to change it)
+    relative = Path(os.path.relpath(project_dir))
+
+    # when
+    project = Automata(relative)
+    project.build()
+
+    # then
+    assert project.path.is_absolute()
+    extension_dir, exists, payload = (project_dir / "hook.txt").read_text().splitlines()
+    assert Path(extension_dir).is_absolute()
+    assert exists == "exists"
+    build_directory = Path(json.loads(payload)["build_directory"])
+    assert build_directory.is_absolute()
+    assert build_directory.resolve() == (project_dir / "_build").resolve()
 
 
 # website.elements =====================================================================

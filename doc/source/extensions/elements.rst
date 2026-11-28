@@ -43,9 +43,10 @@ The template is given the configuration as ``element_config``, the render
 context as ``context``, the render context's fields (``vars``, ``course``,
 ``url_for``, ``materials``, ...), and whatever ``template_vars(config)``
 returns (nothing by default). It may use the ``md_to_html`` filter, which
-renders a Markdown string as HTML. Each line of the rendered template has its
-leading whitespace removed, so that the Markdown renderer doesn't read indented
-HTML as a code block.
+renders a Markdown string as HTML (a single paragraph without its ``<p>``, so
+that it can go inline). Each line of the rendered template has its leading
+whitespace removed, so that the Markdown renderer doesn't read indented HTML as
+a code block, except inside ``<pre>``, whose indentation is kept.
 
 An element that has no template overrides ``render(config)``, which returns
 the element's HTML:

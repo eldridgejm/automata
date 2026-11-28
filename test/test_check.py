@@ -126,6 +126,14 @@ def test_check_accepts_frontmatter_that_uses_the_course(tmp_path):
     assert problems == []
 
 
+def test_a_page_with_a_comment_delimiter_is_not_a_problem(tmp_path):
+    # pages have no Jinja comments, so {# is text (a MathJax macro's {#1})
+    project = _write_project(tmp_path / "project")
+    (project / "content" / "math.md").write_text("$$\\newcommand{\\id}[1]{#1}$$\n")
+
+    assert Automata(project).check(current_time=_JAN_15) == []
+
+
 def test_a_template_syntax_error_in_an_extension_is_a_problem(tmp_path):
     project = _write_project(
         tmp_path / "project", top_extra="extensions: [extensions/broken]\n"

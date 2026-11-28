@@ -1,4 +1,5 @@
 import dataclasses
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -158,7 +159,8 @@ class Element:
         By default, this renders ``template`` with ``element_config`` (the
         configuration), ``context`` (the render context), the render context's
         fields, and :meth:`template_vars`, and strips each line's leading
-        whitespace. The template may use the ``md_to_html`` filter.
+        whitespace, except inside ``<pre>`` (code blocks). The template may
+        use the ``md_to_html`` filter.
 
         Parameters
         ----------
@@ -196,7 +198,7 @@ class Element:
         # element returns HTML, this HTML is processed by the markdown renderer. Some
         # markdown renderers get finicky with the indentation in this HTML and treat
         # it as an indented code block. This prevents that from happening.
-        return "\n".join(line.lstrip() for line in rendered.splitlines())
+        return _strip_indentation(rendered)
 
 
 # website.elements is resolved, when automata.yaml is read, against a schema
@@ -236,10 +238,42 @@ def element_schemas(
     return schemas
 
 
+# a <pre> element, whose lines are kept as they are
+_PRE = re.compile(r"(<pre\b.*?</pre>)", re.DOTALL | re.IGNORECASE)
+
+# the whitespace at the start of a line
+_INDENTATION = re.compile(r"^[^\S\n]+", re.MULTILINE)
+
+
+def _strip_indentation(html: str) -> str:
+    """*html* without the leading whitespace of each line, except inside
+    ``<pre>`` elements, whose indentation is part of their text."""
+    parts = _PRE.split(html)
+    for i in range(0, len(parts), 2):
+        part = parts[i]
+        if i > 0:
+            # the part starts in the middle of the line that a <pre> ends on
+            head, newline, rest = part.partition("\n")
+            parts[i] = head + newline + _INDENTATION.sub("", rest)
+        else:
+            parts[i] = _INDENTATION.sub("", part)
+    return "".join(parts).removesuffix("\n")
+
+
 def _md_to_html(md_text: str) -> str:
-    """Convert markdown text to HTML."""
+    """Convert markdown text to HTML.
+
+    HTML that is a single paragraph is unwrapped from its ``<p>``, so that it
+    can go inline.
+
+    """
     md_text = md_text.strip()
     html = markdown_util.render(md_text).strip()
-    if html.startswith("<p>") and html.endswith("</p>"):
+    if (
+        html.startswith("<p>")
+        and html.endswith("</p>")
+        and html.count("<p>") == 1
+        and html.count("</p>") == 1
+    ):
         html = html[3:-4]
     return html

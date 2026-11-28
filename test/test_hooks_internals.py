@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from automata.exceptions import Error
 from automata.hooks._internals import HooksBase, ObserverHook, PipelineHook
 
 
@@ -155,6 +156,27 @@ def test_pipeline_hook_with_no_implementations_returns_input():
     args = SampleArgs(message="unchanged", count=7)
     result = hook(args)
     assert result is args
+
+
+def test_a_pipeline_hook_that_returns_another_type_is_an_error_naming_it():
+    class MyHooks(HooksBase):
+        on_event: PipelineHook[SampleArgs]
+
+    hooks = MyHooks()
+
+    @hooks.on_event.register()
+    def forgets_to_return(args):
+        args.count += 1
+
+    with pytest.raises(Error) as excinfo:
+        hooks.on_event(SampleArgs(message="x"))
+
+    assert str(excinfo.value) == (
+        "The on_event hook test_a_pipeline_hook_that_returns_another_type_is_an_"
+        "error_naming_it.<locals>.forgets_to_return returned NoneType, but must "
+        "return a SampleArgs, such as the args it was given. (Does it end with "
+        "return args?)"
+    )
 
 
 # Hooks base class =====================================================================

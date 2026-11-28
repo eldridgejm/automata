@@ -3,6 +3,7 @@
 import contextlib
 import datetime
 import functools
+import posixpath
 import re
 import shutil
 import tempfile
@@ -74,7 +75,9 @@ class Automata:
     ----------
     path : Path | None
         Path to the project directory (must contain ``automata.yaml``).
-        If *None*, uses the current working directory.
+        If *None*, uses the current working directory. A relative path is
+        made absolute (from the current directory), and :attr:`path` is
+        absolute.
 
     Examples
     --------
@@ -95,12 +98,13 @@ class Automata:
     """
 
     def __init__(self, path: Path | None = None):
-        if path is None:
-            path = Path.cwd()
+        # absolute, so that the paths given to hooks (which run in the project
+        # directory) and extensions work from anywhere
+        path = Path.cwd() if path is None else Path(path).absolute()
         config_path = path / CONFIGURATION_FILENAME
         if not config_path.is_file():
             raise Error(
-                f"No {CONFIGURATION_FILENAME} found in {path.absolute()}. The project "
+                f"No {CONFIGURATION_FILENAME} found in {path}. The project "
                 f"directory must contain {CONFIGURATION_FILENAME}."
             )
         self.path: Path = path
@@ -890,6 +894,10 @@ class Automata:
             content_dir,
             materials_output_dir,
             no_render_suffix=self.config.website.no_render_suffix,
+            include_hidden=self.config.website.include_hidden,
+            reserved=_exported_paths(
+                materials, self.config.website.materials_directory_name
+            ),
         )
 
         _website_render(
@@ -911,6 +919,25 @@ class Automata:
             extensions=self.extensions,
             materials=materials,
         )
+
+
+def _exported_paths(
+    materials: Universe[ExportedArtifact], materials_directory_name: str
+) -> dict[str, str]:
+    """The paths in the built site that exporting *materials* wrote, each with
+    a description for error messages: each artifact's, and materials.json's."""
+    paths = {
+        f"{materials_directory_name}/materials.json": "the exported materials.json"
+    }
+    for collection_key, collection in materials.collections.items():
+        for publication_key, publication in collection.publications.items():
+            for artifact_key, artifact in publication.artifacts.items():
+                path = posixpath.normpath(str(artifact.path))
+                paths[path] = (
+                    f'the exported artifact "{artifact_key}" of '
+                    f"{collection_key}/{publication_key}"
+                )
+    return paths
 
 
 def _remove(entry: Path) -> None:

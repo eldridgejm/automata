@@ -11,7 +11,7 @@
     {% set date_class = "date-past text-gray-500 dark:text-gray-400" %}
     {% set text = element_config.text_after %}
 {%- endif -%}
-<span class="${ date_class } ${ element_config.text_class } inline-flex items-center gap-1.5">
+<span class="${ date_class } ${ element_config.text_class | e } inline-flex items-center gap-1.5">
     <i data-lucide="calendar" class="size-3.5 shrink-0"></i>
     ${ text }
 </span>

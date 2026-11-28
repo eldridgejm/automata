@@ -187,3 +187,37 @@ def test_people_lays_out_with_tailwind_not_bootstrap(tmpsite, theme):
     for name in ["size-32", "object-cover", "rounded-full"]:
         assert name in photo
     assert 'alt="Bo Li"' in photo
+
+
+def test_people_values_are_escaped_in_their_attributes(tmpsite, theme):
+    from bs4 import BeautifulSoup
+
+    # given a name with a quote, and URLs with & and quotes
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.people([
+            {
+                "group": "instructors",
+                "members": [
+                    {
+                        "name": 'Alice "Al" Smith',
+                        "photo": '/images/a.jpg?size=2&x="y"',
+                        "website": 'https://example.com/?a=1&b="2"',
+                    }
+                ]
+            }
+        ]) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme)
+
+    # then the attributes hold the values as given
+    soup = BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
+    image = soup.find("img")
+    assert image["alt"] == 'Alice "Al" Smith'
+    assert image["src"] == '/images/a.jpg?size=2&x="y"'
+    link = soup.find("a", string='Alice "Al" Smith')
+    assert link["href"] == 'https://example.com/?a=1&b="2"'
