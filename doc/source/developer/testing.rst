@@ -22,7 +22,7 @@ Tests are in the ``test/`` directory, mostly one file per module or feature:
     ├── test_publish.py            # The publish strategies
     ├── test_messages.py           # Error messages, end to end, with file and line
     ├── test_examples.py           # The example projects in examples/
-    ├── test_agent_cheatsheet.py   # The agent cheat sheet's example course and claims
+    ├── test_agent_reference.py    # The agent reference's example course and claims
     ├── test_integration.py        # End-to-end integration tests
     ├── test_wheel.py              # What the wheel contains (the package, its data, the docs)
     │
@@ -159,16 +159,19 @@ tests, since the build takes a few seconds), and runs its ``objectives``
 extension's commands. It also checks that every
 ``literalinclude`` in the documentation names a file that exists, and that its
 ``start-at``, ``start-after``, ``end-at`` and ``end-before`` text is in it.
-``test_integration.py`` builds ``full-course`` end to end.
+``test_integration.py`` builds ``full-course`` end to end. ``test_wheel.py``
+checks that the wheel has the documentation's pages and the examples, and that
+every ``literalinclude`` in a page names a file in the wheel, so that an agent
+reading an installed page can open what it includes.
 
-``test_agent_cheatsheet.py`` tests ``agent_cheatsheet.rst``, which can't
+``test_agent_reference.py`` tests ``agent_reference.rst``, which can't
 ``literalinclude`` its examples, since agents read it as text from the
 installed package. Its examples are the files of one small course, each a
 ``code-block`` whose ``:caption:`` is the file's path; every YAML block must
 have one. The test writes them to a temporary project, checks it, discovers it
 and builds it (an integration test), runs each ``console`` block's commands and
 compares their output, and checks that each mistake its "Common mistakes"
-section lists is reported. When the cheat sheet's course changes, change these
+section lists is reported. When the agent reference's course changes, change these
 tests with it.
 
 Other code shown in the documentation that isn't included from an example is

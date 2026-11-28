@@ -46,11 +46,18 @@ allow-direct-references = true
 # src/ to the wheel's root and doc/source/ to automata/docs/; the exclude
 # patterns drop every file in doc/source but the .rst pages (conf.py,
 # _static/, images/). force-include can't be used here: hatchling doesn't
-# apply exclude patterns to force-included paths.
+# apply exclude patterns to force-included paths. The example projects ship
+# too, at automata/docs/examples/: the pages literalinclude them as
+# ../examples/..., through the symlink doc/source/examples, so the same paths
+# work in a checkout and in the installed package.
 [tool.hatch.build.targets.wheel]
-only-include = ["src/automata", "doc/source"]
+only-include = ["src/automata", "doc/source", "examples"]
 exclude = ["/doc/source/**/*", "!/doc/source/**/*.rst"]
-sources = { "src" = "", "doc/source" = "automata/docs" }
+sources = { "src" = "", "doc/source" = "automata/docs", "examples" = "automata/docs/examples" }
+# editable installs put src/ on the path: hatchling can't map the examples'
+# Python files (examples/... -> automata/docs/examples/...) in an editable
+# install otherwise
+dev-mode-dirs = ["src"]
 
 [project.entry-points."automata.themes"]
 default = "automata.builtin.themes.default"

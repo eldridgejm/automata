@@ -39,7 +39,7 @@ The schedule configuration is typically in a separate YAML file included with
 ``!include``. Here is a complete example, the schedule of the example course in
 ``examples/full-course``:
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
 
 
@@ -246,7 +246,7 @@ publication:
 
 Links to artifact files:
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: - type: artifact_links
    :end-before: - type: markdown
@@ -260,7 +260,7 @@ automatically hidden.
 
 Rendered Markdown content:
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: - type: markdown
    :end-before: - type: links
@@ -275,7 +275,7 @@ would be an error, naming the publication.)
 Raw HTML content (without a ``title``, it is shown as a note, in smaller
 text):
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: - type: html
    :end-before: extra_secondary_activities
@@ -286,7 +286,7 @@ text):
 
 Static links (not tied to artifacts):
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: - type: links
    :end-before: - type: metadata_links
@@ -300,7 +300,7 @@ entry of the list ``publication.metadata[metadata_key_for_links]`` (none if
 the publication has no such key), with its ``text`` and ``url`` filled in from
 that entry, as ``link``:
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: - type: metadata_links
    :end-before: - type: artifact_links
@@ -312,7 +312,7 @@ Extra activities
 
 Activities not tied to a collection:
 
-.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+.. literalinclude:: ../examples/full-course/website/schedule.yaml
    :language: yaml
    :start-at: extra_primary_activities
 

@@ -88,15 +88,19 @@ don't bend automata around smartconfig:
 - The documentation is Sphinx, in `doc/source/`. `cd doc && uv run make html`
   must build with no warnings.
 - `pyproject.toml` ships `doc/source/**/*.rst` in the wheel at
-  `automata/docs/` (not `conf.py`, `_static/` or `images/`), so that agents
-  reading the installed package find the docs next to the code.
-  `test/test_wheel.py` checks this. A page in the wheel is read as text, so
-  examples a reader needs should be in the page, not only `literalinclude`d.
-- `doc/source/agent_cheatsheet.rst` is a one-page summary for agents working
+  `automata/docs/` (not `conf.py`, `_static/` or `images/`), and `examples/`
+  at `automata/docs/examples/`, so that agents reading the installed package
+  find the docs and examples next to the code. `test/test_wheel.py` checks
+  this.
+- Pages `literalinclude` the examples as `../examples/...`, through the
+  symlink `doc/source/examples`, so that the same path works in the repository
+  and in the installed package. `test_wheel.py` checks that every include
+  resolves in the wheel.
+- `doc/source/agent_reference.rst` is a one-page summary for agents working
   on a course, and the package docstring, the README and the docs index point
   to it. Keep it in sync with the code: when a schema (of `automata.yaml`,
   `collection.yaml`, `publication.yaml`, frontmatter or an element), a
   template field, the names available to a file or template, a hook point or
-  a CLI command changes, update the cheat sheet in the same change. Its
+  a CLI command changes, update the agent reference in the same change. Its
   examples are the files of one small course, tested by
-  `test/test_agent_cheatsheet.py`, as is each mistake in its "Common mistakes".
+  `test/test_agent_reference.py`, as is each mistake in its "Common mistakes".

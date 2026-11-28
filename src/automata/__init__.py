@@ -7,10 +7,11 @@ directory. automata builds the materials with their recipes, releases them on
 schedule, and renders the website listing them. The entry points are the
 ``automata`` command and :class:`Automata`.
 
-The agent cheat sheet, a compact summary of everything a course's files can
-say and the commands to run, is ``docs/agent_cheatsheet.rst``, in the
+The agent reference, a compact summary of everything a course's files can
+say and the commands to run, is ``docs/agent_reference.rst``, in the
 directory next to this file. The rest of the documentation is in that same
-``docs/`` directory. (In a source checkout, such as an editable install, the
+``docs/`` directory, with example courses in ``docs/examples/``. (In a source
+checkout, such as an editable install, the
 pages are in the repository's ``doc/source/`` instead.)
 
 """

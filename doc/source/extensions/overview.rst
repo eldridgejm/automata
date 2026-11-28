@@ -155,7 +155,7 @@ against it, and defaults are applied, before ``make_extension`` is called. The
 example course's ``objectives`` extension (see
 `Directory extensions with Python`_) takes the collection its commands read:
 
-.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+.. literalinclude:: ../examples/full-course/extensions/objectives/extension.py
    :language: python
    :start-at: schema = {
    :end-before: def make_extension
@@ -163,7 +163,7 @@ example course's ``objectives`` extension (see
 ``make_extension`` returns the ``Extension``, with its ``config`` and
 ``schema``:
 
-.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+.. literalinclude:: ../examples/full-course/extensions/objectives/extension.py
    :language: python
    :start-at: return Extension(
    :dedent: 4
@@ -179,7 +179,7 @@ are reported as errors.
 
 In ``automata.yaml``, config is passed via the ``config`` key:
 
-.. literalinclude:: ../../../examples/full-course/automata.yaml
+.. literalinclude:: ../examples/full-course/automata.yaml
    :language: yaml
    :start-at: extensions:
    :end-before: calendar:
@@ -234,14 +234,14 @@ commands:
         templates/
             elements/objectives.html
 
-.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+.. literalinclude:: ../examples/full-course/extensions/objectives/extension.py
    :language: python
    :end-before: schema = {
 
 The element, in ``elements.py``, lists a publication's objectives (see
 :doc:`elements`):
 
-.. literalinclude:: ../../../examples/full-course/extensions/objectives/elements.py
+.. literalinclude:: ../examples/full-course/extensions/objectives/elements.py
    :language: python
 
 How the files and the code combine:
@@ -294,7 +294,7 @@ names the extension). The ``objectives`` extension's commands are made in its
 ``make_extension``, so that their default collection is the one in its
 config:
 
-.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+.. literalinclude:: ../examples/full-course/extensions/objectives/extension.py
    :language: python
    :start-at: def make_extension
    :end-before: return Extension(

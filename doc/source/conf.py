@@ -21,7 +21,9 @@ release = "0.1.0"
 extensions = ["sphinx.ext.autodoc", "sphinx.ext.autosummary", "sphinx.ext.napoleon"]
 
 templates_path = ["_templates"]
-exclude_patterns = []
+# the example projects, reached through a symlink, are included by pages, not
+# pages themselves
+exclude_patterns = ["examples"]
 
 autodoc_typehints = "none"
 

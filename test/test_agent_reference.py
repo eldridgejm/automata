@@ -1,10 +1,10 @@
-"""Tests of the agent cheat sheet, doc/source/agent_cheatsheet.rst.
+"""Tests of the agent reference, doc/source/agent_reference.rst.
 
-The cheat sheet's examples are the files of one small course, each a code block
+The agent reference's examples are the files of one small course, each a code block
 whose caption is the file's path. These tests write those files to a project,
-check and build it, run the cheat sheet's console sessions in it, and check what
-the cheat sheet says about it (and what its "Common mistakes" say would go
-wrong), so that the cheat sheet can't drift from the code.
+check and build it, run the agent reference's console sessions in it, and check what
+the agent reference says about it (and what its "Common mistakes" say would go
+wrong), so that the agent reference can't drift from the code.
 """
 
 import datetime
@@ -24,18 +24,18 @@ from automata.cli import app_for_directory
 from automata.exceptions import Error
 
 ROOT = Path(__file__).parent.parent
-CHEATSHEET = ROOT / "doc" / "source" / "agent_cheatsheet.rst"
+REFERENCE = ROOT / "doc" / "source" / "agent_reference.rst"
 
-# the time the cheat sheet's course is checked and built at: in week 3, after
+# the time the agent reference's course is checked and built at: in week 3, after
 # homework 1's solution is released, before homework 2's due date
 NOW = datetime.datetime(2026, 10, 4, 12)
 
 
-# the cheat sheet's code blocks ========================================================
+# the agent reference's code blocks ====================================================
 
 
 class Block:
-    """A code block of the cheat sheet: its language, options and text."""
+    """A code block of the agent reference: its language, options and text."""
 
     def __init__(self, language: str, options: dict[str, str], text: str, line: int):
         self.language = language
@@ -45,9 +45,9 @@ class Block:
 
 
 def _blocks() -> list[Block]:
-    if not CHEATSHEET.exists():
+    if not REFERENCE.exists():
         return []
-    source = CHEATSHEET.read_text()
+    source = REFERENCE.read_text()
     blocks = []
     pattern = re.compile(
         r"^\.\. code-block:: *(\S+)\n((?:    :[\w-]+:.*\n)*)\n((?:    .*\n|[ \t]*\n)*)",
@@ -78,7 +78,7 @@ def _named(name: str) -> Block:
     return block
 
 
-def test_the_cheatsheet_has_code_blocks():
+def test_the_reference_has_code_blocks():
     assert len(_blocks()) > 10
 
 
@@ -130,7 +130,7 @@ def test_the_example_course_has_no_problems(course):
     assert Automata(course).check(current_time=NOW) == []
 
 
-def test_the_example_course_discovers_as_the_cheatsheet_says(course):
+def test_the_example_course_discovers_as_the_reference_says(course):
     universe = Automata(course).discover()
     homeworks = universe.collections["homeworks"].publications
     lectures = universe.collections["lectures"].publications
@@ -198,7 +198,7 @@ def _sessions() -> list[Block]:
     return [block for block in _blocks() if block.language == "console"]
 
 
-def test_the_cheatsheet_has_console_sessions():
+def test_the_reference_has_console_sessions():
     assert _sessions()
 
 
@@ -379,18 +379,30 @@ def test_publications_are_in_the_order_of_their_keys_as_text(course):
     assert list(homeworks) == ["01", "02", "10", "9"]
 
 
-# pointers to the cheat sheet ==========================================================
+# pointers to the agent reference ======================================================
 
 
-def test_the_package_docstring_says_where_the_cheatsheet_is():
+def test_the_package_docstring_says_where_the_reference_is():
     assert automata.__doc__ is not None
-    assert "docs/agent_cheatsheet.rst" in automata.__doc__
+    assert "docs/agent_reference.rst" in automata.__doc__
     assert "doc/source/" in automata.__doc__
 
 
-def test_the_readme_and_the_index_point_to_the_cheatsheet():
-    assert "agent_cheatsheet" in (ROOT / "README.md").read_text()
-    assert ":doc:`agent_cheatsheet`" in (ROOT / "doc/source/index.rst").read_text()
+def test_the_readme_and_the_index_point_to_the_reference():
+    assert "agent_reference" in (ROOT / "README.md").read_text()
+    assert ":doc:`agent_reference`" in (ROOT / "doc/source/index.rst").read_text()
+
+
+def test_every_one_liner_in_the_docs_names_the_agent_reference():
+    one_liner = re.compile(r"automata\.__file__\)\.parent / 'docs' / '([^']+)'")
+    named = {
+        name
+        for page in [ROOT / "README.md", *(ROOT / "doc" / "source").rglob("*.rst")]
+        for name in one_liner.findall(page.read_text())
+    }
+
+    assert named == {"agent_reference.rst"}
+    assert (ROOT / "doc" / "source" / "agent_reference.rst").exists()
 
 
 # what automata status says about the example course ===================================

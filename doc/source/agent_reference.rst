@@ -1,4 +1,4 @@
-Agent Cheat Sheet
+Agent Reference
 =================
 
 This page is intended for AI agents. It summarizes, on one page, what an agent
@@ -11,6 +11,9 @@ the end for a snippet to include in a course's ``AGENTS.md`` or
 ``CLAUDE.md``). Each section ends with the page that covers its topic in full.
 Those pages are in the same directory as this one: ``automata/docs/`` in the
 installed package, or ``doc/source/`` in a checkout of automata's repository.
+Three complete example courses are in ``examples/`` beside them
+(``simple-course``, ``latex-course`` and ``full-course``, which uses every
+feature); the pages include their files by path.
 
 The examples are the files of one small course, each shown with its path. The
 recipes are stand-ins (``echo``) for what a course would run (``latexmk -pdf
@@ -860,15 +863,17 @@ its ``AGENTS.md`` or ``CLAUDE.md``:
     This course's website and materials are built by automata, from
     `automata.yaml`, the `collection.yaml` and `publication.yaml` files beside
     the materials, and the pages in the website's content directory. Before
-    editing any of these, read automata's agent cheat sheet, which is installed
+    editing any of these, read automata's agent reference, which is installed
     with the package. Print its path with:
 
-        python -c "import automata, pathlib; print(pathlib.Path(automata.__file__).parent / 'docs' / 'agent_cheatsheet.rst')"
+        python -c "import automata, pathlib; print(pathlib.Path(automata.__file__).parent / 'docs' / 'agent_reference.rst')"
 
-    (Run it in the course's environment, e.g. with `uv run python`.) The other
-    pages of automata's documentation are in the same directory. automata's
-    configuration files are resolved by smartconfig, whose syntax (`${...}`,
-    not `{{ }}`; function calls; schemas) is in smartconfig's own cheat sheet:
+    (Run it in the course's environment, e.g. with `uv run python`. If
+    automata was installed with `uv tool install`, run it with
+    `"$(uv tool dir)/automata/bin/python"`.) The other pages of automata's
+    documentation are in the same directory. automata's configuration files
+    are resolved by smartconfig, whose syntax (`${...}`, not `{{ }}`; function
+    calls; schemas) is in smartconfig's own cheat sheet:
 
         python -c "import smartconfig, pathlib; print(pathlib.Path(smartconfig.__file__).parent / 'docs' / 'agent_cheatsheet.rst')"
 
