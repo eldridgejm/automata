@@ -23,7 +23,10 @@ from .extensions._apply import all_extensions, check_theme
 from .util.resolution import (
     describe_config_error,
     explain,
+    include_cycle,
+    include_target,
     located,
+    read_included_file,
     relative_includes,
     resolve,
 )
@@ -361,7 +364,12 @@ def read_config_with_source_map(
         *element_schemas*) configures an element not among them.
 
     """
-    yaml_content = path.read_text()
+    try:
+        yaml_content = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as e:
+        raise Error(f"{path} is not UTF-8 text (byte {e.start}).") from None
+    except IsADirectoryError:
+        raise Error(f"{path} is a directory, not a file.") from None
     config_dict, source_map = parse_yaml_with_source_map(yaml_content, source=path)
     if config_dict is None:
         raise Error(f"{path} is empty.")
@@ -369,7 +377,9 @@ def read_config_with_source_map(
     # website.elements may be in an included file (or website, or the whole
     # configuration, may be); its includes are read here, so that it can be left
     # as written, or its element names checked, before it is resolved
-    config_dict = _inline_includes(config_dict, _ELEMENTS, path.parent, source_map)
+    config_dict = _inline_includes(
+        config_dict, _ELEMENTS, path.parent, (path.absolute(),), source_map
+    )
     if element_schemas is None:
         config_dict = _elements_as_written(config_dict)
         schema = smartconfig.prototypes.schema_of(Config)
@@ -436,6 +446,7 @@ def _inline_includes(
     data: Any,
     keys: tuple[str, ...],
     directory: Path,
+    chain: tuple[Path, ...],
     source_map: SourceMap,
     keypath: tuple[str, ...] = (),
 ) -> Any:
@@ -444,45 +455,63 @@ def _inline_includes(
     of :func:`automata.util.resolution.resolve` would, recording each in
     *source_map*.
 
-    An include that can't be read here (its path has ``${ ... }``, or the file
-    is missing or invalid) is left as is, for resolution to report.
+    *data* is written in the last file of *chain* (the files that include it,
+    outermost first, and it), in *directory*. An include that can't be read
+    here (its path has ``${ ... }``, or the file is missing or invalid) is left
+    as is, for resolution to report.
+
+    Raises
+    ------
+    automata.exceptions.Error
+        If the includes never end (a file includes itself, directly or not).
 
     """
-    included = _inline_include(data, directory, source_map, keypath)
+    included = _inline_include(data, directory, chain, source_map, keypath)
     while included is not data:
         data = included
-        included = _inline_include(data, directory, source_map, keypath)
+        included = _inline_include(data, directory, chain, source_map, keypath)
     if not keys or not isinstance(data, dict) or keys[0] not in data:
         return data
     key = keys[0]
     return {
         **data,
         key: _inline_includes(
-            data[key], keys[1:], directory, source_map, (*keypath, key)
+            data[key], keys[1:], directory, chain, source_map, (*keypath, key)
         ),
     }
 
 
 def _inline_include(
-    data: Any, directory: Path, source_map: SourceMap, keypath: tuple[str, ...]
+    data: Any,
+    directory: Path,
+    chain: tuple[Path, ...],
+    source_map: SourceMap,
+    keypath: tuple[str, ...],
 ) -> Any:
     """The contents of the file *data* includes, or *data* itself if it isn't an
     include that can be read here (see :func:`_inline_includes`)."""
     if not (isinstance(data, dict) and list(data) == ["__include__"]):
         return data
-    target = data["__include__"]
+    target, directory, chain = include_target(data["__include__"], directory, chain)
     if not isinstance(target, str) or "${" in target:
         return data
     include_path = (directory / target).absolute()
+    reason = include_cycle(include_path, chain)
+    if reason is not None:
+        raise Error(
+            describe_config_error(
+                reason, keypath, file=chain[-1], source_map=source_map
+            )
+        )
     try:
         included, included_map = parse_yaml_with_source_map(
-            include_path.read_text(), source=include_path
+            read_included_file(include_path), source=include_path
         )
-    except (OSError, Error):
+    except (ValueError, Error):
         return data
     source_map.add_include(keypath, included_map)
     # includes in the included file are relative to it
-    return relative_includes(included, include_path.parent)
+    return relative_includes(included, (*chain, include_path))
 
 
 def _elements_as_written(config_dict: Any) -> Any:

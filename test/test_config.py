@@ -2,6 +2,8 @@
 
 import contextlib
 import datetime
+import subprocess
+import sys
 from pathlib import Path
 from textwrap import dedent, indent
 
@@ -793,6 +795,62 @@ def test_schema_json_errors_name_the_file(
     assert str(excinfo.value).startswith(f"{schema_file}{expected}")
 
 
+# the course and website, as in the tests below (11 lines)
+_COURSE_YAML = """\
+course:
+  name: T
+  title: T
+  term: F
+  first_week_start: 2026-01-05
+  timezone: America/Los_Angeles
+"""
+
+_SITE_YAML = """\
+website:
+  theme: default
+  content_directory: content
+  build_directory: _build
+"""
+
+
+def _write_files(directory: Path, files: dict[str, str]) -> Path:
+    """Write *files* (relative path: text) under *directory*; return its
+    automata.yaml."""
+    for name, text in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return directory / "automata.yaml"
+
+
+def _read_config_in_subprocess(path: Path, timeout: float = 10) -> str:
+    """Read the configuration at *path* in a child process: "Error: <message>"
+    for an automata Error, "OK" if it reads, failing the test if the read
+    doesn't finish within *timeout* seconds."""
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from automata import exceptions\n"
+        "from automata.config import read_config\n"
+        "try:\n"
+        "    read_config(Path(sys.argv[1]))\n"
+        "except exceptions.Error as e:\n"
+        "    print('Error:', e)\n"
+        "else:\n"
+        "    print('OK')\n"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", code, str(path)],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"reading {path} didn't finish within {timeout} s")
+    return result.stdout.strip() or result.stderr.strip()
+
+
 # undefined names ======================================================================
 
 
@@ -1015,6 +1073,256 @@ def test_include_can_be_written_as_a_tag(tmp_path: Path) -> None:
     config = read_config(config_file)
 
     assert config.vars["schedule"] == {"week_topics": ["Intro"]}
+
+
+# includes: cycles, paths, and errors =================================================
+
+
+def test_a_website_that_includes_itself_is_an_error_not_a_hang(tmp_path):
+    # given a website.yaml that includes itself
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + "website: !include website.yaml\n",
+            "website.yaml": "!include website.yaml\n",
+        },
+    )
+
+    # when the configuration is read
+    output = _read_config_in_subprocess(config)
+
+    # then it is an error
+    assert output.startswith("Error:")
+
+
+def test_a_cycle_of_files_included_at_the_root_is_an_error_not_a_hang(tmp_path):
+    # given automata.yaml including a.yaml, which includes b.yaml, which
+    # includes a.yaml
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": "!include a.yaml\n",
+            "a.yaml": "!include b.yaml\n",
+            "b.yaml": "!include a.yaml\n",
+        },
+    )
+
+    # when the configuration is read
+    output = _read_config_in_subprocess(config)
+
+    # then it is an error
+    assert output.startswith("Error:")
+
+
+def test_a_cycle_of_includes_under_vars_is_an_error_naming_the_files(tmp_path):
+    # given vars.a, on line 12, including a.yaml, which includes b.yaml, which
+    # includes a.yaml
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML
+            + _SITE_YAML
+            + "vars:\n  a: !include a.yaml\n",
+            "a.yaml": "x: !include b.yaml\n",
+            "b.yaml": "!include a.yaml\n",
+        },
+    )
+
+    # when the configuration is read
+    output = _read_config_in_subprocess(config)
+
+    # then the error is located where a.yaml includes b.yaml (whose include is
+    # its whole contents), and names the files in the cycle
+    a, b = tmp_path / "a.yaml", tmp_path / "b.yaml"
+    assert output.startswith(f"Error: {a}:1: vars.a.x: ")
+    assert f'"{a}" includes "{b}" includes "{a}"' in output
+
+
+def test_an_include_cycle_through_a_parent_directory_is_an_error(tmp_path):
+    # given a website.yaml that includes itself by a path through its parent
+    # directory, which is longer each time
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + "website: !include sub/website.yaml\n",
+            "sub/website.yaml": "!include ../sub/website.yaml\n",
+        },
+    )
+
+    # when the configuration is read
+    output = _read_config_in_subprocess(config)
+
+    # then it is an error naming the file
+    assert output.startswith("Error:")
+    assert f'"{tmp_path / "sub" / "website.yaml"}" includes' in output
+
+
+def test_a_file_included_twice_but_not_in_a_cycle_is_read(tmp_path):
+    # given a file included in two places, once from another included file
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML
+            + _SITE_YAML
+            + "vars:\n  a: !include shared.yaml\n  b: !include b.yaml\n",
+            "b.yaml": "shared: !include shared.yaml\n",
+            "shared.yaml": "1\n",
+        },
+    )
+
+    # when the configuration is read
+    vars = read_config(config).vars
+
+    # then both includes are read
+    assert vars == {"a": 1, "b": {"shared": 1}}
+
+
+def test_an_interpolated_absolute_include_in_an_included_file_is_read(tmp_path):
+    # given a file outside the project, named by an absolute path in vars, and
+    # included by an interpolated path in automata.yaml and in an included file
+    shared = tmp_path / "elsewhere" / "shared.yaml"
+    shared.parent.mkdir()
+    shared.write_text("office: B240\n")
+    config = _write_files(
+        tmp_path / "project",
+        {
+            "automata.yaml": _COURSE_YAML + _SITE_YAML + "vars:\n"
+            f"  shared: {shared}\n"
+            '  top: !include "${ vars.shared }"\n'
+            "  nested: !include sub/nested.yaml\n",
+            "sub/nested.yaml": 'inner: !include "${ vars.shared }"\n',
+        },
+    )
+
+    # when the configuration is read
+    vars = read_config(config).vars
+
+    # then both includes read the shared file
+    assert vars["top"] == {"office": "B240"}
+    assert vars["nested"] == {"inner": {"office": "B240"}}
+
+
+def test_an_interpolated_relative_include_in_an_included_file_is_relative_to_it(
+    tmp_path,
+):
+    # given an included file that includes a file named by an interpolated
+    # relative path
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + _SITE_YAML + "vars:\n"
+            "  name: office.yaml\n"
+            "  nested: !include sub/nested.yaml\n",
+            "sub/nested.yaml": 'inner: !include "${ vars.name }"\n',
+            "sub/office.yaml": "B240\n",
+        },
+    )
+
+    # when the configuration is read
+    vars = read_config(config).vars
+
+    # then the path is relative to the included file
+    assert vars["nested"] == {"inner": "B240"}
+
+
+def test_an_include_written_raw_in_an_included_file_is_kept_as_written(tmp_path):
+    # given an included file with a raw value that has an include
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + _SITE_YAML + "vars:\n"
+            "  sub: !include sub/x.yaml\n",
+            "sub/x.yaml": "kept: !raw {__include__: foo.yaml}\n",
+        },
+    )
+
+    # when the configuration is read
+    vars = read_config(config).vars
+
+    # then the raw value is as written
+    assert vars["sub"] == {"kept": {"__include__": "foo.yaml"}}
+
+
+def test_a_non_string_include_path_is_located(tmp_path):
+    # given an include whose path, on line 12, is a list
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML
+            + _SITE_YAML
+            + "vars:\n  schedule: !include [schedule.yaml]\n"
+        },
+    )
+
+    # when the configuration is read
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config)
+
+    # then the error gives the include's line and keypath
+    assert str(excinfo.value) == (
+        f"{config}:12: vars.schedule: Expected a string, but got a list."
+    )
+
+
+def test_including_a_directory_is_reported_without_the_exception_type(tmp_path):
+    # given an include, on line 12, of a directory
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + _SITE_YAML + "vars:\n  a: !include sub\n",
+            "sub/x.yaml": "1\n",
+        },
+    )
+
+    # when the configuration is read
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config)
+
+    # then the error is located at the include, and in automata's words
+    message = str(excinfo.value)
+    assert message.startswith(f"{config}:12: vars.a: ")
+    assert "IsADirectoryError" not in message
+
+
+def test_including_a_file_that_is_not_utf8_is_reported_without_the_exception_type(
+    tmp_path,
+):
+    # given an include, on line 12, of a Latin-1 file
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML
+            + _SITE_YAML
+            + "vars:\n  a: !include latin1.yaml\n"
+        },
+    )
+    (tmp_path / "latin1.yaml").write_bytes("room: caf\xe9\n".encode("latin-1"))
+
+    # when the configuration is read
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config)
+
+    # then the error is located at the include, names the file, and is in
+    # automata's words
+    message = str(excinfo.value)
+    assert message.startswith(f"{config}:12: vars.a: ")
+    assert "latin1.yaml" in message
+    assert "UnicodeDecodeError" not in message
+
+
+def test_an_automata_yaml_that_is_not_utf8_is_an_automata_error(tmp_path):
+    # given an automata.yaml in Latin-1
+    config = tmp_path / "automata.yaml"
+    config.write_bytes(
+        (_COURSE_YAML + _SITE_YAML + "vars:\n  room: caf\xe9\n").encode("latin-1")
+    )
+
+    # when the configuration is read
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config)
+
+    # then the error names the file
+    assert str(config) in str(excinfo.value)
 
 
 # website.elements: the two passes =====================================================

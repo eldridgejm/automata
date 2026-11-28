@@ -347,8 +347,12 @@ Use ``!include`` to split configuration across files:
       elements:
         schedule: !include "schedule.yaml"
 
-The value is the included file's contents. The path is resolved relative to
-the file containing the ``!include``, and included files can include others.
+The value is the included file's contents, read as UTF-8. The path may use
+variables (``!include "${ vars.shared }"``). A relative path is resolved
+relative to the file containing the ``!include``, and included files can
+include others, but not themselves: a file that includes itself, directly or
+through other files, is an error naming the files. An ``!include`` inside a
+``!raw`` value is kept as written.
 
 ``!include "schedule.yaml"`` is shorthand for a mapping with the single key
 ``__include__``, which can also be written out:
