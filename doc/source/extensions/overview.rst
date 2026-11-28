@@ -4,8 +4,8 @@ Extension Overview
 What is an extension?
 ---------------------
 
-An extension is a Python object with a ``name`` and, all optional, what it
-adds to the site:
+An extension is an ``Extension`` object with a ``name`` and, all optional,
+what it adds to automata:
 
 - ``templates``, ``static_files``, ``elements`` and ``pages`` --- website
   inputs, by name (see `How extensions combine`_);
@@ -172,7 +172,10 @@ user's config is validated against it, and defaults are applied, before
             schema=schema,
         )
 
-When loaded from a directory, the schema is read from ``schema.json``.
+A module that exports ``schema`` but not ``make_extension`` is an error, since
+the schema would never be used. When loaded from a directory, the schema is
+read from ``schema.json`` (or from ``extension.py``; see
+`Directory extensions with Python`_).
 
 If an extension has a schema, its config is always validated, even when none is
 given (it is treated as empty). Defaults are applied, and missing required keys

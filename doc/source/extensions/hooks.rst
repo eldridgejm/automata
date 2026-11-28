@@ -25,7 +25,9 @@ of its ``Extension``; see :doc:`overview`.)
 **Signature:** ``(RenderPreHookArgs) -> None``
 
 Called before pages are read from the content directory. ``RenderPreHookArgs``
-has ``content_directory`` and ``build_directory``. Because files written to the
+has ``content_directory`` and ``build_directory``. It is fired by
+:meth:`Automata.render_website`, which reads the pages;
+``automata.website.render``, which is given them, doesn't fire it. Because files written to the
 content directory at this point are picked up as pages, this is the hook to use
 from a shell script that generates pages (for example, a practice-problem
 generator)::
@@ -81,42 +83,64 @@ CSS minification, image optimization).
 Publish hooks
 -------------
 
-Fired by ``automata publish`` (see :doc:`/guide/deployment`):
+Fired by ``automata publish`` (see :doc:`/guide/deployment`), after the site
+is built:
 
-- ``on_publish_pre`` / ``on_publish_post`` (observers) --- called around each
-  target, with ``build_directory`` and ``strategy`` (but not for a dry run).
+- ``on_publish_pre`` / ``on_publish_post`` (observers, given
+  ``PublishPreHookArgs`` / ``PublishPostHookArgs``) --- called before and after
+  each target is published to, with ``build_directory`` and ``strategy`` (the
+  target's strategy's name). They aren't called for a dry run.
 
 
 Materials hooks
 ---------------
 
 These hooks are fired during material discovery, building, and
-exporting. They are primarily used for logging and monitoring.
+exporting. They are primarily used for logging and monitoring. All are
+observers; each is given one of the argument dataclasses in
+``automata.hooks``, named below with its fields.
 
-Discovery hooks (``DiscoverHooks``):
+Discovery hooks (``DiscoverHooks``), given ``DiscoverHookArgs`` (``path``, and
+``key``, which is ``None`` for ``on_discover_skip``). They are fired by
+:meth:`Automata.discover` and by the build, but not by ``automata status``,
+``calendar`` or ``check``:
 
-- ``on_discover_collection`` --- called when a collection is found.
+- ``on_discover_collection`` --- called when a collection is found (``path``
+  is its ``collection.yaml``).
 - ``on_discover_publication`` --- called when a publication is found.
-- ``on_discover_skip`` --- called when a directory is skipped.
+- ``on_discover_skip`` --- called when a directory is skipped (the build and
+  content directories, hidden directories, and those matched by ``ignore``).
 
 Build hooks (``BuildHooks``), fired during the build-materials step, once per
 node or artifact (not once per site build):
 
-- ``on_build_materials_node`` --- called when building a collection, publication, or artifact.
-- ``on_build_artifact_too_soon`` --- called when an artifact's release time hasn't passed.
+- ``on_build_materials_node`` --- called when building a collection,
+  publication, or artifact. ``BuildMaterialsNodeHookArgs``: ``key`` and
+  ``node_type`` (``"collection"``, ``"publication"``, or ``"artifact"``).
+- ``on_build_artifact_too_soon`` --- called when an artifact's release time
+  hasn't passed.
 - ``on_build_artifact_not_ready`` --- called when an artifact has ``ready: false``.
-- ``on_build_artifact_missing`` --- called when an artifact is missing but ``missing_ok: true``.
+- ``on_build_artifact_missing`` --- called when an artifact is missing but
+  ``missing_ok: true``.
 - ``on_build_artifact_recipe`` --- called just before an artifact's recipe starts.
 - ``on_build_artifact_recipe_done`` --- called when an artifact's recipe has
-  finished, successfully or not, before its file is checked, with its
-  ``returncode`` and ``output`` (stdout and stderr together, or ``null`` if it
-  went straight to the terminal, with ``--verbose --jobs 1``).
+  finished, successfully or not, before its file is checked.
+  ``BuildArtifactRecipeDoneHookArgs``: ``workdir``, ``path``, ``recipe``,
+  ``returncode``, and ``output`` (stdout and stderr together, or ``None`` if
+  it went straight to the terminal, with ``--verbose --jobs 1``).
 - ``on_build_artifact_success`` --- called when an artifact has been built.
+  ``BuildArtifactSuccessHookArgs``: ``workdir``, ``path``, and ``returncode``
+  (``None`` if the artifact has no recipe).
 - ``on_build_waiting_for_recipes`` --- called once, when the build has failed
   (a recipe failed, say) while other recipes are still running, with those
-  recipes (``running``, each like ``on_build_artifact_recipe``'s argument):
-  no more are started, and the build waits for these to finish before
-  raising the failure.
+  recipes (``BuildWaitingHookArgs``: ``running``, a list of
+  ``BuildArtifactHookArgs``): no more are started, and the build waits for
+  these to finish before raising the failure.
+
+The ``too_soon``, ``not_ready``, ``missing`` and ``recipe`` hooks are given
+``BuildArtifactHookArgs``: the artifact's ``workdir``, ``path``, ``recipe``,
+``release_time`` (an ISO format string, or ``None``), ``ready``, and
+``missing_ok``.
 
 Recipes run several at once (see ``build.jobs`` in :doc:`/guide/configuration`),
 but the build hooks are all called from the thread that runs the build, one at
@@ -128,8 +152,10 @@ one's ``on_build_artifact_success``).
 
 Export hooks (``ExportHooks``):
 
-- ``on_export_node`` --- called when exporting a node.
-- ``on_export_copy`` --- called when copying a file.
+- ``on_export_node`` --- called when exporting a collection, publication, or
+  artifact. ``ExportNodeHookArgs``: ``key`` and ``node_type``.
+- ``on_export_copy`` --- called when copying a file. ``ExportCopyHookArgs``:
+  ``src`` and ``dst``.
 
 
 Hook priority
@@ -178,10 +204,11 @@ The script receives the hook args as a JSON object on stdin. For example,
 .. code-block:: json
 
     {
-        "build_directory": "_build"
+        "build_directory": "/home/me/dsc40b/_build"
     }
 
-Shell scripts can be disabled per-hook with ``allow_shell=False``.
+Paths are sent as strings. Those that ``Automata`` gives the hooks are
+absolute, except an artifact's ``path``, which is relative to its ``workdir``.
 
 Directory extensions can also provide shell script hooks as files in a
 ``hooks/`` subdirectory, each named after an observer hook point (see
