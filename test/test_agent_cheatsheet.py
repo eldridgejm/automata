@@ -355,7 +355,7 @@ def test_a_common_mistake_is_reported(mistake, course):
 
 
 @pytest.mark.integration
-def test_jinja_braces_and_dict_methods_in_a_page(course):
+def test_jinja_braces_and_a_key_named_like_a_method_in_a_page(course):
     _mutated(course, "automata.yaml", "vars:\n", "vars:\n  items: Bring a pencil\n")
     page = course / "website/content/homeworks.md"
     page.write_text(
@@ -366,8 +366,8 @@ def test_jinja_braces_and_dict_methods_in_a_page(course):
     html = (course / "_build/homeworks.html").read_text()
 
     assert "{{ course.name }}" in html
-    assert "built-in method items" in html
-    assert "Bring a pencil" in html
+    assert "built-in method" not in html
+    assert html.count("Bring a pencil") == 2
 
 
 def test_publications_are_in_the_order_of_their_keys_as_text(course):

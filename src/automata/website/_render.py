@@ -25,6 +25,7 @@ from ..hooks import (
 )
 from ..materials import ExportedArtifact, Universe, deserialize
 from ..util import markdown as markdown_util
+from ..util.jinja import Environment
 from ..util.resolution import (
     ConfigError,
     TemplateError,
@@ -98,7 +99,7 @@ def _create_page_environment(
     theme's templates (of *jinja_environment*) available to include and
     import."""
     assert jinja_environment.loader is not None
-    return jinja2.Environment(
+    return Environment(
         loader=_PageLoader(jinja_environment.loader), **PAGE_JINJA_OPTIONS
     )
 
@@ -115,7 +116,7 @@ def _interpolate(
 
     """
     if page_environment is None:
-        page_environment = jinja2.Environment(**PAGE_JINJA_OPTIONS)
+        page_environment = Environment(**PAGE_JINJA_OPTIONS)
     return page_environment.from_string(content).render(**context.to_dict())
 
 
@@ -155,7 +156,7 @@ def template_line(
 
 def _create_jinja_environment(templates: dict[str, str]) -> jinja2.Environment:
     """Create a Jinja2 environment from a dictionary of templates."""
-    return jinja2.Environment(loader=NamedDictLoader(templates), **JINJA_OPTIONS)
+    return Environment(loader=NamedDictLoader(templates), **JINJA_OPTIONS)
 
 
 def _load_materials(

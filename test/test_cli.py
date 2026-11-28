@@ -979,6 +979,29 @@ def test_resolve_template_takes_the_publication_by_its_path(project, tmp_path):
     assert result.stdout == "2"
 
 
+def test_resolve_template_finds_metadata_keys_named_like_methods(project, tmp_path):
+    _with_homework_metadata(project)
+    (project / "homeworks" / "collection.yaml").write_text(
+        "publication_schema:\n  required_artifacts: [homework.pdf]\n"
+    )
+    _homework(project).write_text(
+        "metadata:\n"
+        "  items: Five problems\n"
+        "  values: Honesty\n"
+        "artifacts:\n"
+        "  homework.pdf: {path: homework.pdf, release_time: 2025-10-06 09:00:00}\n"
+    )
+    template = tmp_path / "t.txt"
+    template.write_text(
+        "${ publication.metadata.items }; ${ publication.metadata.values }; "
+        "${ vars.keys() | join(',') }"
+    )
+
+    result = _invoke("resolve", "homeworks/hw01", "--template", str(template))
+
+    assert result.stdout == "Five problems; Honesty; course_code"
+
+
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [

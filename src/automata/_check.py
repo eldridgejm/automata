@@ -14,6 +14,7 @@ from .builtin.elements._schedule import config_problems
 from .config import CONFIGURATION_FILENAME, course_variables
 from .exceptions import Error
 from .extensions import WebsiteInputs, website_inputs
+from .util.jinja import Environment
 from .util.resolution import ConfigError, local_time, located
 from .website import Page, load_content_directory
 from .website._frontmatter import FrontmatterError, read_frontmatter
@@ -124,7 +125,7 @@ def _check_schedules(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
 # pages ================================================================================
 
 # the syntax of pages and templates, as rendering uses it
-_ENVIRONMENT = jinja2.Environment(**PAGE_JINJA_OPTIONS)
+_ENVIRONMENT = Environment(**PAGE_JINJA_OPTIONS)
 
 
 def _check_pages(project: Automata) -> list[Problem]:

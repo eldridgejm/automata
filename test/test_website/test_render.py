@@ -2557,3 +2557,66 @@ def test_an_elements_missing_template_is_an_error_naming_the_element(
     assert 'element "greeting"' in message
     assert f'"{missing}"' in message
     assert "neither the theme nor an extension provides it" in message
+
+
+# keys named like a mapping's methods ==================================================
+
+
+def test_a_pages_dotted_name_is_a_key_named_like_a_method(tmpsite, theme):
+    # given vars whose keys are named like dict methods
+    tmpsite.make_page("index.md", "${ vars.items } and ${ vars.values }.")
+
+    # when
+    _render(tmpsite, vars={"items": "A pencil", "values": "Honesty"}, theme=theme)
+
+    # then the keys are found, not the methods
+    output = tmpsite.get_output("index.html")
+    assert "A pencil and Honesty." in output
+    assert "built-in method" not in output
+
+
+def test_a_pages_mapping_methods_work_when_no_key_has_their_name(tmpsite, theme):
+    tmpsite.make_page(
+        "index.md",
+        "${ vars.keys() | join(',') }; "
+        "{% for k, v in vars.items() %}${ k }=${ v } {% endfor %}",
+    )
+
+    _render(tmpsite, vars={"a": 1, "b": 2}, theme=theme)
+
+    assert "a,b; a=1 b=2" in tmpsite.get_output("index.html")
+
+
+def test_a_theme_templates_dotted_name_is_a_key_named_like_a_method(tmpsite):
+    theme = Extension(
+        name="test-theme",
+        templates={"page.html": "<p>${ vars.items }|${ vars.get }</p>${ content }"},
+    )
+    tmpsite.make_page("index.md", "hello")
+
+    _render(tmpsite, theme=theme, vars={"items": "A pencil", "get": "Got"})
+
+    assert "<p>A pencil|Got</p>" in tmpsite.get_output("index.html")
+
+
+def test_an_elements_templates_dotted_name_is_a_key_named_like_a_method(tmpsite):
+    class Note(automata.website.Element):
+        template = "elements/note.html"
+        schema = {"type": "any"}
+
+    theme = Extension(
+        name="notes",
+        elements={"note": Note},
+        templates={
+            "page.html": "${ content }",
+            "elements/note.html": (
+                "[${ vars.items }/${ element_config.copy }/"
+                "${ element_config.keys() | join(',') }]"
+            ),
+        },
+    )
+    tmpsite.make_page("index.html", '${ elements.note({"copy": "Copied"}) }\n')
+
+    _render(tmpsite, theme=theme, vars={"items": "A pencil"})
+
+    assert "[A pencil/Copied/copy]" in tmpsite.get_output("index.html")

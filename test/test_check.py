@@ -126,6 +126,17 @@ def test_check_accepts_frontmatter_that_uses_the_course(tmp_path):
     assert problems == []
 
 
+def test_a_page_using_keys_named_like_methods_is_not_a_problem(tmp_path):
+    project = _write_project(tmp_path / "project")
+    (project / "content" / "index.md").write_text(
+        "---\nvars:\n  items: [a, b]\n  copy: Text\n---\n"
+        "${ frontmatter.vars.items | join(', ') } ${ frontmatter.vars.copy }\n"
+        "{% for k in frontmatter.vars.keys() %}${ k }{% endfor %}\n"
+    )
+
+    assert Automata(project).check(current_time=_JAN_15) == []
+
+
 def test_a_page_with_a_comment_delimiter_is_not_a_problem(tmp_path):
     # pages have no Jinja comments, so {# is text (a MathJax macro's {#1})
     project = _write_project(tmp_path / "project")

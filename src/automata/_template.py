@@ -9,6 +9,7 @@ from typing import Any
 import jinja2
 
 from .exceptions import Error
+from .util.jinja import Environment
 from .util.undefined import StrictUndefined
 from .website._render import NamedDictLoader, template_line
 
@@ -21,7 +22,7 @@ def _environment(name: str, source: str) -> jinja2.Environment:
     ``{%`` and ``{#1}``. Undefined names are errors, and the template's
     trailing newline is kept.
     """
-    return jinja2.Environment(
+    return Environment(
         loader=NamedDictLoader({name: source}),
         # automata's own copy, since smartconfig 0.6.0 no longer exports one
         undefined=StrictUndefined,
