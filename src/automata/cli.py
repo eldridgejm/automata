@@ -1023,9 +1023,6 @@ def calendar(
     end: Optional[str] = typer.Option(
         None, "--to", help="Show only dates on or before this one (YYYY-MM-DD)."
     ),
-    week_start: str = typer.Option(
-        "sunday", "--week-start", help="The day weeks start on: sunday or monday."
-    ),
     all_weeks: bool = typer.Option(
         False,
         "--all-weeks",
@@ -1068,7 +1065,6 @@ def calendar(
             keys=key or None,
             start=_parse_date(start, "--from"),
             end=_parse_date(end, "--to"),
-            week_start=week_start,
             all_weeks=all_weeks,
             highlight_today=highlight_today,
             current_time=_get_current_time(current_time, project),

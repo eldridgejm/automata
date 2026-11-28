@@ -62,9 +62,8 @@ Any other top-level key is an error.
 
 The course (required). It is available everywhere ``vars`` is, as ``course``
 (e.g. ``${ course.name }``), and automata uses it: the default theme's titles
-are the course's name and title (unless set in the theme's config), and weeks
-are numbered from ``first_week_start``, in the schedule and in
-``automata calendar``. Times are in the course's ``timezone``, whatever the
+are the course's name and title (unless set in the theme's config), and its
+weeks are the schedule's and ``automata calendar``'s. Times are in the course's ``timezone``, whatever the
 time zone of the machine that builds the site.
 
 .. list-table::
@@ -86,8 +85,10 @@ time zone of the machine that builds the site.
      - The term, e.g. ``"Spring 2026"``.
    * - ``first_week_start``
      - (required)
-     - The first day of the first week, e.g. ``2026-03-30``. Weeks are numbered
-       from it.
+     - The first day of the first week, e.g. ``2026-03-30``. Each week is
+       seven days from it, starting on its weekday (a Monday, here), and weeks
+       are numbered from it, in the schedule and in ``automata calendar``
+       alike.
    * - ``timezone``
      - (required)
      - The course's time zone, as named in the IANA time zone database, e.g.

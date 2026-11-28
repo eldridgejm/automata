@@ -262,21 +262,21 @@ The primary interface is the ``Automata`` class.
         :raises automata.exceptions.Error: If the materials can't be
             discovered.
 
-    .. method:: calendar(categories=None, keys=None, start=None, end=None, week_start="sunday", all_weeks=False, highlight_today=True, current_time=None)
+    .. method:: calendar(categories=None, keys=None, start=None, end=None, all_weeks=False, highlight_today=True, current_time=None)
 
         A week-by-week calendar of the dates in the materials' metadata, and
         of events, as configured in the ``calendar`` section of
-        ``automata.yaml`` (see ``automata calendar``). Builds nothing.
+        ``automata.yaml`` (see ``automata calendar``). Its weeks are the
+        course's: each starts on the weekday of ``course.first_week_start``.
+        Builds nothing.
 
         :param categories: Show only these categories: collections and event
             groups.
         :param keys: Show only dates under metadata keys matching one of these
             glob patterns (e.g. ``"due"``), and no events.
         :param start: Show only dates on or after this one. By default, the
-            first day of the current week.
+            first day of the current (course) week.
         :param end: Show only dates on or before this one.
-        :param week_start: The day weeks start on: ``"sunday"`` or
-            ``"monday"``.
         :param all_weeks: Show every week, not just the current one and later
             ones.
         :param highlight_today: Whether the renderings highlight today.

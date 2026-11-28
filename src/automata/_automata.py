@@ -579,7 +579,6 @@ class Automata:
         keys: Sequence[str] | None = None,
         start: datetime.date | None = None,
         end: datetime.date | None = None,
-        week_start: str = "sunday",
         all_weeks: bool = False,
         highlight_today: bool = True,
         current_time: datetime.datetime | None = None,
@@ -591,7 +590,9 @@ class Automata:
         ``collections``, which metadata keys' dates to show for each collection
         (e.g. ``released`` and ``due``), and, under ``events``, groups of dates
         of their own (e.g. exams and holidays), with optional labels and colors.
-        Builds nothing and runs no recipes or hooks.
+        Its weeks are the course's: each starts on the weekday of
+        ``course.first_week_start``, and is numbered as the schedule numbers
+        it. Builds nothing and runs no recipes or hooks.
 
         Parameters
         ----------
@@ -605,9 +606,7 @@ class Automata:
         start, end : datetime.date | None
             Show only dates on or after *start* and on or before *end*. Unless
             *all_weeks* or *end* is given, *start* is the first day of the
-            current week.
-        week_start : str
-            The day weeks start on: ``"sunday"`` (the default) or ``"monday"``.
+            current (course) week.
         all_weeks : bool
             Show every week, not just the current one and later ones.
         highlight_today : bool
@@ -638,7 +637,6 @@ class Automata:
             keys=keys,
             start=start,
             end=end,
-            week_start=week_start,
             all_weeks=all_weeks,
             highlight_today=highlight_today,
             course=course_variables(self.config.course),

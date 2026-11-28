@@ -133,42 +133,83 @@ def test_configured_dates_are_placed_on_their_days(calendar):
     }
 
 
-def test_weeks_start_on_sunday_and_include_empty_weeks(calendar):
-    assert [week.start for week in calendar.weeks] == [
-        date(2025, 1, 5),
-        date(2025, 1, 12),
-        date(2025, 1, 19),
-    ]
-    assert all(len(week.days) == 7 for week in calendar.weeks)
-    assert calendar.day_names == ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-
-
-def test_weeks_can_start_on_monday(tmp_path):
-    project = write_calendar_project(tmp_path / "project")
-
-    calendar = Automata(project).calendar(
-        all_weeks=True, week_start="monday", current_time=JAN_15
-    )
-
+def test_weeks_start_on_the_weekday_of_the_courses_first_week(calendar):
+    # the course's first week starts on Monday Jan 6
     assert [week.start for week in calendar.weeks] == [
         date(2025, 1, 6),
         date(2025, 1, 13),
         date(2025, 1, 20),
     ]
+    assert all(len(week.days) == 7 for week in calendar.weeks)
     assert calendar.day_names == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
-def test_an_unknown_week_start_is_an_error(tmp_path):
+def _thursday_project(tmp_path, calendar_config: str = _CALENDAR_CONFIG) -> Path:
+    """The calendar project, with the course's first week starting on Thursday
+    Jan 2 (so its weeks are Thursday to Wednesday)."""
+    project = write_calendar_project(tmp_path / "project", calendar_config)
+    config = project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "first_week_start: 2025-01-06", "first_week_start: 2025-01-02"
+        )
+    )
+    return project
+
+
+def test_weeks_start_on_the_weekday_of_a_first_week_starting_midweek(tmp_path):
+    calendar = Automata(_thursday_project(tmp_path)).calendar(
+        all_weeks=True, current_time=JAN_15
+    )
+
+    # Homework 1 is released Monday Jan 6, in the week of Thursday Jan 2
+    assert [(week.start, week.number) for week in calendar.weeks] == [
+        (date(2025, 1, 2), 1),
+        (date(2025, 1, 9), 2),
+        (date(2025, 1, 16), 3),
+        (date(2025, 1, 23), 4),  # hw02 is due Friday Jan 24
+    ]
+    assert calendar.day_names == ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+
+
+def test_weeks_before_the_first_are_aligned_with_it_and_unnumbered(tmp_path):
+    project = _thursday_project(tmp_path)
+    config = project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "first_week_start: 2025-01-02", "first_week_start: 2025-01-16"
+        )
+    )
+
+    calendar = Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+
+    assert [(week.start, week.number) for week in calendar.weeks] == [
+        (date(2025, 1, 2), None),
+        (date(2025, 1, 9), None),
+        (date(2025, 1, 16), 1),
+        (date(2025, 1, 23), 2),
+    ]
+
+
+def test_a_calendar_week_has_the_days_of_the_schedule_week_of_its_number(tmp_path):
+    from automata.config import course_week_number
+
+    calendar = Automata(_thursday_project(tmp_path)).calendar(
+        all_weeks=True, current_time=JAN_15
+    )
+
+    for week in calendar.weeks:
+        for day in week.days:
+            assert course_week_number(date(2025, 1, 2), 1, day.date) == week.number
+
+
+def test_weeks_cannot_be_made_to_start_on_another_day(tmp_path):
     project = write_calendar_project(tmp_path / "project")
 
-    with pytest.raises(Error) as excinfo:
-        Automata(project).calendar(
-            all_weeks=True, week_start="tuesday", current_time=JAN_15
+    with pytest.raises(TypeError):
+        Automata(project).calendar(  # type: ignore[call-arg]
+            all_weeks=True, week_start="sunday", current_time=JAN_15
         )
-
-    assert str(excinfo.value) == (
-        'Weeks can start on "sunday" or "monday", not "tuesday".'
-    )
 
 
 def test_all_day_entries_come_first_then_entries_in_order_of_time(tmp_path):
@@ -254,8 +295,8 @@ def test_filtering_by_dates(tmp_path):
         date(2025, 1, 10): ["hw01 due"],
         date(2025, 1, 20): ["Homework 2 released"],
     }
-    # the weeks shown still start on Sunday
-    assert calendar.weeks[0].start == date(2025, 1, 5)
+    # the weeks shown still start on the course's weekday, Monday
+    assert calendar.weeks[0].start == date(2025, 1, 6)
 
 
 def test_a_category_not_in_the_calendar_config_is_an_error(tmp_path):
@@ -476,8 +517,8 @@ def test_the_calendar_as_a_dict_is_json(calendar):
     data = calendar.to_dict()
 
     assert json.loads(json.dumps(data)) == data
-    assert data["weeks"][0]["start"] == "2025-01-05"
-    assert data["weeks"][0]["days"][5]["entries"] == [
+    assert data["weeks"][0]["start"] == "2025-01-06"
+    assert data["weeks"][0]["days"][4]["entries"] == [
         {
             "type": "publication",
             "category": "homeworks",
@@ -556,6 +597,96 @@ def test_a_long_calendar_renders_as_a_multi_page_pdf(tmp_path):
     assert calendar.write_pdf(tmp_path / "calendar.pdf") > 1
 
 
+def _pdf_text(path: Path) -> str:
+    """The text drawn in the PDF at *path* (its content streams, inflated)."""
+    import zlib
+
+    data = path.read_bytes()
+    streams = re.findall(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S)
+    text = []
+    for stream in streams:
+        try:
+            content = zlib.decompress(stream)
+        except zlib.error:
+            content = stream
+        text += re.findall(rb"\((.*?)\) ?Tj", content)
+    return " ".join(t.decode("latin-1") for t in text)
+
+
+def test_every_rendering_starts_its_days_on_the_courses_weekday(tmp_path):
+    calendar = Automata(_thursday_project(tmp_path)).calendar(
+        all_weeks=True, current_time=JAN_15
+    )
+
+    header = _terminal_text(calendar).splitlines()
+    day_line = next(line for line in header if "Thu" in line)
+    assert day_line.index("Thu") < day_line.index("Fri") < day_line.index("Wed")
+    assert re.search(
+        r"<th>Thu</th>\s*<th>Fri</th>.*<th>Wed</th>", calendar.to_html(), re.S
+    )
+    calendar.write_pdf(tmp_path / "calendar.pdf")
+    pdf = _pdf_text(tmp_path / "calendar.pdf")
+    assert pdf.index("WEEK") < pdf.index("THU") < pdf.index("FRI") < pdf.index("WED")
+
+
+def test_json_weeks_are_the_courses_weeks(tmp_path):
+    calendar = Automata(_thursday_project(tmp_path)).calendar(
+        all_weeks=True, current_time=JAN_15
+    )
+
+    data = calendar.to_dict()
+
+    assert [(w["start"], w["number"]) for w in data["weeks"]] == [
+        ("2025-01-02", 1),
+        ("2025-01-09", 2),
+        ("2025-01-16", 3),
+        ("2025-01-23", 4),
+    ]
+    assert "week_start" not in data
+
+
+def test_icalendar_by_default_has_the_dates_from_the_current_course_week_on(
+    tmp_path,
+):
+    # Wednesday Jan 15 is in the course week starting Thursday Jan 9, so the
+    # labs' Jan 8 is left out, and hw01's Jan 10 due date is in
+    project = _thursday_project(tmp_path)
+
+    ics = Automata(project).calendar(current_time=JAN_15).to_ics()
+
+    assert "hw01/due" in ics
+    assert "lab01/date" not in ics
+
+
+def test_an_event_across_two_course_weeks_is_on_both_and_one_icalendar_event(
+    tmp_path, machine_in_utc
+):
+    # Tuesday Jan 14 to Friday Jan 17 crosses from the course week of Thursday
+    # Jan 9 into that of Thursday Jan 16
+    events = (
+        "  events:\n    holidays:\n      dates:\n"
+        "        - {label: Break, date: 2025-01-14, end: 2025-01-17}\n"
+        "        - {label: Talk, date: 2025-01-15 at 16:00:00}\n"
+    )
+    project = _thursday_project(tmp_path, _CALENDAR_CONFIG + events)
+
+    calendar = Automata(project).calendar(all_weeks=True, current_time=JAN_15)
+
+    on = {
+        week.start: [d.date for d in week.days if "Break" in str(d.entries)]
+        for week in calendar.weeks
+    }
+    assert on[date(2025, 1, 9)] == [date(2025, 1, 14), date(2025, 1, 15)]
+    assert on[date(2025, 1, 16)] == [date(2025, 1, 16), date(2025, 1, 17)]
+    events_ = _events(calendar.to_ics())
+    breaks = [e for e in events_ if "SUMMARY:Break" in e]
+    assert len(breaks) == 1
+    assert "DTSTART;VALUE=DATE:20250114\r\n" in breaks[0]
+    assert "DTEND;VALUE=DATE:20250118\r\n" in breaks[0]
+    talk = next(e for e in events_ if "SUMMARY:Talk" in e)
+    assert "DTSTART:20250116T000000Z\r\n" in talk
+
+
 # row heights ==========================================================================
 
 
@@ -588,14 +719,14 @@ def test_terminal_rows_are_the_same_height(calendar):
 
 
 def test_by_default_the_calendar_starts_with_the_current_week(tmp_path):
-    # Jan 15 is a Wednesday: its week starts on Sunday Jan 12
+    # Jan 15 is a Wednesday: its course week starts on Monday Jan 13
     project = write_calendar_project(tmp_path / "project")
 
     calendar = Automata(project).calendar(current_time=JAN_15)
 
     assert [week.start for week in calendar.weeks] == [
-        date(2025, 1, 12),
-        date(2025, 1, 19),
+        date(2025, 1, 13),
+        date(2025, 1, 20),
     ]
     assert _days_with_entries(calendar) == {
         date(2025, 1, 20): ["Homework 2 released"],
@@ -608,7 +739,7 @@ def test_from_overrides_the_default_start(tmp_path):
 
     calendar = Automata(project).calendar(start=date(2025, 1, 1), current_time=JAN_15)
 
-    assert calendar.weeks[0].start == date(2024, 12, 29)
+    assert calendar.weeks[0].start == date(2024, 12, 30)
 
 
 def test_a_calendar_with_no_dates_from_this_week_on_has_no_weeks(tmp_path):
@@ -691,7 +822,7 @@ def test_html_week_numbers_are_bold_but_not_their_dates(tmp_path):
     html = calendar.to_html()
 
     assert (
-        '<th class="week">Week 1<br><span class="week-date">Jan 5</span></th>' in html
+        '<th class="week">Week 1<br><span class="week-date">Jan 6</span></th>' in html
     )
     assert ".automata-calendar .week-date { font-weight: normal;" in html
 

@@ -200,8 +200,9 @@ Full details: guide/concepts.rst and guide/materials.rst.
 error. Every key, with its default:
 
 ``course`` (required)
-    ``name``, ``title``, ``term`` (strings), ``first_week_start`` (a date; weeks
-    are numbered from it) and ``timezone`` (an IANA name,
+    ``name``, ``title``, ``term`` (strings), ``first_week_start`` (a date; each week
+    starts on its weekday, and weeks are numbered from it, in the schedule and
+    the calendar) and ``timezone`` (an IANA name,
     like ``America/Los_Angeles``) are required. ``first_week_number`` (``1``;
     ``0`` for a course with a week 0), ``instructors`` (a list of strings,
     ``[]``), ``url`` (``null``).

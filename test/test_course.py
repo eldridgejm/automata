@@ -293,16 +293,16 @@ def _calendar_project(tmp_path, course=_COURSE):
 
 
 def test_calendar_weeks_are_numbered_from_the_course_first_week(tmp_path):
-    # the course's first week starts Monday Jan 6; the calendar's weeks start on
-    # Sunday, so the week of Sunday Jan 5 is week 1
+    # the course's first week starts Monday Jan 6, and so do the calendar's
+    # weeks
     project = _calendar_project(tmp_path)
 
     calendar = Automata(project).calendar(all_weeks=True)
 
     assert [(w.start, w.number) for w in calendar.weeks] == [
-        (datetime.date(2024, 12, 29), None),  # before the course's first week
-        (datetime.date(2025, 1, 5), 1),
-        (datetime.date(2025, 1, 12), 2),
+        (datetime.date(2024, 12, 30), None),  # before the course's first week
+        (datetime.date(2025, 1, 6), 1),
+        (datetime.date(2025, 1, 13), 2),
     ]
 
 
@@ -383,11 +383,11 @@ def test_the_schedule_no_longer_configures_its_first_week(tmp_path, key):
     assert key.split(":")[0] in str(excinfo.value)
 
 
-def test_a_first_week_starting_midweek_numbers_the_calendar_week_containing_it(
+def test_a_first_week_starting_midweek_starts_the_calendar_weeks_that_day(
     tmp_path,
 ):
-    # the course's first week starts Thursday Jan 9; the calendar's week of
-    # Sunday Jan 5 contains it, so it is week 1
+    # the course's first week starts Thursday Jan 9, so each of the calendar's
+    # weeks starts on a Thursday, and has the days of that course week
     course = _COURSE.replace(
         "first_week_start: 2025-01-06", "first_week_start: 2025-01-09"
     )
@@ -396,7 +396,7 @@ def test_a_first_week_starting_midweek_numbers_the_calendar_week_containing_it(
     calendar = Automata(project).calendar(all_weeks=True)
 
     assert [(w.start, w.number) for w in calendar.weeks] == [
-        (datetime.date(2024, 12, 29), None),
-        (datetime.date(2025, 1, 5), 1),
-        (datetime.date(2025, 1, 12), 2),
+        (datetime.date(2025, 1, 2), None),
+        (datetime.date(2025, 1, 9), 1),
+        (datetime.date(2025, 1, 16), 2),
     ]

@@ -1439,7 +1439,7 @@ def test_calendar_says_when_there_is_nothing_from_this_week_on(project):
     result = _invoke("calendar", "--current-time", "2025-02-01T12:00:00")
 
     assert (
-        "Nothing to show: there are no dates from this week (starting Sun Jan 26, "
+        "Nothing to show: there are no dates from this week (starting Mon Jan 27, "
         "2025) on. Use --all-weeks to include earlier weeks." in result.output
     )
 
@@ -1494,17 +1494,19 @@ def test_calendar_json(project):
     result = _invoke("calendar", "--all-weeks", "--json")
 
     data = json.loads(result.stdout)
-    assert data["weeks"][0]["start"] == "2025-01-05"  # a Sunday
+    # the course's first week starts on Monday Jan 6
+    assert data["weeks"][0]["start"] == "2025-01-06"
+    assert data["weeks"][0]["number"] == 1
+    assert "week_start" not in data
 
 
-def test_calendar_weeks_can_start_on_monday(project):
-    import json
-
+def test_calendar_has_no_week_start_option(project):
     _add_calendar(project)
 
-    result = _invoke("calendar", "--all-weeks", "--json", "--week-start", "monday")
+    result = runner.invoke(app, ["calendar", "--week-start", "monday"])
 
-    assert json.loads(result.stdout)["weeks"][0]["start"] == "2025-01-06"
+    assert result.exit_code == 2
+    assert "No such option" in result.output
 
 
 def test_calendar_without_configuration_is_an_error(project):

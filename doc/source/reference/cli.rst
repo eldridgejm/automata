@@ -367,7 +367,7 @@ groups. Builds nothing.
 ::
 
     automata calendar [CATEGORY]... [--key KEY]... [--all-weeks]
-                      [--from DATE] [--to DATE] [--week-start sunday|monday]
+                      [--from DATE] [--to DATE]
                       [--no-highlight-today] [--html FILE] [--pdf FILE]
                       [--ics FILE] [--json] [--current-time TIME]
 
@@ -377,10 +377,11 @@ e.g. ``--key due`` for just the due dates, and no events (nor their legend
 items); it may be given more than once. The calendar starts with the
 current week; ``--all-weeks`` shows every week, and ``--from`` and ``--to``
 (``YYYY-MM-DD``) set the dates shown: ``--to`` alone shows every date up to
-it, and a ``--to`` before ``--from`` is an error. Weeks start on Sunday, unless
-``--week-start monday``, and are numbered from the course's
-``first_week_start``: the week containing it is the first week, even if it
-starts mid-week. The calendar is titled with the course's name and term.
+it, and a ``--to`` before ``--from`` is an error. The calendar's weeks are the
+course's: each row starts on the weekday of ``first_week_start`` (so a course
+whose first week starts on a Monday has rows from Monday to Sunday), and week
+N has the days of the schedule's week N. Weeks before the first are aligned
+the same way, and unnumbered. The calendar is titled with the course's name and term.
 ``--html``, ``--pdf`` and ``--ics`` write the calendar to files instead of
 printing it (``--ics`` as an iCalendar file, which calendar apps can import or
 subscribe to; its events keep their identities when dates change, so that a

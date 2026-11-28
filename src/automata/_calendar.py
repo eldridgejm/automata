@@ -82,8 +82,8 @@ PALETTE = (
 # day names, Monday first (as datetime.date.weekday() numbers them)
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-# the days weeks can start on, and their weekday() numbers
-WEEK_STARTS = {"sunday": 6, "monday": 0}
+# the day weeks start on when there is no course (as weekday() numbers it)
+SUNDAY = 6
 
 _EXAMPLE = """calendar:
   collections:
@@ -306,8 +306,10 @@ class Calendar:
     colors : dict[str, str]
         A color (``"#rrggbb"``) for each category shown: the configured one, or
         one from a palette, which doesn't change with filtering.
-    week_start : str
-        The day weeks start on: ``"sunday"`` or ``"monday"``.
+    first_weekday : int
+        The day weeks start on, as :meth:`datetime.date.weekday` numbers it
+        (Monday is 0): the weekday of the course's ``first_week_start``, so
+        that each week is a week of the course.
 
     """
 
@@ -315,7 +317,7 @@ class Calendar:
     weeks: list[CalendarWeek]
     categories: list[str]
     colors: dict[str, str]
-    week_start: str = "sunday"
+    first_weekday: int = SUNDAY
     # e.g. "DSC 40B, Fall 2026"
     title: str = "Calendar"
     # whether the renderings highlight today
@@ -347,8 +349,7 @@ class Calendar:
     @property
     def day_names(self) -> list[str]:
         """The names of the days of a week, in order, e.g. ``["Sun", "Mon", ...]``."""
-        first = WEEK_STARTS[self.week_start]
-        return [DAY_NAMES[(first + i) % 7] for i in range(7)]
+        return [DAY_NAMES[(self.first_weekday + i) % 7] for i in range(7)]
 
     def to_dict(self) -> dict[str, Any]:
         """The calendar as JSON-ready data."""
@@ -357,7 +358,6 @@ class Calendar:
             "current_time": self.current_time.isoformat(),
             "categories": self.categories,
             "colors": self.colors,
-            "week_start": self.week_start,
             "weeks": [week.to_dict() for week in self.weeks],
         }
 
@@ -445,7 +445,6 @@ def make_calendar(
     keys: Sequence[str] | None = None,
     start: datetime.date | None = None,
     end: datetime.date | None = None,
-    week_start: str = "sunday",
     all_weeks: bool = False,
     highlight_today: bool = True,
     course: Mapping[str, Any] | None = None,
@@ -481,11 +480,13 @@ def make_calendar(
         *start* is given).
     highlight_today : bool
         Whether the renderings highlight today.
-    week_start : str
-        The day weeks start on: ``"sunday"`` (the default) or ``"monday"``.
     course : Mapping[str, Any] | None
         The course (see :func:`automata.config.course_variables`): it titles the
-        calendar and numbers its weeks, and labels can use it.
+        calendar, and its weeks are the calendar's: each starts on the weekday
+        of ``first_week_start``, and they are numbered from
+        ``first_week_number`` (the weeks before the first are unnumbered).
+        Labels can use it. Without a course, weeks start on Sunday and are
+        unnumbered.
     config_path, source_map
         Where the configuration was read from, to locate errors in it.
 
@@ -497,8 +498,6 @@ def make_calendar(
         *end* is before *start*.
 
     """
-    if week_start not in WEEK_STARTS:
-        raise Error(f'Weeks can start on "sunday" or "monday", not "{week_start}".')
     if not config:
         raise Error(
             f'{config_path} has no "calendar" section, which names the dates to '
@@ -557,9 +556,12 @@ def make_calendar(
         if start is not None and end is not None and end < start:
             raise Error(f"The calendar's end ({end}) is before its start ({start}).")
         current_time = local_time(current_time)
+        # the calendar's weeks are the course's: they start on the weekday of
+        # its first week's first day
+        first_weekday = course["first_week_start"].weekday() if course else SUNDAY
         if start is None and end is None and not all_weeks:
             # by default, from the current week on
-            start = _week_of(current_time.date(), WEEK_STARTS[week_start])
+            start = _week_of(current_time.date(), first_weekday)
         variables = {"vars": vars or {}, "course": course or {}}
 
         def in_range(entry: CalendarEntry) -> bool:
@@ -611,24 +613,21 @@ def make_calendar(
         if keys is not None:
             # keys filter metadata dates, so no event is shown
             shown = [name for name in shown if name in collections_config]
-        weeks = _weeks(entries, start, end, WEEK_STARTS[week_start])
+        weeks = _weeks(entries, start, end, first_weekday)
         title, uid_domain = "Calendar", "automata"
         if course:
             title = f"{course['name']}, {course['term']}"
             uid_domain = f"{_slug(course['name'])}-{_slug(course['term'])}.automata"
-            # the week containing the course's first day is its first week (the
-            # course's weeks and the calendar's may start on different days)
-            first_week = _week_of(course["first_week_start"], WEEK_STARTS[week_start])
             for week in weeks:
                 week.number = course_week_number(
-                    first_week, course["first_week_number"], week.start
+                    course["first_week_start"], course["first_week_number"], week.start
                 )
         return Calendar(
             current_time=current_time,
             weeks=weeks,
             categories=shown,
             colors={name: all_colors[name] for name in shown},
-            week_start=week_start,
+            first_weekday=first_weekday,
             title=title,
             highlight_today=highlight_today,
             start=start,
