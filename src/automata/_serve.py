@@ -328,10 +328,12 @@ def make_server(
     base_path: str,
     live: LiveReload,
     port: int,
+    server_class: Callable[..., ThreadingHTTPServer] = ThreadingHTTPServer,
 ) -> ThreadingHTTPServer:
     """A server for the site in *build_dir*, under *base_path*, whose pages
     reload after each build *live* is told of. Raises
-    :class:`~automata.exceptions.Error` if *port* is in use."""
+    :class:`~automata.exceptions.Error` if *port* is in use or can't be bound.
+    *server_class* makes the server (tests pass a fake)."""
     prefix = _prefix(base_path)
 
     class Handler(SimpleHTTPRequestHandler):
@@ -416,11 +418,11 @@ def make_server(
                     return  # the page closed
 
     try:
-        return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        return server_class(("127.0.0.1", port), Handler)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
             raise Error(f"Port {port} is in use: choose another with --port.") from None
-        raise
+        raise Error(f"Can't serve on port {port}: {e.strerror or e}.") from None
 
 
 def serve(

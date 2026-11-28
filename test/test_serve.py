@@ -2,6 +2,7 @@
 server."""
 
 import datetime
+import errno
 import http.client
 import json
 import os
@@ -510,6 +511,20 @@ def test_serve_reports_a_port_in_use(tmp_path):
             Automata(project).serve(port=port)
 
     assert f"Port {port} is in use" in str(excinfo.value)
+
+
+def test_make_server_reports_any_failure_to_bind(tmp_path):
+    from automata._serve import LiveReload, make_server
+
+    # given a server that can't bind its port, as in a sandbox
+    def forbidden(address, handler):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    # when / then: it is an Error naming the port, not a raw OSError
+    with pytest.raises(
+        Error, match="Can't serve on port 8000: Operation not permitted"
+    ):
+        make_server(tmp_path, "/", LiveReload(), 8000, server_class=forbidden)
 
 
 def _serve_once(project, **kwargs):
