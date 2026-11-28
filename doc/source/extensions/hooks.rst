@@ -2,7 +2,11 @@ Hook Reference
 ==============
 
 Extensions register callables on hook points. Hooks are either **observers**
-(fire-and-forget) or **pipelines** (transform data through a chain).
+(fire-and-forget) or **pipelines** (transform data through a chain). Each
+function in a pipeline is given the args the one before it returned, and must
+return args of the same type (often the ones it was given, changed); one that
+returns anything else, such as ``None`` because it has no ``return``, is an
+error naming it.
 
 
 Render hooks

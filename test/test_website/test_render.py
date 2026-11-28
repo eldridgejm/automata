@@ -1790,6 +1790,19 @@ def test_extra_content_files_outside_the_site_are_an_error(
     assert not (tmpsite.build_directory.parent / "outside.txt").exists()
 
 
+def test_an_extra_pages_hook_that_returns_none_is_an_error_naming_it(tmpsite):
+    # given an on_render_extra_pages hook that forgets to return its args
+    def add_page(args):
+        args.extra_content = {**(args.extra_content or {}), "extra.md": "# Extra"}
+
+    extension = Extension(name="my-ext", hooks={"on_render_extra_pages": add_page})
+    tmpsite.make_page("index.md", "# Hi")
+
+    # when / then
+    with raises(Error, match="The on_render_extra_pages hook .*add_page returned"):
+        _render(tmpsite, theme=_make_theme(), extensions=[extension])
+
+
 def test_render_does_not_add_extension_config_to_vars(tmpsite, tmp_path):
     theme_dir = tmp_path / "custom_theme"
     (theme_dir / "templates").mkdir(parents=True)

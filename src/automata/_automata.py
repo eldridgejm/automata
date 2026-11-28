@@ -75,7 +75,9 @@ class Automata:
     ----------
     path : Path | None
         Path to the project directory (must contain ``automata.yaml``).
-        If *None*, uses the current working directory.
+        If *None*, uses the current working directory. A relative path is
+        made absolute (from the current directory), and :attr:`path` is
+        absolute.
 
     Examples
     --------
@@ -96,12 +98,13 @@ class Automata:
     """
 
     def __init__(self, path: Path | None = None):
-        if path is None:
-            path = Path.cwd()
+        # absolute, so that the paths given to hooks (which run in the project
+        # directory) and extensions work from anywhere
+        path = Path.cwd() if path is None else Path(path).absolute()
         config_path = path / CONFIGURATION_FILENAME
         if not config_path.is_file():
             raise Error(
-                f"No {CONFIGURATION_FILENAME} found in {path.absolute()}. The project "
+                f"No {CONFIGURATION_FILENAME} found in {path}. The project "
                 f"directory must contain {CONFIGURATION_FILENAME}."
             )
         self.path: Path = path

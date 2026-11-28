@@ -24,7 +24,8 @@ The primary interface is the ``Automata`` class.
 
     .. attribute:: path
 
-        The project directory path.
+        The project directory, as an absolute path (a relative *path* is
+        taken from the current directory).
 
     .. attribute:: config
 

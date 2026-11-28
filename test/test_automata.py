@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -842,6 +843,39 @@ def test_build_runs_script_hooks_from_project_root(project_dir, tmp_path):
 
     # then
     assert "Generated" in (project_dir / "_build" / "generated.html").read_text()
+
+
+def test_a_script_hook_of_a_project_opened_by_a_relative_path_gets_absolute_paths(
+    project_dir,
+):
+    # given a directory extension whose on_render_post hook writes its
+    # AUTOMATA_EXTENSION_DIR, whether that exists from where it runs, and the
+    # build_directory it is given
+    hooks = project_dir / "ext" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "on_render_post").write_text(
+        'printf "%s\\n" "$AUTOMATA_EXTENSION_DIR" > hook.txt; '
+        'if [ -d "$AUTOMATA_EXTENSION_DIR" ]; then echo exists; else echo missing; '
+        "fi >> hook.txt; "
+        "cat >> hook.txt"
+    )
+    config = project_dir / "automata.yaml"
+    config.write_text("extensions:\n  - ./ext\n" + config.read_text())
+    # (relative to the current directory, so as not to change it)
+    relative = Path(os.path.relpath(project_dir))
+
+    # when
+    project = Automata(relative)
+    project.build()
+
+    # then
+    assert project.path.is_absolute()
+    extension_dir, exists, payload = (project_dir / "hook.txt").read_text().splitlines()
+    assert Path(extension_dir).is_absolute()
+    assert exists == "exists"
+    build_directory = Path(json.loads(payload)["build_directory"])
+    assert build_directory.is_absolute()
+    assert build_directory.resolve() == (project_dir / "_build").resolve()
 
 
 # website.elements =====================================================================
