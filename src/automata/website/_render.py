@@ -198,6 +198,26 @@ def _write_files(
             output_path.write_bytes(content.read_bytes())
 
 
+def _path_in_site(key: str, kind: str, example: str) -> str:
+    """The normalized path of *key*, a path in the site that an extension or
+    hook adds a *kind* ("page" or "file") at.
+
+    Raises
+    ------
+    WebsiteError
+        If *key* isn't a relative path inside the site.
+
+    """
+    path = posixpath.normpath(key)
+    if key.startswith("/") or path == ".." or path.startswith("../"):
+        raise WebsiteError(
+            f'The {kind} "{key}" added by an extension or hook isn\'t a relative '
+            f"path inside the site. Give a path like {example}, relative to the "
+            f"site's root."
+        )
+    return path
+
+
 def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
     """The pages added by extensions and hooks, keyed by output path.
 
@@ -215,13 +235,7 @@ def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
     result: dict[str, Page] = {}
     keys: dict[str, str] = {}  # the key each output path came from
     for key in sorted(pages):
-        path = posixpath.normpath(key)
-        if key.startswith("/") or path == ".." or path.startswith("../"):
-            raise WebsiteError(
-                f'The page "{key}" added by an extension or hook isn\'t a relative '
-                f"path inside the site. Give a path like notes/about.md, relative "
-                f"to the site's root."
-            )
+        path = _path_in_site(key, "page", "notes/about.md")
         stem, suffix = posixpath.splitext(path)
         if suffix.lower() not in (".md", ".html"):
             raise WebsiteError(
@@ -661,7 +675,9 @@ def render(
     for key, value in (pre_args.extra_content or {}).items():
         if isinstance(value, str):
             extra_pages[key] = value
-        elif not isinstance(value, (bytes, pathlib.Path)):
+        elif isinstance(value, (bytes, pathlib.Path)):
+            _path_in_site(key, "file", "images/logo.png")
+        else:
             raise WebsiteError(
                 f'An on_render_extra_pages hook added "{key}" as a '
                 f"{type(value).__name__}. Extra content must be a str (a page, "

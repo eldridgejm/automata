@@ -30,6 +30,22 @@ becomes ``_build/index.html``, ``content/syllabus.md`` becomes
 ``_build/syllabus.html``, and ``content/images/logo.png`` is copied to
 ``_build/images/logo.png``.
 
+Some files are not published:
+
+- Hidden files and directories, whose names start with ``.`` (``.DS_Store``,
+  ``.git/``), except ``.nojekyll`` and ``.well-known/``. List others to
+  publish in ``website.include_hidden`` (see :doc:`configuration`).
+- Editor lock and backup files: ``.#name`` and ``name~``.
+- Symlinks to nothing. Other symlinks are followed, so a symlink to a
+  directory publishes what is in it (a symlink to a directory that contains
+  it is not followed again).
+
+Two files can't become the same file in the built site, and names that
+differ only in case count as the same, since they are on a case-insensitive
+filesystem such as macOS's: ``Notes.md`` and ``notes.html`` are an error. So is
+a file that would become a file the exported materials are written to, such as
+``content/materials/hw/hw01/hw.pdf``.
+
 
 Template syntax
 ---------------

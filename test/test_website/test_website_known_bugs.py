@@ -16,10 +16,8 @@ import automata.website
 from automata import Automata
 from automata.exceptions import Error
 from automata.extensions import THEMES_GROUP, Extension, extension_from_entry_point
-from automata.hooks import RenderExtraPagesHookArgs
 from automata.materials import Universe
 from automata.website import Element, RenderContext
-from automata.website._content import load_content_directory
 from automata.website._elements import _md_to_html
 from automata.website._frontmatter import read_frontmatter
 
@@ -116,40 +114,6 @@ def page_body(html: str) -> str:
     return html[start : html.index("</div>", start)].strip()
 
 
-@pytest.mark.xfail(strict=True, reason="bug: a symlinked directory in content crashes")
-def test_a_symlinked_directory_in_the_content_directory_is_copied(tmp_path):
-    # given a content directory with a symlink to a directory of images
-    shared = tmp_path / "shared"
-    shared.mkdir()
-    (shared / "logo.png").write_bytes(b"PNG")
-    content = tmp_path / "content"
-    content.mkdir()
-    (content / "index.md").write_text("# Hi\n")
-    os.symlink(shared, content / "images")
-
-    # when
-    _, static_content = load_content_directory(content, content / "materials")
-
-    # then
-    assert static_content["images/logo.png"] == b"PNG"
-
-
-@pytest.mark.xfail(strict=True, reason="bug: a dangling symlink in content crashes")
-def test_a_dangling_symlink_in_the_content_directory_does_not_crash_loading(tmp_path):
-    # given a content directory with Emacs's lock file for an unsaved buffer,
-    # a symlink to nothing
-    content = tmp_path / "content"
-    content.mkdir()
-    (content / "index.md").write_text("# Hi\n")
-    os.symlink("someone@host.12345:1700000000", content / ".#index.md")
-
-    # when
-    pages, _ = load_content_directory(content, content / "materials")
-
-    # then
-    assert "index.html" in pages
-
-
 @pytest.mark.xfail(strict=True, reason="bug: a UTF-8 BOM hides the frontmatter")
 def test_frontmatter_is_read_from_a_page_that_starts_with_a_bom():
     # given a page saved with a byte order mark
@@ -240,42 +204,3 @@ def test_a_script_hook_of_a_project_opened_by_a_relative_path_gets_absolute_path
     build_directory = pathlib.Path(json.loads(payload)["build_directory"])
     assert build_directory.is_absolute()
     assert build_directory.resolve() == (root / "_build").resolve()
-
-
-@pytest.mark.xfail(strict=True, reason="bug: outputs differing only in case collide")
-def test_pages_whose_outputs_differ_only_in_case_are_an_error(tmp_path):
-    # given a case-insensitive filesystem (macOS's default)
-    (tmp_path / "probe").write_text("")
-    if not (tmp_path / "PROBE").exists():
-        pytest.skip("the filesystem is case-sensitive")
-
-    # and two pages that become Notes.html and notes.html, the same file there
-    root = make_project(
-        tmp_path / "course",
-        {
-            "website/content/index.md": "# Hi\n",
-            "website/content/Notes.md": "# From Notes.md\n",
-            "website/content/notes.html": "<h1>From notes.html</h1>\n",
-        },
-    )
-
-    # when / then
-    with pytest.raises(Error, match="would both become"):
-        build_project(root)
-
-
-@pytest.mark.xfail(strict=True, reason="bug: bytes extra_content can leave the site")
-def test_extra_content_bytes_outside_the_site_are_an_error(tmp_path):
-    # given an on_render_extra_pages hook adding bytes at a path outside the site
-    def add_file(args):
-        return RenderExtraPagesHookArgs(
-            build_directory=args.build_directory,
-            extra_content={"../outside.txt": b"escaped"},
-        )
-
-    extension = Extension(name="gen", hooks={"on_render_extra_pages": add_file})
-
-    # when / then
-    with pytest.raises(Error, match="isn't a relative path inside the site"):
-        render_pages(tmp_path, {"index.html": "# Hi"}, [extension])
-    assert not (tmp_path / "outside.txt").exists()

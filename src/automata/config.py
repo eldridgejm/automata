@@ -62,6 +62,11 @@ class WebsiteConfig(smartconfig.Prototype):
     # will be rendered.
     no_render_suffix: str | None = ".no_render"
 
+    # paths or glob patterns, relative to the content directory, of hidden files
+    # and directories (names starting with ".") to publish. Others are skipped,
+    # except .nojekyll and .well-known
+    include_hidden: list[str] = dataclasses.field(default_factory=list)
+
     # base path for the website (e.g., "/" or "/course/")
     base_path: str = "/"
 

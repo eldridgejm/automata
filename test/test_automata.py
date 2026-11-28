@@ -527,6 +527,48 @@ def test_build_runs_full_pipeline(project_dir):
     assert materials_json.exists()
 
 
+def test_a_content_file_at_an_exported_artifacts_path_is_an_error(project_dir):
+    # given a content file that would become the exported homework.pdf
+    copy = project_dir / "content" / "materials" / "homeworks" / "hw01"
+    copy.mkdir(parents=True)
+    (copy / "homework.pdf").write_text("an old copy")
+
+    # when / then
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).build()
+    message = str(excinfo.value)
+    assert 'the exported artifact "homework.pdf" of homeworks/hw01' in message
+    assert str(copy / "homework.pdf") in message
+
+
+def test_a_content_file_at_the_exported_materials_json_is_an_error(project_dir):
+    copy = project_dir / "content" / "materials"
+    copy.mkdir()
+    (copy / "materials.json").write_text("{}")
+
+    with pytest.raises(Error, match="the exported materials.json"):
+        Automata(project_dir).build()
+
+
+def test_hidden_content_files_are_published_only_if_included(project_dir):
+    content = project_dir / "content"
+    (content / ".htaccess").write_text("Options -Indexes")
+    (content / ".DS_Store").write_bytes(b"\0")
+    config = project_dir / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            '  build_directory: "_build"\n',
+            '  build_directory: "_build"\n  include_hidden: [.htaccess]\n',
+        )
+    )
+
+    Automata(project_dir).build()
+
+    build = project_dir / "_build"
+    assert (build / ".htaccess").read_text() == "Options -Indexes"
+    assert not (build / ".DS_Store").exists()
+
+
 # cleaning the build directory =========================================================
 
 

@@ -1766,6 +1766,30 @@ def test_extra_content_of_an_unsupported_type_is_an_error(tmpsite):
     )
 
 
+@pytest.mark.parametrize("key", ["../outside.txt", "/tmp/outside.txt", "a/../../x"])
+@pytest.mark.parametrize("kind", ["bytes", "path"])
+def test_extra_content_files_outside_the_site_are_an_error(
+    tmpsite, tmp_path, key, kind
+):
+    # given an on_render_extra_pages hook adding a file at a path outside the site
+    source = tmp_path / "source.txt"
+    source.write_bytes(b"escaped")
+    value = b"escaped" if kind == "bytes" else source
+
+    def add_file(args):
+        return RenderExtraPagesHookArgs(
+            build_directory=args.build_directory, extra_content={key: value}
+        )
+
+    extension = Extension(name="gen", hooks={"on_render_extra_pages": add_file})
+    tmpsite.make_page("index.md", "# Hi")
+
+    # when / then
+    with raises(Error, match="isn't a relative path inside the site"):
+        _render(tmpsite, theme=_make_theme(), extensions=[extension])
+    assert not (tmpsite.build_directory.parent / "outside.txt").exists()
+
+
 def test_render_does_not_add_extension_config_to_vars(tmpsite, tmp_path):
     theme_dir = tmp_path / "custom_theme"
     (theme_dir / "templates").mkdir(parents=True)

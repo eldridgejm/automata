@@ -111,6 +111,7 @@ def _check_pages(project: Automata) -> list[Problem]:
             content_dir,
             build_dir / website.materials_directory_name,
             no_render_suffix=website.no_render_suffix,
+            include_hidden=website.include_hidden,
         )
     except Error as e:
         return [Problem("pages", str(e))]

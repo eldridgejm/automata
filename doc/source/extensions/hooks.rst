@@ -41,7 +41,9 @@ Called before pages are rendered. Can add or change ``extra_content``
 (additional pages and files to include in the output, held in memory). A
 ``str`` is a page, keyed by :ref:`page path <extension-page-paths>` as in
 an extension's ``pages``; ``bytes`` are written to their path as they are, and
-a ``pathlib.Path`` is a file copied to its path.
+a ``pathlib.Path`` is a file copied to its path. Every key must be a relative
+path inside the site (``images/logo.png``, not ``/logo.png`` or
+``../logo.png``).
 
 .. code-block:: python
 

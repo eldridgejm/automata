@@ -3,6 +3,7 @@
 import contextlib
 import datetime
 import functools
+import posixpath
 import re
 import shutil
 import tempfile
@@ -890,6 +891,10 @@ class Automata:
             content_dir,
             materials_output_dir,
             no_render_suffix=self.config.website.no_render_suffix,
+            include_hidden=self.config.website.include_hidden,
+            reserved=_exported_paths(
+                materials, self.config.website.materials_directory_name
+            ),
         )
 
         _website_render(
@@ -911,6 +916,25 @@ class Automata:
             extensions=self.extensions,
             materials=materials,
         )
+
+
+def _exported_paths(
+    materials: Universe[ExportedArtifact], materials_directory_name: str
+) -> dict[str, str]:
+    """The paths in the built site that exporting *materials* wrote, each with
+    a description for error messages: each artifact's, and materials.json's."""
+    paths = {
+        f"{materials_directory_name}/materials.json": "the exported materials.json"
+    }
+    for collection_key, collection in materials.collections.items():
+        for publication_key, publication in collection.publications.items():
+            for artifact_key, artifact in publication.artifacts.items():
+                path = posixpath.normpath(str(artifact.path))
+                paths[path] = (
+                    f'the exported artifact "{artifact_key}" of '
+                    f"{collection_key}/{publication_key}"
+                )
+    return paths
 
 
 def _remove(entry: Path) -> None:
