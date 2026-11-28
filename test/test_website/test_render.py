@@ -2499,3 +2499,41 @@ def test_render_ignores_an_extensions_hooks_for_other_steps(tmpsite):
     # then the render hook runs, and the other one doesn't stop it
     assert seen == [tmpsite.build_directory]
     assert "Hi" in tmpsite.get_output("index.html")
+
+
+@pytest.mark.parametrize(
+    "templates, missing",
+    [
+        # the element's own template
+        ({}, "elements/greeting.html"),
+        # one its template includes
+        (
+            {"elements/greeting.html": "{% include 'parts/name.html' %}"},
+            "parts/name.html",
+        ),
+    ],
+)
+def test_an_elements_missing_template_is_an_error_naming_the_element(
+    tmpsite, templates, missing
+):
+    from automata.website import Element
+
+    # given a theme whose element's template, or a template it includes, is missing
+    class Greeting(Element):
+        schema = {"type": "any"}
+        template = "elements/greeting.html"
+
+    theme = Extension(
+        name="simple",
+        templates={"page.html": "${ content }", **templates},
+        elements={"greeting": Greeting},
+    )
+    tmpsite.make_page("index.md", "${ elements.greeting() }")
+
+    # when / then
+    with raises(Error) as excinfo:
+        _render(tmpsite, theme=theme)
+    message = str(excinfo.value)
+    assert 'element "greeting"' in message
+    assert f'"{missing}"' in message
+    assert "neither the theme nor an extension provides it" in message

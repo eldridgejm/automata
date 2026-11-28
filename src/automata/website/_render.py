@@ -369,6 +369,12 @@ class _BoundElement:
                     if not resolved and schema is not None:
                         config = resolve(config, schema)
                     return self.element.render(config)
+                except jinja2.TemplateNotFound as e:
+                    raise WebsiteError(
+                        f'The element "{self.name}" renders the template '
+                        f'"{e.name}", but neither the theme nor an extension '
+                        f"provides it."
+                    ) from None
                 except smartconfig.exceptions.ResolutionError as e:
                     # the templates of a resolved configuration were made when
                     # automata.yaml was read, so a TemplateError's keypath is
