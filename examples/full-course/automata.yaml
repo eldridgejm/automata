@@ -15,6 +15,9 @@ vars:
 
 extensions:
   - extensions/practice-problems
+  - use: extensions/objectives
+    config:
+      collection: homeworks
 
 calendar:
   # dates from the publications' metadata
@@ -62,11 +65,50 @@ website:
             url: syllabus.html
 
           - text: |
+              <i data-lucide="file-text" class="mr-2 text-slate-400"></i>
+              Homeworks
+            url: homeworks.html
+
+          - text: |
+              <i data-lucide="users" class="mr-2 text-slate-400"></i>
+              Staff
+            url: staff.html
+
+          - text: |
               <i data-lucide="pencil" class="mr-2 text-slate-400"></i>
               Practice
             url: practice/week-01.html
   elements:
     schedule: !include "website/schedule.yaml"
+
+    # a table of the homeworks, on homeworks.md
+    listing:
+      collection: homeworks
+      numbered: true
+      columns:
+        - heading: Homework
+          cell_content: !template "${ publication.metadata.topic }"
+        - heading: Due
+          cell_content: !template "${ publication.metadata.due.strftime('%a %b %d') }"
+        - heading: Solution
+          cell_content: !template '<a href="${ publication.artifacts["solution.txt"].path }">Solution</a>'
+          requires:
+            artifacts: [solution.txt]
+            cell_content_if_missing: !template "Not yet released"
+
+    # the course staff, on staff.md
+    people:
+      - group: instructors
+        members:
+          - name: Jane Doe
+            role: instructor
+            website: https://example.com/jane
+            photo: images/jane.svg
+            about: Office hours are on Mondays, 2 to 4pm.
+      - group: TAs
+        members:
+          - name: John Roe
+          - name: Ada Park
   content_directory: "website/content"
   build_directory: "_build"
   base_path: "."

@@ -150,7 +150,11 @@ temporary directory, with the theme's ``rebuild_tailwind`` set to false, and
 checks that ``automata check`` finds no problems in each, and what the
 quickstart says about ``simple-course`` and ``latex-course`` (their dates,
 what is released, what the site shows), with a fake ``latexmk``; only the test
-with the real ``latexmk`` is an integration test. It also checks that every
+with the real ``latexmk`` is an integration test. It also builds
+``full-course`` once, with a fake ``pdflatex``, and checks the pages the guide
+takes its examples of elements and the schedule from (these are integration
+tests, since the build takes a few seconds), and runs its ``objectives``
+extension's commands. It also checks that every
 ``literalinclude`` in the documentation names a file that exists, and that its
 ``start-at``, ``start-after``, ``end-at`` and ``end-before`` text is in it.
 ``test_integration.py`` builds ``full-course`` end to end.

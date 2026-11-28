@@ -3,6 +3,9 @@ metadata:
   released: 2026-09-21 12:00:00
   due: 2026-09-28 23:59:00
   topic: Time Complexity
+  objectives:
+    - "Find the time complexity of a loop nest."
+    - "Compare growth rates with big-Theta."
 
 artifacts:
   homework.txt:

@@ -3,6 +3,8 @@ metadata:
   released: 2026-10-19 12:00:00
   due: 2026-10-26 23:59:00
   topic: Hashing
+  objectives:
+    - "Analyze the expected time of hash table operations."
 
 artifacts:
   homework.txt:

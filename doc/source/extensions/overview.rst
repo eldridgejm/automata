@@ -147,34 +147,29 @@ error.
 Extension with config and schema
 --------------------------------
 
-Extensions can accept configuration, validated against a schema. An entry
-point module that exports ``make_extension`` may also export ``schema``; the
-user's config is validated against it, and defaults are applied, before
-``make_extension`` is called:
+Extensions can accept configuration, validated against a schema. A module
+(an entry point's, or a directory extension's ``extension.py``) that exports
+``make_extension`` may also export ``schema``; the user's config is validated
+against it, and defaults are applied, before ``make_extension`` is called. The
+example course's ``objectives`` extension (see
+`Directory extensions with Python`_) takes the collection its commands read:
 
-.. code-block:: python
+.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+   :language: python
+   :start-at: schema = {
+   :end-before: def make_extension
 
-    # my_package/extension.py
-    from automata.extensions import Extension
+``make_extension`` returns the ``Extension``, with its ``config`` and
+``schema``:
 
-    schema = {
-        "type": "dict",
-        "required_keys": {
-            "title": {"type": "string"}
-        },
-    }
-
-    def make_extension(config):
-        return Extension(
-            name="my-extension",
-            pages={"about.md": f"# About {config['title']}"},
-            config=config,
-            schema=schema,
-        )
+.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+   :language: python
+   :start-at: return Extension(
+   :dedent: 4
 
 A module that exports ``schema`` but not ``make_extension`` is an error, since
-the schema would never be used. When loaded from a directory, the schema is
-read from ``schema.json`` (or from ``extension.py``; see
+the schema would never be used. A directory extension's schema can also be
+read from ``schema.json`` (but not from both; see
 `Directory extensions with Python`_).
 
 If an extension has a schema, its config is always validated, even when none is
@@ -183,15 +178,13 @@ are reported as errors.
 
 In ``automata.yaml``, config is passed via the ``config`` key:
 
-.. code-block:: yaml
-
-    extensions:
-      - use: my-extension
-        config:
-          title: "My Site"
+.. literalinclude:: ../../../examples/full-course/automata.yaml
+   :language: yaml
+   :start-at: extensions:
+   :end-before: calendar:
 
 An extension's resolved config is available in templates through
-``extensions``, keyed by name (e.g., ``extensions["my-extension"].config.title``),
+``extensions``, keyed by name (e.g., ``extensions["objectives"].config.collection``),
 and the theme's as ``theme.config``. See :doc:`themes`.
 
 
@@ -228,25 +221,27 @@ nothing in the directory is imported, so you can tell at a glance what a
 directory extension can do.
 
 ``extension.py`` exports ``make_extension(config)`` (or a config-less
-``extension``), exactly like a package extension:
+``extension``), exactly like a package extension. The example course's
+``objectives`` extension (in ``examples/full-course``) adds an element and two
+commands:
 
 .. code-block:: text
 
-    extensions/greeter/
+    extensions/objectives/
         extension.py      # makes this directory extension dynamic
         elements.py       # sibling module, imported relatively
         templates/
-            greeting.html
+            elements/objectives.html
 
-.. code-block:: python
+.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+   :language: python
+   :end-before: schema = {
 
-    # extensions/greeter/extension.py
-    from automata.extensions import Extension
+The element, in ``elements.py``, lists a publication's objectives (see
+:doc:`elements`):
 
-    from .elements import Greeting   # sibling imports must be relative
-
-    def make_extension(config):
-        return Extension(name="greeter", elements={"greeting": Greeting})
+.. literalinclude:: ../../../examples/full-course/extensions/objectives/elements.py
+   :language: python
 
 How the files and the code combine:
 
@@ -289,38 +284,27 @@ command's options and arguments, as with `Typer <https://typer.tiangolo.com>`_,
 and its docstring is the command's help. A parameter named ``project`` is not
 an option: it is given the :class:`~automata.Automata` project, with its
 configuration and materials. ``help`` is the group's help (by default, it
-names the extension):
+names the extension). The ``objectives`` extension's commands are made in its
+``make_extension``, so that their default collection is the one in its
+config:
 
-.. code-block:: python
-
-    # extensions/objectives/extension.py
-    from automata.extensions import Extension
-
-    def list_objectives(project, collection: str = "homeworks"):
-        """List the learning objectives of a collection's publications."""
-        materials = project.discover()
-        for key, publication in materials.collections[collection].publications.items():
-            for objective in publication.metadata.get("objectives", []):
-                print(f"{key}: {objective}")
-
-    def check(project):
-        """Check that each objective is assessed."""
-        ...
-
-    extension = Extension(
-        name="objectives",
-        commands={"list": list_objectives, "check": check},
-        help="Manage the learning objectives in publication.yaml files.",
-    )
+.. literalinclude:: ../../../examples/full-course/extensions/objectives/extension.py
+   :language: python
+   :start-at: def make_extension
+   :end-before: return Extension(
 
 ::
 
     $ automata objectives list --collection homeworks
-    01-hashing: Analyze the expected time of hash table operations.
-    02-sorting: Prove a lower bound for comparison sorting.
+    hw01: Find the time complexity of a loop nest.
+    hw01: Compare growth rates with big-Theta.
+    hw02: Solve a recurrence by unrolling it.
+    ...
+    $ automata objectives check
+    Every publication has objectives.
 
-A directory extension adds commands in the Extension its ``extension.py``
-provides, as above.
+A package extension adds commands the same way, in the ``Extension`` it
+provides.
 
 An :class:`~automata.exceptions.Error` raised by a command is printed as one
 ``Error: ...`` line, and the command exits with status 1.

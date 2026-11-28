@@ -14,29 +14,26 @@ week_topics:
   - Final Exams
 
 events:
-  - name: Midterm 01 Review Session
-    date: "2026-10-17"
-  - name: Midterm 01
-    date: "2026-10-19"
+  - name: Midterm Review Session
+    date: 2 days before ${ vars.midterm_date }
+  - name: Midterm
+    date: ${ vars.midterm_date }
 
 announcements:
-  - week: Null
+  # week: null shows an announcement in the current week, whichever it is
+  - week: null
     content: |
-      This should appear in the latest week.
+      Office hours this week are in CSE 1202.
 
   - week: 2
     urgent: true
     content: |
-      **Urgent!**
-
-      *Hello!* Welcome to ${ course.name }!
-
-      Here is a [link](https://example.com) for you to check out.
+      **Reminder:** Homework 1 is due Monday at 11:59pm.
 
   - week: 2
     content: |
-      This is a regular announcement for week 2 in ${ course.name }. Each
-      week can have multiple announcements.
+      Welcome to week 2 of ${ course.name }! Each week can have more than
+      one announcement.
 
 
 primary_activity_collections:
@@ -70,10 +67,10 @@ primary_activity_collections:
           title: References
           icon: link
           links:
-            - text: "Hello"
-              url: "https://example.com/hello"
-            - text: "World"
-              url: "https://example.com/world"
+            - text: Textbook
+              url: https://example.com/textbook
+            - text: Python Docs
+              url: https://docs.python.org
 
         - type: metadata_links
           title: Videos
@@ -89,8 +86,6 @@ primary_activity_collections:
               artifact: lecture.txt
             - text: Code Examples
               artifact: examples.txt
-
-
 
 secondary_activity_collections:
   - collection: homeworks
@@ -108,9 +103,9 @@ secondary_activity_collections:
 
   - collection: labs
     for_each_publication: !template
-      start_displaying_on: "2 days before ${ publication.metadata.released }"
+      start_displaying_on: "1 day before ${ publication.metadata.released }"
       due_datetime: "${ publication.metadata.due }"
-      title: Lab
+      title: "Lab ${ publication.metadata.number }"
       resources:
         - type: artifact_links
           links:
@@ -120,21 +115,19 @@ secondary_activity_collections:
               artifact: starter.txt
 
 extra_primary_activities: !template
-  - title: Exam Review Session
-    start_displaying_on: "2026-10-17"
+  - title: Midterm Review Session
+    start_displaying_on: 2 days before ${ vars.midterm_date }
     resources:
       - type: markdown
         markdown: |
-          Join us for a review session before the midterm exam!
-          We will cover key topics and answer your questions.
-          However, we won't have food.
+          Join us for a review session before the midterm. We will go
+          over the main topics and answer your questions.
       - type: html
         html: |
           ${ elements.button({
               "label": "Join Review Session",
               "url": "https://example.com/review-session",
           })}
-
 
 extra_secondary_activities: !template
   - title: Extra Credit

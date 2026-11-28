@@ -36,60 +36,11 @@ Schedule configuration
 ----------------------
 
 The schedule configuration is typically in a separate YAML file included with
-``!include``. Here is a complete example:
+``!include``. Here is a complete example, the schedule of the example course in
+``examples/full-course``:
 
-.. code-block:: yaml
-
-    week_order: this_week_first
-
-    week_topics:
-      - Introduction
-      - Data Structures
-      - Algorithms
-      - Graphs
-      - Final Exams
-
-    events:
-      - name: Midterm Review
-        date: "2026-04-18"
-      - name: Midterm Exam
-        date: "2026-04-20"
-
-    announcements:
-      - week: 2
-        urgent: true
-        content: |
-          **Reminder:** Homework 1 is due Friday!
-
-      - week: null
-        content: |
-          This appears in the latest (current) week.
-
-    primary_activity_collections:
-      - collection: lectures
-        for_each_publication: !template
-          start_displaying_on: "${ publication.metadata.date }"
-          title: "Lecture ${ publication.metadata.number } - ${ publication.metadata.topic }"
-          resources:
-            - type: artifact_links
-              title: Slides
-              links:
-                - text: PDF
-                  artifact: slides.pdf
-
-    secondary_activity_collections:
-      - collection: homeworks
-        for_each_publication: !template
-          start_displaying_on: "${ publication.metadata.released }"
-          due_datetime: "${ publication.metadata.due }"
-          title: "Homework ${ publication.metadata.number }"
-          resources:
-            - type: artifact_links
-              links:
-                - text: Instructions
-                  artifact: homework.pdf
-                - text: Solution
-                  artifact: solution.pdf
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
 
 
 Configuration fields
@@ -285,24 +236,21 @@ has a ``style``: ``numbered`` (the default for ``links`` and
 number or bullet. A resource with nothing to show (no links, or empty text) is
 left out.
 
-The examples are entries of ``resources`` inside ``for_each_publication``, so
-their ``${ ... }`` is filled in for each publication:
+The examples are from the complete example above. Except for ``html``, which
+is from an extra activity, they are entries of ``resources`` inside
+``for_each_publication``, so their ``${ ... }`` is filled in for each
+publication:
 
 ``artifact_links``
 ^^^^^^^^^^^^^^^^^^
 
 Links to artifact files:
 
-.. code-block:: yaml
-
-    - type: artifact_links
-      title: Slides
-      icon: projector
-      links:
-        - text: PDF
-          artifact: slides.pdf
-        - text: Markdown
-          artifact: slides.md
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: - type: artifact_links
+   :end-before: - type: markdown
+   :dedent: 8
 
 Links to artifacts that don't exist yet (not released, not ready) are
 automatically hidden.
@@ -312,15 +260,11 @@ automatically hidden.
 
 Rendered Markdown content:
 
-.. code-block:: yaml
-
-    - type: markdown
-      title: Reading
-      icon: book-open
-      markdown: |
-        {% if "reading" in publication.metadata %}
-        [${ publication.metadata.reading.title }](${ publication.metadata.reading.url })
-        {% endif %}
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: - type: markdown
+   :end-before: - type: links
+   :dedent: 8
 
 (Without the ``{% if %}``, a publication with no ``reading`` in its metadata
 would be an error, naming the publication.)
@@ -331,27 +275,22 @@ would be an error, naming the publication.)
 Raw HTML content (without a ``title``, it is shown as a note, in smaller
 text):
 
-.. code-block:: yaml
-
-    - type: html
-      html: |
-        ${ elements.button({"label": "Join Session", "url": "https://example.com"}) }
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: - type: html
+   :end-before: extra_secondary_activities
+   :dedent: 6
 
 ``links``
 ^^^^^^^^^
 
 Static links (not tied to artifacts):
 
-.. code-block:: yaml
-
-    - type: links
-      title: References
-      icon: link
-      links:
-        - text: Textbook
-          url: https://example.com/textbook
-        - text: Python Docs
-          url: https://docs.python.org
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: - type: links
+   :end-before: - type: metadata_links
+   :dedent: 8
 
 ``metadata_links``
 ^^^^^^^^^^^^^^^^^^
@@ -361,15 +300,11 @@ entry of the list ``publication.metadata[metadata_key_for_links]`` (none if
 the publication has no such key), with its ``text`` and ``url`` filled in from
 that entry, as ``link``:
 
-.. code-block:: yaml
-
-    - type: metadata_links
-      title: Videos
-      icon: film
-      metadata_key_for_links: videos
-      for_each_link:
-        text: !template "${ link.title }"
-        url: !template "${ link.url }"
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: - type: metadata_links
+   :end-before: - type: artifact_links
+   :dedent: 8
 
 
 Extra activities
@@ -377,24 +312,9 @@ Extra activities
 
 Activities not tied to a collection:
 
-.. code-block:: yaml
-
-    extra_primary_activities: !template
-      - title: Exam Review Session
-        start_displaying_on: "2026-04-18"
-        resources:
-          - type: markdown
-            markdown: |
-              Join us for a review session!
-
-    extra_secondary_activities: !template
-      - title: Extra Credit
-        start_displaying_on: "2026-04-22"
-        due_datetime: "2026-04-30 23:59:00"
-        resources:
-          - type: markdown
-            markdown: |
-              Complete the bonus exercise for extra credit.
+.. literalinclude:: ../../../examples/full-course/website/schedule.yaml
+   :language: yaml
+   :start-at: extra_primary_activities
 
 Each list is one template, written with ``!template`` after the key, and
 filled in once when the site is built. So, as in ``for_each_publication``,

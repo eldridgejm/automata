@@ -3,6 +3,8 @@ metadata:
   released: 2026-10-05 12:00:00
   due: 2026-10-12 23:59:00
   topic: Sorting
+  objectives:
+    - "Prove a lower bound for comparison sorting."
 
 artifacts:
   homework.txt:

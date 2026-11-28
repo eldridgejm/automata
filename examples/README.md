@@ -9,8 +9,12 @@ with `automata serve`) from its directory.
   described by `collection.yaml` and `publication.yaml` files, and built from
   source by `latexmk`. Example 2 in the quickstart.
 - **[full-course](full-course/)**: a larger course, using most of automata's
-  features: several collections, the schedule and calendar, and an extension.
+  features: several collections, the schedule and calendar, the default
+  theme's elements (on its homeworks and staff pages), and two extensions,
+  `practice-problems` (a hook script) and `objectives` (Python: an element and
+  commands, with a config schema). The website guide, the schedule page and
+  the extension overview take their examples from it.
 
-The quickstart shows these files, and `test/test_examples.py` builds the
-examples and checks what the quickstart says about them, so change them with
-care: the documentation changes with them.
+The documentation shows these files, and `test/test_examples.py` builds the
+examples and checks what the documentation says about them, so change them
+with care: the documentation changes with them.

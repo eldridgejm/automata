@@ -287,9 +287,11 @@ The default theme's elements
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 These are the elements of the default theme other than the schedule, which has
-a page of its own (:doc:`schedule`). Each example is its entry in
-``website.elements``; the same configuration can be passed in a page instead,
-with ``{"__template__": ...}`` in place of ``!template``.
+a page of its own (:doc:`schedule`). The examples are from the example course
+in ``examples/full-course``: ``listing`` and ``people`` are its entries in
+``website.elements`` (the same configuration can be passed in a page instead,
+with ``{"__template__": ...}`` in place of ``!template``), and ``date_pill``
+and ``button`` are called in its pages.
 
 ``listing``
 """""""""""
@@ -297,19 +299,13 @@ with ``{"__template__": ...}`` in place of ``!template``.
 A table with a row for each publication of a collection, in the order of their
 keys (their directory names):
 
-.. code-block:: yaml
+.. literalinclude:: ../../../examples/full-course/automata.yaml
+   :language: yaml
+   :start-at: listing:
+   :end-before: # the course staff
+   :dedent: 4
 
-    listing:
-      collection: homeworks
-      numbered: true
-      columns:
-        - heading: Homework
-          cell_content: !template "Homework ${ publication.metadata.number }: ${ publication.metadata.topic }"
-        - heading: Solution
-          cell_content: !template '<a href="${ publication.artifacts["solution.txt"].path }">Solution</a>'
-          requires:
-            artifacts: [solution.txt]
-            cell_content_if_missing: !template "Not yet released"
+``homeworks.md`` places it with ``${ elements.listing() }``.
 
 .. list-table::
    :header-rows: 1
@@ -338,19 +334,13 @@ keys (their directory names):
 
 The course staff, in groups, each with a heading:
 
-.. code-block:: yaml
+.. literalinclude:: ../../../examples/full-course/automata.yaml
+   :language: yaml
+   :start-at: people:
+   :end-before: content_directory:
+   :dedent: 4
 
-    people:
-      - group: instructors
-        members:
-          - name: Jane Doe
-            role: instructor
-            website: https://example.com/jane
-            photo: images/jane.jpg
-            about: I teach data science.
-      - group: TAs
-        members:
-          - name: John Roe
+``staff.md`` places it with ``${ elements.people() }``.
 
 Each group has a ``group`` (its heading) and ``members``. Each member has a
 ``name``, and may have a ``role``, a ``website`` (which the name links to), a
@@ -365,13 +355,10 @@ A date and a text that depends on it: ``text_before`` until the end of
 ``date``, highlighted on the day itself, and ``text_after`` once it has
 passed:
 
-.. code-block:: markdown
-
-    ${ elements.date_pill({
-        "date": "2026-10-19",
-        "text_before": "Midterm on October 19",
-        "text_after": "Midterm was on October 19"
-    }) }
+.. literalinclude:: ../../../examples/full-course/website/content/homeworks.md
+   :language: markdown
+   :start-at: ${ elements.date_pill
+   :end-at: }) }
 
 ``date``, ``text_before`` and ``text_after`` are required. ``text_class``, the
 CSS classes of the text, defaults to ``"text-sm"``. Like everything that
@@ -382,9 +369,10 @@ depends on the time, the text changes when the site is next built.
 
 A link styled as a button, with a ``label`` and a ``url`` (both required):
 
-.. code-block:: markdown
-
-    ${ elements.button({"label": "Join on Zoom", "url": "https://zoom.us/j/123"}) }
+.. literalinclude:: ../../../examples/full-course/website/content/staff.md
+   :language: markdown
+   :start-at: ${ elements.button
+   :end-at: ${ elements.button
 
 The ``url`` is used as written; pass a path in the site through ``url_for``.
 

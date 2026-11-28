@@ -13,8 +13,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from automata import Automata
+from automata.cli import app_for_directory
 
 ROOT = Path(__file__).parent.parent
 EXAMPLES = ROOT / "examples"
@@ -224,6 +226,99 @@ def test_latex_course_builds_with_latex(tmp_path, monkeypatch):
 
     slides = project / "_build" / "materials" / "lectures" / "01-introduction"
     assert (slides / "slides.pdf").read_bytes().startswith(b"%PDF")
+
+
+# full-course ==========================================================================
+
+
+@pytest.fixture(scope="module")
+def full_course_site(tmp_path_factory):
+    """The full-course example's site, built as of 2026-10-01 at noon, with a
+    pdflatex that writes a stand-in PDF; returns its build directory."""
+    tmp_path = tmp_path_factory.mktemp("full-course")
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    script = bin_directory / "pdflatex"
+    script.write_text(
+        '#!/bin/sh\nfor arg; do tex="$arg"; done\necho "%PDF" > "${tex%.tex}.pdf"\n'
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    project = _copy("full-course", tmp_path)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PATH", f"{bin_directory}:{os.environ['PATH']}")
+        Automata(project).build(current_time=_at(2026, 10, 1, 12))
+    return project / "_build"
+
+
+@pytest.mark.integration
+def test_full_course_listing_links_only_the_released_solutions(full_course_site):
+    page = (full_course_site / "homeworks.html").read_text()
+
+    assert '<a href="./materials/homeworks/hw01/solution.txt">Solution</a>' in page
+    assert "hw02/solution.txt" not in page
+    assert page.count("Not yet released") == 9
+    assert "Mon Sep 28" in page
+
+
+@pytest.mark.integration
+def test_full_course_homeworks_page_shows_the_date_pill_and_objectives(
+    full_course_site,
+):
+    page = (full_course_site / "homeworks.html").read_text()
+
+    assert "Midterm on October 26" in page
+    assert "<li>Find the time complexity of a loop nest.</li>" in page
+    assert "<li>Compare growth rates with big-Theta.</li>" in page
+
+
+@pytest.mark.integration
+def test_full_course_staff_page_shows_the_people_and_a_button(full_course_site):
+    page = (full_course_site / "staff.html").read_text()
+
+    assert '<img src="images/jane.svg"' in page
+    assert (full_course_site / "images" / "jane.svg").is_file()
+    assert '<a href="https://example.com/jane">Jane Doe</a>' in page
+    assert "<h2>TAs</h2>" in page and "Ada Park" in page
+    assert '<a href="https://zoom.us/j/123"' in page
+
+
+@pytest.mark.integration
+def test_full_course_schedule_shows_every_kind_of_activity(full_course_site):
+    page = (full_course_site / "index.html").read_text()
+
+    for text in [
+        "Lecture 1 - Introduction",
+        "Homework 1",
+        "Lab 1",
+        "Midterm Review Session",
+        "Office hours this week are in CSE 1202.",
+        '<a href="https://example.com/textbook"',
+    ]:
+        assert text in page, text
+    # shown from 2026-10-21
+    assert "Extra Credit" not in page
+
+
+def _objectives(project, *args):
+    app, problem = app_for_directory(project)
+    assert problem is None
+    return CliRunner().invoke(app, ["objectives", *args])
+
+
+def test_full_course_objectives_commands_list_and_check_the_objectives(tmp_path):
+    project = _copy("full-course", tmp_path)
+
+    listed = _objectives(project, "list", "--collection", "homeworks")
+    checked = _objectives(project, "check")
+
+    assert listed.exit_code == 0
+    assert listed.output.splitlines()[:3] == [
+        "hw01: Find the time complexity of a loop nest.",
+        "hw01: Compare growth rates with big-Theta.",
+        "hw02: Solve a recurrence by unrolling it.",
+    ]
+    assert checked.exit_code == 0
+    assert checked.output == "Every publication has objectives.\n"
 
 
 # the documentation's snippets =========================================================

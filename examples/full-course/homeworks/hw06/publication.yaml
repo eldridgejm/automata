@@ -3,6 +3,8 @@ metadata:
   released: 2026-10-26 12:00:00
   due: 2026-11-02 23:59:00
   topic: Graph Theory
+  objectives:
+    - "Reason about degrees and paths in a graph."
 
 artifacts:
   homework.txt:

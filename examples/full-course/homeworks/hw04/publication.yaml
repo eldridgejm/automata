@@ -3,6 +3,8 @@ metadata:
   released: 2026-10-12 12:00:00
   due: 2026-10-19 23:59:00
   topic: Selection
+  objectives:
+    - "Analyze the expected time of quickselect."
 
 artifacts:
   homework.txt:

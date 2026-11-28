@@ -5,6 +5,12 @@ publication_schema:
       released: { type: datetime }
       due: { type: datetime }
       topic: { type: string }
+    optional_keys:
+      # read by the objectives extension (extensions/objectives)
+      objectives:
+        type: list
+        element_schema: { type: string }
+        default: []
 
   required_artifacts:
     - homework.txt
