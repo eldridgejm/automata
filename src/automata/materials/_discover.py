@@ -38,27 +38,82 @@ def _is_publication(dirpath: pathlib.Path) -> bool:
 def find_parent_collection(dir_path: pathlib.Path) -> Optional[pathlib.Path]:
     """Search upward from a directory for a parent collection.
 
-    Starting from ``dir_path``, walks up the directory tree looking for a
-    directory that contains a ``collection.yaml`` file.
+    Starting from ``dir_path``, walks up the directory tree, up to and including
+    the filesystem root, looking for a directory that contains a
+    ``collection.yaml`` file.
 
     Parameters
     ----------
     dir_path : pathlib.Path
-        The directory to start searching from. If ``dir_path`` itself contains
-        a ``collection.yaml`` file, it is returned immediately.
+        The directory to start searching from (absolute, or relative to the
+        working directory). If ``dir_path`` itself contains a
+        ``collection.yaml`` file, it is returned immediately.
 
     Returns
     -------
     Optional[pathlib.Path]
-        The path to the collection directory, or ``None`` if no parent
-        collection was found.
+        The absolute, resolved path to the collection directory, or ``None`` if
+        no parent collection was found.
 
     """
-    current = dir_path
-    while current != current.parent:
+    current = dir_path.resolve()
+    while True:
         if _is_collection(current):
             return current
+        if current == current.parent:
+            return None
         current = current.parent
+
+
+@dataclasses.dataclass
+class _ScanResult:
+    """What :func:`_scan_filesystem` found."""
+
+    # each key is an absolute path to a collection directory (or None for
+    # isolated publications), and each value a sorted list of absolute paths to
+    # publication directories
+    collections: dict[Optional[pathlib.Path], list[pathlib.Path]]
+    # the problems found, in the order they were found
+    errors: list[DiscoveryError]
+    # the collections (None for the default one) that a problem was found in,
+    # and that are left out
+    failed: set[Optional[pathlib.Path]]
+
+
+def _nesting_error(
+    current_path: pathlib.Path,
+    parent_collection_path: Optional[pathlib.Path],
+    parent_publication_path: Optional[pathlib.Path],
+) -> Optional[DiscoveryError]:
+    """The error for a collection or publication at *current_path* inside the
+    given collection and publication, or None if it may be there."""
+    if _is_collection(current_path):
+        if parent_collection_path is not None:
+            return DiscoveryError(
+                f"This collection is inside the collection "
+                f"{parent_collection_path}, and collections can't be nested. "
+                f"Move {current_path} out of {parent_collection_path}, or "
+                f"delete one of the two {constants.COLLECTION_FILE} files.",
+                file=current_path / constants.COLLECTION_FILE,
+            )
+        if parent_publication_path is not None:
+            return DiscoveryError(
+                f"This collection is inside the publication "
+                f"{parent_publication_path}, and a collection can't be inside "
+                f"a publication. Move {current_path} out of "
+                f"{parent_publication_path}, or delete "
+                f"{current_path / constants.COLLECTION_FILE} or "
+                f"{parent_publication_path / constants.PUBLICATION_FILE}.",
+                file=current_path / constants.COLLECTION_FILE,
+            )
+    if _is_publication(current_path) and parent_publication_path is not None:
+        return DiscoveryError(
+            f"This publication is inside the publication "
+            f"{parent_publication_path}, and publications can't be nested. "
+            f"Move {current_path} out of {parent_publication_path}, or "
+            f"delete one of the two {constants.PUBLICATION_FILE} files.",
+            file=current_path / constants.PUBLICATION_FILE,
+        )
     return None
 
 
@@ -68,15 +123,23 @@ def _scan_filesystem(
     *,
     hooks: DiscoverHooks,
     list_directory: Callable[[pathlib.Path], Iterable[pathlib.Path]],
-) -> dict[Optional[pathlib.Path], list[pathlib.Path]]:
+) -> _ScanResult:
     """Perform a BFS to find all collections and publications in the filesystem.
 
-    Returns the results grouped by collection: each key is an absolute path to a
-    collection directory (or ``None`` for isolated publications), and each value is
-    a sorted list of absolute paths to publication directories. ``None`` comes
-    first, then the collections in order of path, so that the result doesn't
-    depend on the order in which *list_directory* lists a directory's entries
-    (which differs between filesystems).
+    Returns the results grouped by collection: ``None`` comes first, then the
+    collections in order of path, and the publications of each are sorted, so
+    that the result doesn't depend on the order in which *list_directory* lists
+    a directory's entries (which differs between filesystems).
+
+    A directory is walked once, however many symbolic links lead to it (so a
+    link to an ancestor doesn't make the walk go around again).
+
+    Problems don't stop the scan; they are returned in the result:
+
+    - a collection or publication inside another, or a collection inside a
+      publication: the collection it is inside is marked failed, and the
+      directory isn't walked further;
+    - a directory that can't be read (e.g. no permission): it isn't walked.
 
     Parameters
     ----------
@@ -90,14 +153,8 @@ def _scan_filesystem(
 
     Returns
     -------
-    Dict[Optional[Path], list[Path]]
-        Mapping from collection paths (or None) to sorted lists of publication paths.
-
-    Raises
-    ------
-    DiscoveryError
-        If a collection or publication is found inside another, or a
-        collection inside a publication.
+    _ScanResult
+        The collections and their publications, and the problems found.
 
     """
     # each entry is a directory, and the collection and publication it is inside
@@ -108,47 +165,46 @@ def _scan_filesystem(
     # The None key collects isolated publications (those not under any collection).
     # Pre-seeding it guarantees the default collection is always present.
     result: dict[Optional[pathlib.Path], list[pathlib.Path]] = {None: []}
+    errors: list[DiscoveryError] = []
+    failed: set[Optional[pathlib.Path]] = set()
+    visited: set[pathlib.Path] = set()
 
     while queue:
         current_path, parent_collection_path, parent_publication_path = queue.pop()
 
-        if _is_collection(current_path):
-            if parent_collection_path is not None:
-                raise DiscoveryError(
-                    f"This collection is inside the collection "
-                    f"{parent_collection_path}, and collections can't be nested. "
-                    f"Move {current_path} out of {parent_collection_path}, or "
-                    f"delete one of the two {constants.COLLECTION_FILE} files.",
-                    file=current_path / constants.COLLECTION_FILE,
+        try:
+            resolved = current_path.resolve()
+            if resolved in visited:
+                continue
+            visited.add(resolved)
+
+            nesting_error = _nesting_error(
+                current_path, parent_collection_path, parent_publication_path
+            )
+            if nesting_error is not None:
+                errors.append(nesting_error)
+                failed.add(parent_collection_path)
+                continue
+
+            if _is_collection(current_path):
+                result[current_path] = []
+                parent_collection_path = current_path
+
+            if _is_publication(current_path):
+                result[parent_collection_path].append(current_path)
+                parent_publication_path = current_path
+
+            subpaths = sorted(list_directory(current_path))
+        except OSError as exc:
+            errors.append(
+                DiscoveryError(
+                    f"This directory can't be read ({exc.strerror or exc}).",
+                    file=current_path,
                 )
-            if parent_publication_path is not None:
-                raise DiscoveryError(
-                    f"This collection is inside the publication "
-                    f"{parent_publication_path}, and a collection can't be inside "
-                    f"a publication. Move {current_path} out of "
-                    f"{parent_publication_path}, or delete "
-                    f"{current_path / constants.COLLECTION_FILE} or "
-                    f"{parent_publication_path / constants.PUBLICATION_FILE}.",
-                    file=current_path / constants.COLLECTION_FILE,
-                )
+            )
+            continue
 
-            result[current_path] = []
-            parent_collection_path = current_path
-
-        if _is_publication(current_path):
-            if parent_publication_path is not None:
-                raise DiscoveryError(
-                    f"This publication is inside the publication "
-                    f"{parent_publication_path}, and publications can't be nested. "
-                    f"Move {current_path} out of {parent_publication_path}, or "
-                    f"delete one of the two {constants.PUBLICATION_FILE} files.",
-                    file=current_path / constants.PUBLICATION_FILE,
-                )
-
-            result[parent_collection_path].append(current_path)
-            parent_publication_path = current_path
-
-        for subpath in sorted(list_directory(current_path)):
+        for subpath in subpaths:
             if subpath.is_dir():
                 if skip is not None and skip(subpath):
                     hooks.on_discover_skip(DiscoverHookArgs(path=subpath))
@@ -159,10 +215,11 @@ def _scan_filesystem(
     for pub_paths in result.values():
         pub_paths.sort()
 
-    return {
+    collections: dict[Optional[pathlib.Path], list[pathlib.Path]] = {
         None: result[None],
         **{path: result[path] for path in sorted(p for p in result if p is not None)},
     }
+    return _ScanResult(collections=collections, errors=errors, failed=failed)
 
 
 # building collections =================================================================
@@ -247,7 +304,9 @@ def _init_collection_from_file(
             raw_contents, vars=vars, course=course, line_of=location.line_of
         )
     key = str(collection_path.relative_to(root_directory))
-    if key == constants.DEFAULT_COLLECTION:
+    # in any case: on a case-insensitive filesystem (macOS), "Default" would be
+    # exported onto the default collection
+    if key.casefold() == constants.DEFAULT_COLLECTION:
         raise DiscoveryError(
             f"{constants.DEFAULT_COLLECTION_RESERVED} Rename the directory.",
             file=file_path,
@@ -359,7 +418,8 @@ def discover(
     errors : Optional[list[Error]]
         If given, an error in a collection is appended to this list, and the
         collection left out, rather than raised; the other collections are
-        still discovered. (Used to report every problem at once.)
+        still discovered. A directory that can't be read is reported here too,
+        and not searched. (Used to report every problem at once.)
     list_directory : Callable[[Path], Iterable[Path]]
         Lists a directory's entries (by default, :meth:`pathlib.Path.iterdir`).
         The order it lists them in, which differs between filesystems, doesn't
@@ -397,18 +457,18 @@ def discover(
     if hooks is None:
         hooks = DiscoverHooks()
 
-    try:
-        scan_result = _scan_filesystem(
-            root_directory, skip=skip, hooks=hooks, list_directory=list_directory
-        )
-    except DiscoveryError as exc:
+    scan = _scan_filesystem(
+        root_directory, skip=skip, hooks=hooks, list_directory=list_directory
+    )
+    if scan.errors:
         if errors is None:
-            raise
-        errors.append(exc)
-        return Universe({})
+            raise scan.errors[0]
+        errors.extend(scan.errors)
 
     collections = {}
-    for collection_path, publication_paths in scan_result.items():
+    for collection_path, publication_paths in scan.collections.items():
+        if collection_path in scan.failed:
+            continue
         try:
             key, collection = _make_collection(
                 collection_path,

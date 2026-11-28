@@ -4,7 +4,6 @@ import dataclasses
 import datetime
 import json
 import pathlib
-import re
 import typing
 
 # material hierarchy nodes =============================================================
@@ -373,8 +372,42 @@ class PublicationSchema(typing.NamedTuple):
 # serialize() and deserialize() --------------------------------------------------------
 
 
+def _tagged(value: typing.Any) -> typing.Any:
+    """The JSON form of a value json.dumps can't write itself: a date or a
+    datetime tagged with its type (so that deserialize() knows it from a string
+    that looks like one), and anything else (e.g. a path) as its str()."""
+    # a datetime is a date too
+    if isinstance(value, datetime.datetime):
+        return {_DATETIME_TAG: value.isoformat()}
+    if isinstance(value, datetime.date):
+        return {_DATE_TAG: value.isoformat()}
+    return str(value)
+
+
+def _untagged(pairs: list[tuple[str, typing.Any]]) -> typing.Any:
+    """The value of a JSON object written by _tagged(), or the object as a dict."""
+    if len(pairs) == 1:
+        tag, text = pairs[0]
+        if tag == _DATETIME_TAG and isinstance(text, str):
+            return datetime.datetime.fromisoformat(text)
+        if tag == _DATE_TAG and isinstance(text, str):
+            return datetime.date.fromisoformat(text)
+    return dict(pairs)
+
+
+# the keys of the objects that dates and datetimes are written as
+_DATE_TAG = "__date__"
+_DATETIME_TAG = "__datetime__"
+
+
 def serialize(node) -> str:
     """Serialize the universe/collection/publication/artifact to JSON.
+
+    A date is written as ``{"__date__": "2026-01-05"}``, and a datetime as
+    ``{"__datetime__": "2026-01-05T23:59:00"}`` (ISO 8601, with its offset if it
+    has one), wherever it is (in a list, say), so that :func:`deserialize`
+    reads them back as dates and datetimes, and a string as a string. Other
+    values JSON has no type for, such as paths, are written as strings.
 
     Parameters
     ----------
@@ -392,39 +425,14 @@ def serialize(node) -> str:
     else:
         dct = node._deep_asdict()
 
-    # other values, e.g. paths and dates, are written as their str()
-    return json.dumps(dct, default=str, indent=4)
-
-
-# the forms serialize() writes dates and datetimes in: str() of a date, or of a
-# datetime (with microseconds and an offset, if it has them)
-_DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
-_DATETIME_PATTERN = re.compile(
-    r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{6})?([+-]\d{2}:\d{2})?"
-)
-
-
-def _convert_to_time(s: str) -> str | datetime.date | datetime.datetime:
-    """Convert a string written by serialize() to a date or datetime object, or
-    return it unchanged if it isn't one.
-
-    Only the exact forms serialize() writes are converted: other strings that
-    look like dates (e.g. "20250101" or "2025-W40", which
-    ``datetime.date.fromisoformat`` also accepts) stay strings.
-
-    """
-    try:
-        if _DATE_PATTERN.fullmatch(s):
-            return datetime.date.fromisoformat(s)
-        if _DATETIME_PATTERN.fullmatch(s):
-            return datetime.datetime.fromisoformat(s)
-    except ValueError:  # e.g. "2025-13-45"
-        pass
-    return s
+    return json.dumps(dct, default=_tagged, indent=4)
 
 
 def deserialize(s: str) -> Universe | Collection | Publication | Artifact:
     """Reconstruct a universe/collection/publication/artifact from JSON.
+
+    The JSON is as :func:`serialize` writes it: only the dates and datetimes it
+    tags become dates and datetimes.
 
     Parameters
     ----------
@@ -437,14 +445,7 @@ def deserialize(s: str) -> Universe | Collection | Publication | Artifact:
         The reconstructed object; its type is inferred from the string.
 
     """
-
-    # we need to pass a hook to json.loads in order to automatically convert
-    # datestring to date/datetime objects
-    def hook(pairs):
-        """Hook for json.loads to convert date/time-like values."""
-        return {k: _convert_to_time(v) if isinstance(v, str) else v for k, v in pairs}
-
-    dct = json.loads(s, object_pairs_hook=hook)
+    dct = json.loads(s, object_pairs_hook=_untagged)
 
     # infer what we're reconstructing
     if "collections" in dct:

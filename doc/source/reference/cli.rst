@@ -238,7 +238,10 @@ for a target whose strategy doesn't report them. An error is printed as
 
 Print the materials, resolved, as JSON: every collection and publication,
 with their metadata, and every artifact, with its recipe, release time, and
-whether it is ready. Builds nothing.
+whether it is ready. Builds nothing. It is written as ``materials.json`` is: a
+date is ``{"__date__": "2026-01-05"}`` and a datetime
+``{"__datetime__": "2026-01-05T23:59:00"}``, so that they can be told from
+strings.
 
 ::
 
@@ -406,6 +409,11 @@ with ``DIR/materials.json`` describing them. Together, they export every
 material, for instance to preview them::
 
     automata pipeline export-materials --all --to _materials
+
+An artifact whose destination would be its own source (``--to .`` from the
+project directory, say) is an error, as is a directory artifact with a broken
+symbolic link in it, or one to a directory containing it; the error comes
+before that artifact's destination is deleted or written.
 
 ``automata pipeline render-website``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

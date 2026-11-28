@@ -109,20 +109,37 @@ class _Recipes:
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
     def stop(self) -> None:
-        """Stop the recipes running (asking them to exit, then killing them),
-        and don't start any more."""
+        """Stop the recipes running, and whatever programs they started (asking
+        them to exit, then, after :attr:`grace` seconds, killing those still
+        running), and don't start any more."""
         with self._lock:
             self._stopped = True
             running = list(self._running)
         for proc in running:
             self._signal(proc, signal.SIGTERM)
         deadline = time.monotonic() + self.grace
-        while any(proc.poll() is None for proc in running):
+        # wait for every program, not only the recipe's shell, which may exit
+        # leaving one that ignores the request running
+        while any(self._is_running(proc) for proc in running):
             if time.monotonic() > deadline:
                 for proc in running:
                     self._signal(proc, signal.SIGKILL)
                 break
             time.sleep(0.02)
+
+    @staticmethod
+    def _is_running(proc: subprocess.Popen) -> bool:
+        """Whether *proc*, or (on POSIX) a program in its process group, is
+        still running."""
+        if proc.poll() is None:
+            return True
+        if os.name != "posix":
+            return False
+        try:
+            os.killpg(proc.pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
 
     @staticmethod
     def _signal(proc: subprocess.Popen, signum: int) -> None:
@@ -385,8 +402,30 @@ class _Builder:
         for future in done:
             task = self.running.pop(future)
             self.busy.discard(task.group)
-            self._finished(task, future.result())
+            try:
+                proc = future.result()
+            except (OSError, ValueError) as exc:
+                # e.g. its working directory doesn't exist, or it has a NUL
+                self._not_started(task, exc)
+            else:
+                self._finished(task, proc)
         self._start_more()
+
+    def _not_started(self, task: _Task, exc: OSError | ValueError) -> None:
+        """Note that *task*'s recipe couldn't be started, because of *exc*."""
+        task.finished = True
+        artifact = task.artifact
+        task.error = BuildError(
+            f"The recipe for {{name}} couldn't be started: {_escape(exc)}",
+            fallback_name=str(artifact.workdir / artifact.path),
+            details=(
+                f"\n  recipe: {artifact.recipe!r}"
+                f"\n  in working directory: {artifact.workdir}"
+            ),
+        )
+        task.error.key_path[:] = task.key_path
+        self.stopping = True
+        self._announce_wait()
 
     def _wait_for_running(self) -> None:
         while self.running:
@@ -447,7 +486,7 @@ class _Builder:
         output = None if self.verbose else task.output
         return BuildError(
             summary,
-            fallback_name=_escape(artifact.workdir / artifact.path),
+            fallback_name=str(artifact.workdir / artifact.path),
             details=(
                 f"\n  recipe: {artifact.recipe}"
                 f"\n  in working directory: {artifact.workdir}"
@@ -483,6 +522,10 @@ class _Builder:
                     if self.jobs == 1 or not self.running:
                         self._start(task)
                 self._wait()
+            if task.proc is None:
+                # its recipe couldn't be started
+                assert task.error is not None
+                raise task.error
             self.hooks.on_build_artifact_recipe_done(
                 BuildArtifactRecipeDoneHookArgs(
                     workdir=artifact.workdir,
@@ -509,7 +552,7 @@ class _Builder:
             error = BuildError(
                 f"Artifact {{name}} has no recipe, and its file {_escape(path)} "
                 f"does not exist.",
-                fallback_name=_escape(path),
+                fallback_name=str(path),
             )
             error.key_path[:] = task.key_path
             raise error
@@ -624,18 +667,26 @@ def build(
     -------
     Optional[type(root)]
         A copy of the root where each leaf artifact is replaced with
-        an instance of :class:`BuiltArtifact`. If the thing to be built is not
-        built due to being unreleased, ``None`` is returned.
+        an instance of :class:`BuiltArtifact`, and those not built are left
+        out. If the root is an artifact that is not built, ``None`` is
+        returned. If it is already a :class:`BuiltArtifact`, it is returned
+        as it is.
+
+    Raises
+    ------
+    BuildError
+        If a recipe fails or can't be started (e.g. its working directory
+        doesn't exist), or an artifact's file doesn't exist after it is built.
 
     Note
     ----
-    If a publication or artifact is not yet released, either due to its release
-    time being in the future or because it is marked as not ready, its recipe
-    will not be run. If the root node is a publication or artifact that is not
-    built, the result of this function is None. If the root node is a
-    collection or universe, all of the unbuilt publications and artifacts
-    within are recursively removed from the tree, so that all leaf nodes in the
-    tree are in fact :class:`BuiltArtifact` instances.
+    If an artifact is not yet released, either due to its release time being in
+    the future or because it is marked as not ready, its recipe will not be
+    run, and it is left out of the result. A publication is kept even if none
+    of its artifacts is built (with no artifacts), and so are the collections
+    and the universe. So if the root node is an artifact that is not built, the
+    result of this function is None; otherwise, it is the root, with only
+    :class:`BuiltArtifact` instances as its leaves.
 
     However many recipes run at once, the hooks fire on the calling thread,
     and in the order of the materials, as when building them one at a time,
@@ -645,10 +696,12 @@ def build(
     failure that comes first in the order of the materials is raised. If the
     build is interrupted (e.g. by Ctrl-C), the recipes running are stopped.
 
-    If an artifact is encountered that isn't an instance of :class:`UnbuiltArtifact`,
-    an exception is raised.
+    If an artifact inside the root isn't an instance of :class:`UnbuiltArtifact`,
+    a ``ValueError`` is raised.
 
     """
+    if isinstance(root, BuiltArtifact):
+        return root
     if hooks is None:
         hooks = BuildHooks()
     jobs = resolve_jobs(jobs)

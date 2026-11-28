@@ -204,3 +204,61 @@ def test_deserializing_a_collection_gives_no_templates():
 
     assert isinstance(result, automata.materials.Collection)
     assert result.templates is None
+
+
+# dates are tagged =====================================================================
+
+
+def _roundtrip(metadata):
+    publication = automata.materials.Publication(
+        metadata=metadata,
+        artifacts={"hw.pdf": automata.materials.ExportedArtifact("x/hw.pdf")},
+    )
+    universe = automata.materials.Universe(
+        {
+            "c": automata.materials.Collection(
+                automata.materials.PublicationSchema(required_artifacts=[]),
+                {"p": publication},
+            )
+        }
+    )
+    result = automata.materials.deserialize(automata.materials.serialize(universe))
+    return result.collections["c"].publications["p"].metadata
+
+
+def test_serialize_round_trip_keeps_dates_in_a_list():
+    metadata = {"dates": [datetime.date(2026, 1, 5), datetime.date(2026, 1, 7)]}
+    assert _roundtrip(metadata) == metadata
+
+
+def test_serialize_round_trip_keeps_dates_nested_anywhere():
+    pacific = datetime.timezone(datetime.timedelta(hours=-8))
+    metadata = {
+        "exams": [
+            {"on": datetime.date(2026, 2, 3), "at": [datetime.datetime(2026, 2, 3, 9)]}
+        ],
+        "aware": datetime.datetime(2026, 1, 5, 23, 59, tzinfo=pacific),
+    }
+    assert _roundtrip(metadata) == metadata
+
+
+def test_serialize_round_trip_keeps_a_date_like_string():
+    metadata = {"room": "2026-01-05", "when": "2026-01-05 10:00:00"}
+    assert _roundtrip(metadata) == metadata
+
+
+def test_serialize_tags_dates_and_datetimes():
+    publication = automata.materials.Publication(
+        metadata={
+            "day": datetime.date(2026, 1, 5),
+            "due": datetime.datetime(2026, 1, 5, 23, 59),
+        },
+        artifacts={},
+    )
+
+    written = json.loads(automata.materials.serialize(publication))
+
+    assert written["metadata"] == {
+        "day": {"__date__": "2026-01-05"},
+        "due": {"__datetime__": "2026-01-05T23:59:00"},
+    }

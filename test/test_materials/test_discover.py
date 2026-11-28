@@ -1,6 +1,8 @@
 import copy
 import datetime
 import json
+import os
+import pathlib
 
 import pytest
 from pytest import raises
@@ -257,6 +259,88 @@ def test_raises_when_publication_nested_in_isolated_publication(temporary_course
 
     with raises(DiscoveryError, match="publications can't be nested"):
         discover(temporary_course.path)
+
+
+def test_nesting_error_leaves_other_collections_discovered(temporary_course):
+    # given a healthy collection and one with a publication inside a publication
+    temporary_course.create_collection(
+        "homeworks", "publication_schema:\n    required_artifacts: [hw.pdf]"
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", "artifacts:\n    hw.pdf: {recipe: touch hw.pdf}"
+    )
+    temporary_course.create_collection(
+        "lectures",
+        "publication_schema:\n"
+        "    required_artifacts: []\n"
+        "    allow_unspecified_artifacts: true",
+    )
+    temporary_course.create_publication("lectures", "01", "artifacts: {}")
+    temporary_course.create_publication("lectures", "01/extra", "artifacts: {}")
+
+    # when
+    errors: list = []
+    universe = discover(temporary_course.path, errors=errors)
+
+    # then the collection with the problem is left out, and only it
+    assert len(errors) == 1
+    assert "publications can't be nested" in str(errors[0])
+    assert "homeworks" in universe.collections
+    assert "lectures" not in universe.collections
+
+
+def test_symlink_to_an_ancestor_is_not_walked_again(temporary_course):
+    # given
+    temporary_course.create_publication("", "notes", "artifacts: {}")
+    (temporary_course.path / "data").mkdir()
+    (temporary_course.path / "data" / "up").symlink_to("..")
+
+    # when
+    universe = discover(temporary_course.path)
+
+    # then
+    assert list(universe.collections["default"].publications) == ["notes"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any directory")
+def test_unreadable_directory_is_a_discovery_error(temporary_course):
+    # given
+    temporary_course.create_publication("", "notes", "artifacts: {}")
+    locked = temporary_course.path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+
+    # when / then
+    try:
+        with raises(DiscoveryError) as excinfo:
+            discover(temporary_course.path)
+    finally:
+        locked.chmod(0o755)
+    assert str(excinfo.value).startswith(f"{locked}: This directory can't be read")
+
+
+def test_unreadable_directory_is_reported_and_the_rest_discovered(temporary_course):
+    # given a directory that can't be listed
+    temporary_course.create_publication("", "notes", "artifacts: {}")
+    locked = temporary_course.path / "locked"
+    locked.mkdir()
+
+    def list_directory(path):
+        if path == locked:
+            raise PermissionError(13, "Permission denied", str(path))
+        return path.iterdir()
+
+    # when
+    errors: list = []
+    universe = discover(
+        temporary_course.path, errors=errors, list_directory=list_directory
+    )
+
+    # then
+    assert [str(error) for error in errors] == [
+        f"{locked}: This directory can't be read (Permission denied)."
+    ]
+    assert list(universe.collections["default"].publications) == ["notes"]
 
 
 def test_uses_relative_paths_as_keys(temporary_course):
@@ -2129,6 +2213,113 @@ def test_a_collection_directory_named_default_is_an_error(temporary_course):
         f'{collection_file}: The collection name "default" is reserved for '
         "publications that aren't in a collection. Rename the directory."
     )
+
+
+def test_a_collection_directory_named_default_in_another_case_is_an_error(
+    temporary_course,
+):
+    # on a case-insensitive filesystem (macOS), it would be exported onto the
+    # default collection
+    temporary_course.create_collection(
+        "Default", "publication_schema:\n    required_artifacts: []"
+    )
+
+    with raises(DiscoveryError, match='"default" is reserved'):
+        discover(temporary_course.path)
+
+
+# artifact keys ========================================================================
+
+
+@pytest.mark.parametrize(
+    "key", ["/tmp/victim", "../../x", "a/../../x", "./hw.pdf", "a//b", "..\\x"]
+)
+def test_an_artifact_key_outside_the_publication_is_an_error(temporary_course, key):
+    # an artifact is exported to its key, which must stay inside the publication
+    temporary_course.create_publication(
+        "", "notes", f"artifacts:\n    {json.dumps(key)}: {{}}"
+    )
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert f"The artifact key {key!r} isn't a relative path" in str(excinfo.value)
+    assert excinfo.value.keypath == ("artifacts", key)
+
+
+@pytest.mark.parametrize("key", ["hw.pdf", "data/hw.csv", "problems/", "a..b"])
+def test_a_relative_artifact_key_is_accepted(temporary_course, key):
+    temporary_course.create_publication(
+        "", "notes", f"artifacts:\n    {json.dumps(key)}: {{}}"
+    )
+
+    universe = discover(temporary_course.path)
+
+    assert list(universe.collections["default"].publications["notes"].artifacts) == [
+        key
+    ]
+
+
+# previous =============================================================================
+
+
+def test_raw_value_in_previous_publication_is_not_interpolated_again(
+    temporary_course,
+):
+    # given an ordered collection whose first publication keeps ${OUT} literal
+    temporary_course.create_collection(
+        "labs",
+        "publication_schema:\n"
+        "    required_artifacts: [lab.pdf]\n"
+        "    is_ordered: true\n"
+        "    metadata_schema:\n"
+        "        optional_keys:\n"
+        "            due: {type: date}\n"
+        "            recipe: {type: string}",
+    )
+    temporary_course.create_publication(
+        "labs",
+        "01",
+        "metadata: {due: 2026-01-05}\n"
+        'artifacts:\n    lab.pdf:\n        recipe: !raw "OUT=lab.pdf; make ${OUT}"',
+    )
+    temporary_course.create_publication(
+        "labs",
+        "02",
+        "metadata:\n"
+        "    due: 7 days after ${previous.metadata.due}\n"
+        "    recipe: ${previous.artifacts['lab.pdf'].recipe}\n"
+        "artifacts:\n    lab.pdf:\n        recipe: make lab.pdf",
+    )
+
+    # when
+    universe = discover(temporary_course.path)
+
+    # then
+    publications = universe.collections["labs"].publications
+    assert publications["01"].artifacts["lab.pdf"].recipe == "OUT=lab.pdf; make ${OUT}"
+    assert publications["02"].artifacts["lab.pdf"].recipe == "make lab.pdf"
+    # and the previous publication's values keep their types and aren't
+    # interpolated when referred to
+    assert publications["02"].metadata == {
+        "due": datetime.date(2026, 1, 12),
+        "recipe": "OUT=lab.pdf; make ${OUT}",
+    }
+
+
+# find_parent_collection ===============================================================
+
+
+def test_find_parent_collection_with_a_relative_path(tmp_path, monkeypatch):
+    from automata.materials import find_parent_collection
+
+    # given
+    (tmp_path / "collection.yaml").write_text("publication_schema: {}\n")
+    (tmp_path / "hw01").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    # when / then
+    assert find_parent_collection(pathlib.Path("hw01")) == tmp_path.resolve()
 
 
 def test_the_documented_templates_example_works(temporary_course):

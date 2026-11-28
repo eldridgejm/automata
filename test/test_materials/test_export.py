@@ -1,10 +1,13 @@
 import pathlib
 from textwrap import dedent
 
+import pytest
 from pytest import fixture, raises
 
 import automata.materials
 from automata.hooks import ExportCopyHookArgs, ExportHooks, ExportNodeHookArgs
+from automata.materials import UnbuiltArtifact, build, discover, export
+from automata.materials.exceptions import ExportError
 
 
 @fixture
@@ -262,3 +265,135 @@ def test_on_export_copy_shell_script_receives_json(
         content = json.loads(line)
         assert "src" in content
         assert "dst" in content
+
+
+# what export won't delete or write ====================================================
+
+
+def _publication(workdir: pathlib.Path, key: str, path: str = "notes.txt"):
+    """A built publication in the default collection, with the artifact *key*."""
+    from automata.materials import (
+        BuiltArtifact,
+        Collection,
+        Publication,
+        PublicationSchema,
+        Universe,
+    )
+
+    publication = Publication(
+        metadata={}, artifacts={key: BuiltArtifact(workdir=workdir, path=path)}
+    )
+    schema = PublicationSchema(required_artifacts=[], allow_unspecified_artifacts=True)
+    return Universe({"default": Collection(schema, {"notes": publication})})
+
+
+@pytest.mark.parametrize("key", ["absolute", "../../../../victim", "../../../.."])
+def test_export_does_not_touch_files_outside_outdir(tmp_path, key):
+    # given an artifact whose key leads outside the output directory (discovery
+    # rejects such keys, but export doesn't rely on it)
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "precious.txt").write_text("keep me")
+    (tmp_path / "precious.txt").write_text("keep me too")
+    workdir = tmp_path / "course" / "notes"
+    workdir.mkdir(parents=True)
+    (workdir / "notes.txt").write_text("x")
+    if key == "absolute":
+        key = str(victim)
+
+    # when
+    with raises(ExportError, match="not inside the output directory"):
+        export(_publication(workdir, key), outdir=tmp_path / "course" / "_build")
+
+    # then nothing outside the output directory was changed
+    assert (victim / "precious.txt").read_text() == "keep me"
+    assert (tmp_path / "precious.txt").read_text() == "keep me too"
+
+
+def test_export_onto_source_keeps_the_source(temporary_course):
+    # given a hand-made artifact, with no recipe
+    temporary_course.create_collection(
+        "hw", "publication_schema:\n    required_artifacts: [hw.pdf]"
+    )
+    temporary_course.create_publication("hw", "01", "artifacts:\n    hw.pdf: {}")
+    root = pathlib.Path(temporary_course.path)
+    source = root / "hw" / "01" / "hw.pdf"
+    source.write_text("hand-written homework")
+    built = build(discover(root), jobs=1)
+
+    # when the output directory is the project itself
+    with raises(ExportError, match="overlaps its source"):
+        export(built, outdir=root)
+
+    # then
+    assert source.read_text() == "hand-written homework"
+
+
+def test_export_into_a_directory_artifacts_source_keeps_the_source(tmp_path):
+    # given a directory artifact, exported to a directory inside it
+    workdir = tmp_path / "notes"
+    (workdir / "data").mkdir(parents=True)
+    (workdir / "data" / "a.csv").write_text("1,2")
+
+    # when
+    with raises(ExportError, match="overlaps its source"):
+        export(_publication(workdir, "x", path="."), outdir=workdir / "data" / "_build")
+
+    # then
+    assert (workdir / "data" / "a.csv").read_text() == "1,2"
+
+
+def test_export_of_an_artifact_with_default_prefix_keeps_outdir(tmp_path):
+    # given
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    (workdir / "hw.pdf").write_text("x")
+    built = build(UnbuiltArtifact(workdir=workdir, path="hw.pdf"), jobs=1)
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    (outdir / "index.html").write_text("site")
+
+    # when
+    exported = export(built, outdir)
+
+    # then the artifact is exported under its own file name
+    assert (outdir / "index.html").read_text() == "site"
+    assert (outdir / "hw.pdf").read_text() == "x"
+    assert exported.path == "hw.pdf"
+
+
+@pytest.mark.parametrize("link_to", ["nowhere", ".."], ids=["broken", "ancestor"])
+def test_a_bad_symlink_in_a_directory_artifact_is_an_error(tmp_path, link_to):
+    # given a directory artifact with a broken or looping link in it
+    workdir = tmp_path / "notes"
+    (workdir / "problems" / "sub").mkdir(parents=True)
+    (workdir / "problems" / "a.pdf").write_text("a")
+    link = workdir / "problems" / "sub" / "link"
+    link.symlink_to(link_to)
+    outdir = tmp_path / "out"
+    (outdir / "default" / "notes" / "problems").mkdir(parents=True)
+    (outdir / "default" / "notes" / "problems" / "old.pdf").write_text("old")
+
+    # when
+    with raises(ExportError) as excinfo:
+        export(_publication(workdir, "problems/", path="problems"), outdir)
+
+    # then the error names the link and the artifact, and nothing was replaced
+    assert f"The symbolic link {link} in the artifact default/notes/problems" in str(
+        excinfo.value
+    )
+    assert (outdir / "default" / "notes" / "problems" / "old.pdf").exists()
+
+
+def test_a_good_symlink_in_a_directory_artifact_is_followed(tmp_path):
+    workdir = tmp_path / "notes"
+    (workdir / "problems").mkdir(parents=True)
+    (workdir / "shared.pdf").write_text("shared")
+    (workdir / "problems" / "shared.pdf").symlink_to("../shared.pdf")
+    outdir = tmp_path / "out"
+
+    export(_publication(workdir, "problems/", path="problems"), outdir)
+
+    copied = outdir / "default" / "notes" / "problems" / "shared.pdf"
+    assert copied.read_text() == "shared"
+    assert not copied.is_symlink()
