@@ -1311,11 +1311,25 @@ def main(argv: list[str] | None = None):
     command = requested_command(argv)
     cli = app
     if command not in _builtin_command_names():
-        cli, problem = app_for_directory(pathlib.Path.cwd())
+        directory = pathlib.Path.cwd()
+        cli, problem = app_for_directory(directory)
+        in_project = find_config(directory) is not None
         if problem is not None and command is not None:
             # it may be an extension's command, which couldn't be loaded
+            if not in_project:
+                problem = Error(
+                    f'No such command "{command}". If it is an extension\'s, run it '
+                    f"in the project: {problem}"
+                )
             _error(str(problem))
             raise SystemExit(1)
+        if problem is not None and in_project:
+            # the help, without the extensions' commands
+            _say(
+                f"[bold yellow]Warning:[/] The extensions' commands aren't listed, "
+                f"because they couldn't be loaded: {escape(str(problem))}",
+                err=True,
+            )
     cli(argv)
 
 

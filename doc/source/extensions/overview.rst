@@ -277,7 +277,12 @@ extension: the commands ``list`` and ``check`` of an extension named
 ``objectives`` are run as ``automata objectives list`` and ``automata
 objectives check``. ``automata --help`` lists the group under "Extensions",
 and ``automata objectives --help`` lists its commands. They are available when
-automata is run in the project (or a directory inside it).
+automata is run in the project (or a directory inside it), and, like
+automata's own commands, say ``Using project at ...`` when run from a
+directory inside it. If the project or its extensions can't be loaded (an
+error in ``automata.yaml``, say), an extension's command is an error saying
+why, and ``automata --help`` lists only automata's own commands, with a
+warning saying why.
 
 ``commands`` maps each command's name to a function. Its parameters are the
 command's options and arguments, as with `Typer <https://typer.tiangolo.com>`_,

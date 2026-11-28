@@ -374,3 +374,35 @@ def test_an_extensions_command_in_the_project_directory_does_not_say_which(
 
     assert _main("counting", "hello") == 0
     assert "Using project" not in capsys.readouterr().err
+
+
+def test_an_unknown_command_outside_a_project_is_no_such_command(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+
+    assert _main("biuld") == 1
+    err = capsys.readouterr().err
+    assert 'Error: No such command "biuld".' in err
+    # it may be an extension's, which needs a project
+    assert "No automata.yaml found" in err
+
+
+def test_the_help_in_a_broken_project_says_why_extension_commands_are_missing(
+    tmp_path, monkeypatch, capsys
+):
+    project = _project(tmp_path, {"build": _extension('{"check": check}')})
+    monkeypatch.chdir(project)
+
+    assert _main("--help") == 0
+    captured = capsys.readouterr()
+    assert "check" in captured.out
+    assert "Warning:" in captured.err
+    assert "automata has a command of that name" in captured.err
+
+
+def test_the_help_outside_a_project_has_no_warning(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    assert _main("--help") == 0
+    assert "Warning" not in capsys.readouterr().err
