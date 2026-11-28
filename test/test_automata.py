@@ -93,6 +93,14 @@ def test_init_initializes_hooks(project_dir):
     assert a.hooks is not None
 
 
+def test_the_source_map_of_automata_yaml_is_private(project_dir):
+    # it is internal: errors found after automata.yaml is read use it
+    project = Automata(project_dir)
+
+    assert not hasattr(project, "source_map")
+    assert project._source_map.file is not None
+
+
 # publish strategies ===================================================================
 
 

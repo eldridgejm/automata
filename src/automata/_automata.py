@@ -112,12 +112,12 @@ class Automata:
         self.config: Config
         # the line of each keypath in automata.yaml (and the files it includes),
         # for errors found after the configuration is read
-        self.source_map: SourceMap
+        self._source_map: SourceMap
         # automata.yaml is read twice: website.elements is resolved against the
         # elements' schemas, which are known only once the theme and extensions
         # (configured by the rest of it) are loaded. The first pass leaves
         # website.elements as written
-        self.config, self.source_map = read_config_with_source_map(config_path)
+        self.config, self._source_map = read_config_with_source_map(config_path)
         # the course's time zone: times are read and compared in it
         self.timezone: zoneinfo.ZoneInfo = course_timezone(self.config.course)
         self.theme: Extension
@@ -128,7 +128,7 @@ class Automata:
         self.strategies: dict[str, Strategy]
         with times_in(self.timezone):
             self.theme, self.extensions = load_extensions(
-                self.config, cwd=path, source_map=self.source_map
+                self.config, cwd=path, source_map=self._source_map
             )
             loaded = [self.theme, *self.extensions]
             apply_extensions(loaded, self.hooks)
@@ -138,7 +138,7 @@ class Automata:
             # the second pass, in the course's time zone (like any reading of
             # times), resolves website.elements, whether or not a page uses them
             elements = website_inputs(loaded).elements
-            self.config, self.source_map = read_config_with_source_map(
+            self.config, self._source_map = read_config_with_source_map(
                 config_path, element_schemas=element_schemas(elements)
             )
 
@@ -643,7 +643,7 @@ class Automata:
             highlight_today=highlight_today,
             course=course_variables(self.config.course),
             config_path=self.path / CONFIGURATION_FILENAME,
-            source_map=self.source_map,
+            source_map=self._source_map,
         )
 
     @_in_course_time
@@ -962,7 +962,7 @@ class Automata:
             element_configs=self.config.website.elements,
             # resolved when automata.yaml was read, so not resolved again
             element_configs_resolved=True,
-            config_source_map=self.source_map,
+            config_source_map=self._source_map,
             theme=self.theme,
             extensions=self.extensions,
             materials=materials,

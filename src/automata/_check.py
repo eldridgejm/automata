@@ -110,7 +110,7 @@ def _check_schedules(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
                 with located(
                     project.path / CONFIGURATION_FILENAME,
                     ("website", "elements", name),
-                    project.source_map,
+                    project._source_map,
                 ):
                     raise ConfigError(message, ("events", i))
             except ConfigError as e:
