@@ -4,6 +4,7 @@ Each test is marked xfail(strict=True) until its bug is fixed.
 """
 
 import datetime
+import os
 import pathlib
 
 import pytest
@@ -211,3 +212,25 @@ def test_symlink_to_an_ancestor_is_not_walked_again(tmp_path):
 
     # then
     assert list(universe.collections["default"].publications) == ["notes"]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug: an unreadable directory crashes discovery with a raw PermissionError",
+)
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any directory")
+def test_unreadable_directory_is_a_discovery_error(tmp_path):
+    from automata.materials.exceptions import DiscoveryError
+
+    # given
+    _write(tmp_path, "notes/publication.yaml", "artifacts: {}\n")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+
+    # when / then
+    try:
+        with pytest.raises(DiscoveryError):
+            discover(tmp_path)
+    finally:
+        locked.chmod(0o755)
