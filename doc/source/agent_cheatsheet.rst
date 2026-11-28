@@ -11,6 +11,9 @@ the end for a snippet to include in a course's ``AGENTS.md`` or
 ``CLAUDE.md``). Each section ends with the page that covers its topic in full.
 Those pages are in the same directory as this one: ``automata/docs/`` in the
 installed package, or ``doc/source/`` in a checkout of automata's repository.
+Three complete example courses are in ``examples/`` beside them
+(``simple-course``, ``latex-course`` and ``full-course``, which uses every
+feature); the pages include their files by path.
 
 The examples are the files of one small course, each shown with its path. The
 recipes are stand-ins (``echo``) for what a course would run (``latexmk -pdf

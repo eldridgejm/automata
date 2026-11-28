@@ -299,7 +299,7 @@ and ``button`` are called in its pages.
 A table with a row for each publication of a collection, in the order of their
 keys (their directory names):
 
-.. literalinclude:: ../../../examples/full-course/automata.yaml
+.. literalinclude:: ../examples/full-course/automata.yaml
    :language: yaml
    :start-at: listing:
    :end-before: # the course staff
@@ -334,7 +334,7 @@ keys (their directory names):
 
 The course staff, in groups, each with a heading:
 
-.. literalinclude:: ../../../examples/full-course/automata.yaml
+.. literalinclude:: ../examples/full-course/automata.yaml
    :language: yaml
    :start-at: people:
    :end-before: content_directory:
@@ -356,7 +356,7 @@ A date and a text that depends on it: ``text_before`` until the end of
 ``date``, highlighted on the day itself, and ``text_after`` once it has
 passed:
 
-.. literalinclude:: ../../../examples/full-course/website/content/homeworks.md
+.. literalinclude:: ../examples/full-course/website/content/homeworks.md
    :language: markdown
    :start-at: ${ elements.date_pill
    :end-at: }) }
@@ -370,7 +370,7 @@ depends on the time, the text changes when the site is next built.
 
 A link styled as a button, with a ``label`` and a ``url`` (both required):
 
-.. literalinclude:: ../../../examples/full-course/website/content/staff.md
+.. literalinclude:: ../examples/full-course/website/content/staff.md
    :language: markdown
    :start-at: ${ elements.button
    :end-at: ${ elements.button

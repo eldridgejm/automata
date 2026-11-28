@@ -159,7 +159,10 @@ tests, since the build takes a few seconds), and runs its ``objectives``
 extension's commands. It also checks that every
 ``literalinclude`` in the documentation names a file that exists, and that its
 ``start-at``, ``start-after``, ``end-at`` and ``end-before`` text is in it.
-``test_integration.py`` builds ``full-course`` end to end.
+``test_integration.py`` builds ``full-course`` end to end. ``test_wheel.py``
+checks that the wheel has the documentation's pages and the examples, and that
+every ``literalinclude`` in a page names a file in the wheel, so that an agent
+reading an installed page can open what it includes.
 
 ``test_agent_cheatsheet.py`` tests ``agent_cheatsheet.rst``, which can't
 ``literalinclude`` its examples, since agents read it as text from the

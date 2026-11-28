@@ -74,7 +74,7 @@ will convert them to HTML for the website.
 **2. Fill in the course's details.** At the top of ``automata.yaml``, replace
 the placeholders:
 
-.. literalinclude:: ../../../examples/simple-course/automata.yaml
+.. literalinclude:: ../examples/simple-course/automata.yaml
    :language: yaml
    :caption: automata.yaml
    :start-at: course:
@@ -110,7 +110,7 @@ directory, and each of its publications by a ``publication.yaml`` in its own:
 automata finds these files on its own. First, ``lectures/collection.yaml``
 gives the lectures' *schema*:
 
-.. literalinclude:: ../../../examples/simple-course/lectures/collection.yaml
+.. literalinclude:: ../examples/simple-course/lectures/collection.yaml
    :language: yaml
    :caption: lectures/collection.yaml
 
@@ -122,7 +122,7 @@ about defining schemas in :ref:`the materials guide <publication-schemas>`.
 Then each lecture's ``publication.yaml`` gives its metadata and artifacts,
 starting with the first:
 
-.. literalinclude:: ../../../examples/simple-course/lectures/01-introduction/publication.yaml
+.. literalinclude:: ../examples/simple-course/lectures/01-introduction/publication.yaml
    :language: yaml
    :caption: lectures/01-introduction/publication.yaml
 
@@ -130,7 +130,7 @@ The artifact ``slides.pptx`` is the file of that name next to
 ``publication.yaml``, and its ``release_time`` says when it goes online. The
 second lecture's is much the same:
 
-.. literalinclude:: ../../../examples/simple-course/lectures/02-linear-regression/publication.yaml
+.. literalinclude:: ../examples/simple-course/lectures/02-linear-regression/publication.yaml
    :language: yaml
    :caption: lectures/02-linear-regression/publication.yaml
 
@@ -154,7 +154,7 @@ of the website shows the *schedule*. The schedule is configured in
 ``automata.yaml`` under the ``website.elements.schedule`` key, but you'll see
 that ``automata init`` has written an *include* there:
 
-.. literalinclude:: ../../../examples/simple-course/automata.yaml
+.. literalinclude:: ../examples/simple-course/automata.yaml
    :language: yaml
    :caption: automata.yaml
    :start-at: website:
@@ -171,7 +171,7 @@ Now let's look at the ``website/schedule.yaml``. In this file, the
 activities of the course. In this example, the lectures are the primary
 activities, so we replace ``primary_activity_collections: []`` with:
 
-.. literalinclude:: ../../../examples/simple-course/website/schedule.yaml
+.. literalinclude:: ../examples/simple-course/website/schedule.yaml
    :language: yaml
    :caption: website/schedule.yaml
    :start-at: primary_activity_collections:
@@ -200,7 +200,7 @@ for each publication itself.) See :ref:`schedule-templates` for more.
 ``website/content``: ``index.md``, the home page, which shows the schedule, and
 ``syllabus.md``. Replace the syllabus's placeholder text with your own:
 
-.. literalinclude:: ../../../examples/simple-course/website/content/syllabus.md
+.. literalinclude:: ../examples/simple-course/website/content/syllabus.md
    :language: markdown
    :caption: website/content/syllabus.md
 
@@ -263,7 +263,7 @@ empty repository on GitHub, then, in the course's directory::
 
 Then add a publish target to ``automata.yaml``:
 
-.. literalinclude:: ../../../examples/simple-course/automata.yaml
+.. literalinclude:: ../examples/simple-course/automata.yaml
    :language: yaml
    :caption: automata.yaml
    :start-at: publish:
@@ -349,7 +349,7 @@ Start as in Example 1: run ``automata init``, and fill in the course's details
 in ``automata.yaml``. Then add the date of the first lecture to ``vars``, so
 that every other date can be defined from it:
 
-.. literalinclude:: ../../../examples/latex-course/automata.yaml
+.. literalinclude:: ../examples/latex-course/automata.yaml
    :language: yaml
    :caption: automata.yaml
    :start-at: vars:
@@ -366,7 +366,7 @@ Each collection file specifies the schema for its publications, and any other
 properties that apply to the entire collection. For example,
 ``lectures/collection.yaml`` says what every lecture has:
 
-.. literalinclude:: ../../../examples/latex-course/lectures/collection.yaml
+.. literalinclude:: ../examples/latex-course/lectures/collection.yaml
    :language: yaml
    :caption: lectures/collection.yaml
 
@@ -379,7 +379,7 @@ to the "previous" lecture later on when annotating each lecture's publication.
 ``homeworks/collection.yaml`` is similar. Each homework has two PDFs, and dates
 for its release and due date:
 
-.. literalinclude:: ../../../examples/latex-course/homeworks/collection.yaml
+.. literalinclude:: ../examples/latex-course/homeworks/collection.yaml
    :language: yaml
    :caption: homeworks/collection.yaml
 
@@ -387,7 +387,7 @@ for its release and due date:
 that automata understands. We will do this by creating a ``publication.yaml``
 for each lecture, starting with ``lectures/01-introduction/publication.yaml``:
 
-.. literalinclude:: ../../../examples/latex-course/lectures/01-introduction/publication.yaml
+.. literalinclude:: ../examples/latex-course/lectures/01-introduction/publication.yaml
    :language: yaml
    :caption: lectures/01-introduction/publication.yaml
 
@@ -409,7 +409,7 @@ itself, so the slides are released at 8 AM on the day of the lecture.
 ``lectures/02-linear-regression/publication.yaml`` is the same, except for its
 number and date:
 
-.. literalinclude:: ../../../examples/latex-course/lectures/02-linear-regression/publication.yaml
+.. literalinclude:: ../examples/latex-course/lectures/02-linear-regression/publication.yaml
    :language: yaml
    :caption: lectures/02-linear-regression/publication.yaml
 
@@ -421,7 +421,7 @@ more than lecture 1's, and it's on the first Tuesday or Thursday after lecture
 
 **3. Describe each homework.** ``homeworks/01/publication.yaml``:
 
-.. literalinclude:: ../../../examples/latex-course/homeworks/01/publication.yaml
+.. literalinclude:: ../examples/latex-course/homeworks/01/publication.yaml
    :language: yaml
    :caption: homeworks/01/publication.yaml
 
@@ -430,7 +430,7 @@ week later, and its solution is released at midnight after the due date.
 Homework 2 is the same, but released a week later; its artifacts are the same
 as homework 1's:
 
-.. literalinclude:: ../../../examples/latex-course/homeworks/02/publication.yaml
+.. literalinclude:: ../examples/latex-course/homeworks/02/publication.yaml
    :language: yaml
    :caption: homeworks/02/publication.yaml
    :end-before: artifacts:
@@ -439,7 +439,7 @@ as homework 1's:
 are the primary activities, as in Example 1, and the homeworks are secondary
 ones:
 
-.. literalinclude:: ../../../examples/latex-course/website/schedule.yaml
+.. literalinclude:: ../examples/latex-course/website/schedule.yaml
    :language: yaml
    :caption: website/schedule.yaml
    :start-at: primary_activity_collections:
@@ -465,7 +465,7 @@ alone posted, until October 7.
 **6. Publish the website.** This works just as in :ref:`Example 1
 <quickstart-publish>`: add a publish target to ``automata.yaml``,
 
-.. literalinclude:: ../../../examples/latex-course/automata.yaml
+.. literalinclude:: ../examples/latex-course/automata.yaml
    :language: yaml
    :caption: automata.yaml
    :start-at: publish:

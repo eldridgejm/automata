@@ -413,13 +413,13 @@ too, though the template is filled in later, for each publication that uses
 it. The example course's exams share their policies this way. Since the
 template is the include, it is written out, after ``!template``:
 
-.. literalinclude:: ../../../examples/full-course/exams/collection.yaml
+.. literalinclude:: ../examples/full-course/exams/collection.yaml
    :language: yaml
    :start-at: templates:
 
 and the midterm reads its topics from a file beside its ``publication.yaml``:
 
-.. literalinclude:: ../../../examples/full-course/exams/midterm/publication.yaml
+.. literalinclude:: ../examples/full-course/exams/midterm/publication.yaml
    :language: yaml
    :start-at: metadata:
    :end-before: artifacts:
