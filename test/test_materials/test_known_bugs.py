@@ -8,6 +8,7 @@ import pathlib
 import pytest
 
 from automata.materials import (
+    UnbuiltArtifact,
     build,
     discover,
     export,
@@ -99,3 +100,27 @@ def test_export_onto_source_keeps_the_source(tmp_path):
 
     # then
     assert source.read_text() == "hand-written homework"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug: exporting a built artifact with the default prefix replaces outdir",
+)
+def test_export_of_an_artifact_with_default_prefix_keeps_outdir(tmp_path):
+    # given
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    (workdir / "hw.pdf").write_text("x")
+    built = build(UnbuiltArtifact(workdir=workdir, path="hw.pdf"), jobs=1)
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    (outdir / "index.html").write_text("site")
+
+    # when
+    try:
+        export(built, outdir)
+    except ValueError:
+        pass
+
+    # then
+    assert (outdir / "index.html").read_text() == "site"
