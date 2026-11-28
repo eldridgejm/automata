@@ -701,6 +701,18 @@ def render(
     # set up jinja environment and write extension static files
     jinja_environment = _create_jinja_environment(inputs.templates)
     _write_files(inputs.static_files, build_directory)
+    # and the binary extra content (bytes, and files to copy) from
+    # on_render_extra_pages hooks; the course's pages and static files are
+    # written after these, and so override them, as its pages override
+    # extensions' pages
+    _write_files(
+        {
+            key: value
+            for key, value in (pre_args.extra_content or {}).items()
+            if not isinstance(value, str)
+        },
+        build_directory,
+    )
 
     # load materials. Their artifact paths are rewritten for each page's base
     # path, so the given materials are copied rather than modified
@@ -755,17 +767,6 @@ def render(
         bind_elements,
     )
     _write_files(static_content, build_directory)
-
-    # write the binary extra content (bytes, and files to copy) from
-    # on_render_extra_pages hooks; its pages were rendered above
-    _write_files(
-        {
-            key: value
-            for key, value in (pre_args.extra_content or {}).items()
-            if not isinstance(value, str)
-        },
-        build_directory,
-    )
 
     # finalize build
     _copy_materials_to_build(

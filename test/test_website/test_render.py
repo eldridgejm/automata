@@ -1755,6 +1755,26 @@ def test_content_pages_override_extension_pages_that_become_the_same_page(tmpsit
     assert "From the extension" not in output
 
 
+@pytest.mark.parametrize("kind", ["bytes", "path"])
+def test_content_files_override_extra_content_files_at_the_same_path(
+    tmpsite, tmp_path, kind
+):
+    # given a course static file and page, and a hook adding files at the same
+    # paths
+    (tmpsite.content_directory / "logo.txt").write_text("From the course")
+    tmpsite.make_page("about.html", "<p>From the course</p>")
+    source = tmp_path / "source.txt"
+    source.write_bytes(b"From the extension")
+    value = b"From the extension" if kind == "bytes" else source
+
+    # when
+    _render(tmpsite, **_with_pages("hook", {"logo.txt": value, "about.html": value}))
+
+    # then the course's files are published, as its pages override extensions'
+    assert tmpsite.get_output("logo.txt") == "From the course"
+    assert "From the course" in tmpsite.get_output("about.html")
+
+
 def test_extra_content_of_an_unsupported_type_is_an_error(tmpsite):
     with raises(automata.website.exceptions.WebsiteError) as excinfo:
         _render(tmpsite, **_with_pages("hook", {"data.json": {"a": 1}}))

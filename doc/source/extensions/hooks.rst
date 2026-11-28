@@ -49,7 +49,9 @@ Called before pages are rendered. Can add or change ``extra_content``
 an extension's ``pages``; ``bytes`` are written to their path as they are, and
 a ``pathlib.Path`` is a file copied to its path. Every key must be a relative
 path inside the site (``images/logo.png``, not ``/logo.png`` or
-``../logo.png``).
+``../logo.png``). A page or file in the course's content directory at the
+same path overrides what a hook adds. To change a file of the course's, do it
+in ``on_render_post``.
 
 .. code-block:: python
 

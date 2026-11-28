@@ -95,7 +95,8 @@ provide one with the same name, the later one's is used. So an extension
 overrides the theme's templates by providing templates of the same name; for
 example, a directory extension with ``templates/parts/head-custom.html``
 replaces the default theme's empty ``parts/head-custom.html``. The course's own
-pages override those that extensions provide.
+pages and static files override those that extensions provide, and those that
+``on_render_extra_pages`` hooks add.
 
 :func:`automata.extensions.website_inputs` combines them in the same way.
 
