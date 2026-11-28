@@ -21,7 +21,6 @@ from automata import Automata
 from automata._serve import LiveReload, Rebuilder, make_server, snapshot
 from automata.cli import app
 from automata.exceptions import Error
-from automata.publish import Change, _git
 
 runner = CliRunner()
 
@@ -84,18 +83,6 @@ def _branch_files(remote: Path, branch: str) -> list[str]:
     return sorted(_git_cmd("ls-tree", "-r", "--name-only", branch, cwd=remote).split())
 
 
-class _Recorder:
-    """A fake command runner that records the commands it is given."""
-
-    def __init__(self, stdout: str = ""):
-        self.commands: list[list[str]] = []
-        self.stdout = stdout
-
-    def __call__(self, cmd, **kwargs):
-        self.commands.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, self.stdout, "")
-
-
 def _request(build: Path, base_path: str, method: str, path: str):
     """The (status, Location) of a *method* request for *path* to a server for
     *build* under *base_path* (on a free port, shut down afterwards)."""
@@ -113,60 +100,6 @@ def _request(build: Path, base_path: str, method: str, path: str):
     finally:
         server.shutdown()
         server.server_close()
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: git publish skips files matched by .gitignore / global excludes",
-)
-def test_git_publishes_files_that_git_would_ignore(tmp_path, monkeypatch):
-    # given: a global excludes file like many people have, and a build that
-    # holds a .gitignore of its own
-    excludes = tmp_path / "global-ignore"
-    excludes.write_text("*.zip\n*.log\n")
-    _git_global_config(monkeypatch, tmp_path, f"[core]\n\texcludesFile = {excludes}\n")
-    remote = _bare_repo(tmp_path / "remote.git")
-    build = tmp_path / "build"
-    (build / "hw01").mkdir(parents=True)
-    (build / "index.html").write_text("<p>home</p>")
-    (build / "hw01" / "starter.zip").write_bytes(b"PK")
-    (build / "hw01" / "output.log").write_text("log")
-    (build / ".gitignore").write_text("*.pdf\n")
-    (build / "hw01" / "hw01.pdf").write_bytes(b"%PDF")
-
-    # when
-    _git.publish(build, {"url": str(remote), "branch": "site"}, tmp_path)
-
-    # then: the branch holds the whole build
-    assert _branch_files(remote, "site") == [
-        ".gitignore",
-        "hw01/hw01.pdf",
-        "hw01/output.log",
-        "hw01/starter.zip",
-        "index.html",
-    ]
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True, reason="bug: a token in the git url is printed in publish errors"
-)
-def test_a_token_in_the_url_is_not_printed_in_errors(tmp_path, monkeypatch):
-    # given: a URL with a token, to a port where nothing listens (no network)
-    _git_global_config(monkeypatch, tmp_path)
-    build = tmp_path / "build"
-    build.mkdir()
-    (build / "index.html").write_text("hi")
-    url = "https://x-access-token:ghp_SECRET123@127.0.0.1:9/org/site.git"
-
-    # when: publishing fails to read the branch
-    with pytest.raises(Error) as excinfo:
-        _git.publish(build, {"url": url, "branch": "gh-pages"}, tmp_path)
-
-    # then: the error says where, but not the token
-    assert "127.0.0.1" in str(excinfo.value)
-    assert "ghp_SECRET123" not in str(excinfo.value)
 
 
 @pytest.mark.xfail(
@@ -266,32 +199,6 @@ def test_a_failed_target_does_not_hide_the_targets_published_before_it(
     assert _branch_files(first, "site")
     assert "Published to first" in result.output
     assert "second" in result.output
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: a nested git repo in the build is published as an empty gitlink",
-)
-def test_a_git_repository_inside_the_build_is_published_as_files(tmp_path, monkeypatch):
-    # given: a build with a subdirectory that is a git repository (e.g. a
-    # directory artifact copied with its .git)
-    _git_global_config(monkeypatch, tmp_path)
-    remote = _bare_repo(tmp_path / "remote.git")
-    build = tmp_path / "build"
-    (build / "demo").mkdir(parents=True)
-    (build / "index.html").write_text("hi")
-    _git_cmd("init", "--quiet", cwd=build / "demo")
-    (build / "demo" / "page.html").write_text("demo")
-    _git_cmd("add", ".", cwd=build / "demo")
-    _git_cmd("commit", "--quiet", "-m", "demo", cwd=build / "demo")
-
-    # when
-    changes = _git.publish(build, {"url": str(remote), "branch": "site"}, tmp_path)
-
-    # then: its files are published, and reported, as files
-    assert _branch_files(remote, "site") == ["demo/page.html", "index.html"]
-    assert changes == [Change("added", "demo/page.html"), Change("added", "index.html")]
 
 
 @pytest.mark.xfail(
@@ -394,27 +301,6 @@ def test_archive_refuses_an_unwritable_path_before_building(tmp_path, target):
     with pytest.raises(Error):
         Automata(project).archive(tmp_path / target)
     assert not (project / "recipe-ran").exists()
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True, reason="bug: a dangling symlink in the build is a raw shutil.Error"
-)
-def test_a_dangling_symlink_in_the_build_is_a_clear_error(tmp_path, monkeypatch):
-    # given: a build with a symlink to a file that doesn't exist
-    _git_global_config(monkeypatch, tmp_path)
-    remote = _bare_repo(tmp_path / "remote.git")
-    build = tmp_path / "build"
-    build.mkdir()
-    (build / "index.html").write_text("hi")
-    os.symlink("missing.pdf", build / "latest.pdf")
-
-    # when / then: publishing either works or raises an automata Error
-    try:
-        _git.publish(build, {"url": str(remote), "branch": "site"}, tmp_path)
-    except Error:
-        return
-    assert "index.html" in _branch_files(remote, "site")
 
 
 @pytest.mark.xfail(

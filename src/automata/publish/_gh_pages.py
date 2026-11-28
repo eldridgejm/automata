@@ -13,7 +13,7 @@ from typing import Any
 
 from ..exceptions import Error
 from ._changes import Change
-from ._git import Checkout, identity, push, remote_url
+from ._git import Checkout, identity, push, redacted, remote_url
 from ._options import check_options
 
 # where GitHub repositories are pushed to, over SSH
@@ -135,7 +135,7 @@ def prepare(
         source = f'GitHub repository "{repository}" ({url})'
     else:
         url = remote_url("origin", project_directory, "gh-pages")
-        source = f'remote "origin" ({url})'
+        source = f'remote "origin" ({redacted(url)})'
     if not dry_run:
         identity(config, project_directory, "gh-pages")
     return Checkout(url, source, config.get("branch", "gh-pages"), "gh-pages")

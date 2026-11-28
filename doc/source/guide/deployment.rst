@@ -78,7 +78,17 @@ Built-in strategies:
   giving both ``url`` and ``remote`` is an error.
 
   For both, the whole branch is replaced, so files that must stay on it (such
-  as a ``CNAME`` for a custom domain) belong in the site's content. The
+  as a ``CNAME`` for a custom domain) belong in the site's content. Every file
+  in the build is published, even one that a ``.gitignore`` or your global
+  git excludes would ignore; a ``.git`` directory anywhere in the build is
+  left out (a directory that is a git repository is published as its files);
+  and a symlink is published as the file it points to (one that points to
+  nothing is an error naming it). The commit is made in a temporary
+  repository that ignores your global git hooks, commit signing, and
+  line-ending conversion; the rest of your git config (e.g. a credential
+  helper) applies to the push. A ``url`` with a token in it (as
+  ``https://x-access-token:TOKEN@github.com/org/site.git``) isn't written to
+  disk, and errors show it as ``x-access-token:***@...``. The
   commit's ``message`` can be set, and its author is ``user_name``/
   ``user_email`` from the config if given, otherwise the project's git identity
   (``git config user.name`` and ``user.email``), or the

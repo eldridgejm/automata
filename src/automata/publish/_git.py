@@ -13,6 +13,8 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
+import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -21,8 +23,39 @@ from ..exceptions import Error
 from ._changes import Change, Status
 from ._options import check_options
 
-# git's letters for the changes it lists, and what they mean
-_STATUSES: dict[str, Status] = {"A": "added", "M": "modified", "D": "deleted"}
+# git's letters for the changes it lists, and what they mean: T is a change of
+# type (e.g. a symlink on the branch that is a file in the build)
+_STATUSES: dict[str, Status] = {
+    "A": "added",
+    "M": "modified",
+    "T": "modified",
+    "D": "deleted",
+}
+
+# The temporary repository's own config, overriding the user's global config,
+# which would otherwise change what is published or stop it: no hooks, no
+# signing, no line-ending conversion or attributes, and no excludes. (The rest
+# of the global config, e.g. credential helpers for the push, still applies.)
+_ISOLATION = """\
+[core]
+\thooksPath = /dev/null
+\tautocrlf = false
+\tsafecrlf = false
+\tattributesFile = /dev/null
+\texcludesFile = /dev/null
+\tfsmonitor = false
+[commit]
+\tgpgSign = false
+[push]
+\tgpgSign = false
+"""
+
+# what a Checkout's temporary directory is named, and the file in it naming the
+# process that made it
+_PREFIX = "automata-publish-"
+_OWNER = "owner"
+# how old a temporary directory without an owner must be to be removed
+_STALE_AFTER = 60 * 60
 
 
 def prepare(
@@ -74,10 +107,10 @@ def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, s
         )
     if "url" in config:
         url = relative_to(project_directory, config["url"])
-        return url, url
+        return url, redacted(url)
     remote = config.get("remote", "origin")
     url = remote_url(remote, project_directory, "git")
-    return url, f'remote "{remote}" ({url})'
+    return url, f'remote "{remote}" ({redacted(url)})'
 
 
 def publish(
@@ -157,6 +190,13 @@ class Checkout:
     push; but only one that doesn't exist: if the repository can't be read,
     :meth:`wait` raises, and nothing is pushed.
 
+    The repository is made in a new directory in *temporary_directory*
+    (default: the system's), after removing the directories that earlier
+    Checkouts there left behind (a publish that was killed). *url* isn't
+    stored in the repository's config (it may hold a token), but given to
+    each command in its environment, and errors show it with its password
+    redacted.
+
     *source* describes the repository in errors (e.g. ``remote "origin"
     (<url>)``), and *strategy* names the strategy publishing. Commands are
     started with *popen* (default :class:`subprocess.Popen`; tests pass a
@@ -174,12 +214,18 @@ class Checkout:
         strategy: str,
         *,
         popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+        temporary_directory: Path | None = None,
     ):
         self.url = url
         self.source = source
         self.branch = branch
         self.strategy = strategy
-        self.directory = Path(tempfile.mkdtemp(prefix="automata-publish-"))
+        parent = Path(temporary_directory or tempfile.gettempdir())
+        _remove_stale(parent)
+        self._base = Path(tempfile.mkdtemp(prefix=_PREFIX, dir=parent))
+        (self._base / _OWNER).write_text(str(os.getpid()))
+        self.directory = self._base / "repository"
+        self.directory.mkdir()
         # the branch's commit when it was fetched, or "" if it didn't exist
         self.fetched = ""
         self._popen = popen
@@ -209,17 +255,33 @@ class Checkout:
             if self._process is not None:
                 _stop(self._process)
         self._thread.join()
-        shutil.rmtree(self.directory, ignore_errors=True)
+        shutil.rmtree(self._base, ignore_errors=True)
 
     def run(self, *args: str) -> subprocess.CompletedProcess:
         """Run a command in the repository, raising an Error if it fails."""
         result = self._run(*args)
         if result.returncode != 0:
             raise Error(
-                f"{self.strategy} publishing failed: `{' '.join(args)}` exited "
-                f"with status {result.returncode}: {result.stderr.strip()}"
+                self._redact(
+                    f"{self.strategy} publishing failed: `{' '.join(args)}` exited "
+                    f"with status {result.returncode}: {result.stderr.strip()}"
+                )
             )
         return result
+
+    def _redact(self, text: str) -> str:
+        """*text*, with the URL's password (if any) redacted."""
+        return text.replace(self.url, redacted(self.url))
+
+    def _environment(self) -> dict[str, str]:
+        """The environment git runs in: this one, with the URL of the remote
+        ``origin`` set in it, rather than in the repository's config."""
+        environment = dict(os.environ)
+        count = int(environment.get("GIT_CONFIG_COUNT") or 0)
+        environment[f"GIT_CONFIG_KEY_{count}"] = "remote.origin.url"
+        environment[f"GIT_CONFIG_VALUE_{count}"] = self.url
+        environment["GIT_CONFIG_COUNT"] = str(count + 1)
+        return environment
 
     def _run(self, *args: str) -> subprocess.CompletedProcess:
         with self._lock:
@@ -234,6 +296,7 @@ class Checkout:
                 stderr=subprocess.PIPE,
                 text=True,
                 start_new_session=True,
+                env=self._environment(),
             )
             self._process = process
         try:
@@ -246,7 +309,8 @@ class Checkout:
     def _fetch(self) -> None:
         try:
             self.run("git", "init")
-            self.run("git", "remote", "add", "origin", self.url)
+            with open(self.directory / ".git" / "config", "a") as config:
+                config.write(_ISOLATION)
 
             # Check whether the branch exists. Only a branch that doesn't exist
             # may start over as an orphan: if the remote can't be read, the
@@ -256,8 +320,11 @@ class Checkout:
             )
             if listed.returncode != 0:
                 raise Error(
-                    f"{self.strategy} publishing could not read branch "
-                    f'"{self.branch}" from {self.source}: {listed.stderr.strip()}'
+                    self._redact(
+                        f"{self.strategy} publishing could not read branch "
+                        f'"{self.branch}" from {self.source}: '
+                        f"{listed.stderr.strip()}"
+                    )
                 )
             if listed.stdout.strip():
                 # Fetch only the branch's latest commit and its trees, not the
@@ -292,6 +359,35 @@ class _Closed(Exception):
     """Raised in a Checkout's fetch when the Checkout has been closed."""
 
 
+def _remove_stale(parent: Path) -> None:
+    """Remove the directories in *parent* that Checkouts made and left behind:
+    those whose owner (the process that made it) is no longer running, or,
+    without an owner, that are over an hour old."""
+    for directory in parent.glob(f"{_PREFIX}*"):
+        try:
+            owner = int((directory / _OWNER).read_text())
+        except (OSError, ValueError):
+            try:
+                stale = time.time() - directory.stat().st_mtime > _STALE_AFTER
+            except OSError:
+                continue
+        else:
+            stale = not _running(owner)
+        if stale and directory.is_dir():
+            shutil.rmtree(directory, ignore_errors=True)
+
+
+def _running(pid: int) -> bool:
+    """Whether the process *pid* is running."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:  # another user's
+        return True
+    return True
+
+
 def _stop(process: subprocess.Popen) -> None:
     """Stop *process* and the processes it started (its session)."""
     try:
@@ -318,6 +414,12 @@ def push(
     build directory, in a single commit (none if nothing changed), and return
     the changes the commit made, in order of path.
 
+    Every file in the build is published, even one a ``.gitignore`` (in the
+    build, or the user's global excludes) would have git ignore. A ``.git``
+    anywhere in the build is left out, so that a directory that is a git
+    repository is published as its files. Symlinks are published as the files
+    they point to.
+
     If *dry_run*, everything is done short of committing and pushing (the
     repository is left as it is), and the changes the commit would make are
     returned; no identity is needed.
@@ -333,8 +435,8 @@ def push(
     Raises
     ------
     automata.exceptions.Error
-        If no commit identity can be found, the branch can't be read, or a git
-        command fails.
+        If no commit identity can be found, the branch can't be read, the
+        build has a symlink to nothing, or a git command fails.
 
     """
     strategy, branch, tmp = checkout.strategy, checkout.branch, checkout.directory
@@ -344,18 +446,20 @@ def push(
     checkout.wait()
 
     # Copy build contents into the temp repo. A .git in the build directory
-    # (e.g. if it is a checkout) would replace the temp repo's.
-    shutil.copytree(
-        build_directory,
-        tmp,
-        dirs_exist_ok=True,
-        ignore=lambda directory, names: (
-            [".git"] if Path(directory) == Path(build_directory) else []
-        ),
-    )
+    # (e.g. if it is a checkout) would replace the temp repo's, and one in a
+    # subdirectory would make it a submodule, without its files.
+    try:
+        shutil.copytree(
+            build_directory,
+            tmp,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns(".git"),
+        )
+    except shutil.Error as e:
+        raise Error(_copy_error(build_directory, e, strategy)) from None
 
-    # Commit and push
-    checkout.run("git", "add", "-A")
+    # Commit and push. --force: add even what a .gitignore would ignore
+    checkout.run("git", "add", "--all", "--force")
 
     staged = checkout.run(
         "git", "diff", "--cached", "--name-status", "--no-renames", "-z"
@@ -379,9 +483,30 @@ def push(
         "push",
         f"--force-with-lease=refs/heads/{branch}:{checkout.fetched}",
         "origin",
-        branch,
+        f"HEAD:refs/heads/{branch}",
     )
     return changes
+
+
+def _copy_error(build_directory: Path, error: shutil.Error, strategy: str) -> str:
+    """What went wrong copying *build_directory*, as *error* says, for an
+    Error: in particular, which symlinks point to nothing."""
+    problems = []
+    for source, _, why in error.args[0]:
+        path = Path(source)
+        relative = (
+            path.relative_to(build_directory)
+            if path.is_relative_to(build_directory)
+            else path
+        )
+        if path.is_symlink() and not path.exists():
+            problems.append(
+                f'"{relative}" is a symlink to "{os.readlink(path)}", which '
+                "doesn't exist"
+            )
+        else:
+            problems.append(f'"{relative}" could not be copied: {why}')
+    return f"{strategy} publishing failed: in the build, {'; '.join(problems)}."
 
 
 def _staged_changes(listed: str) -> list[Change]:
@@ -454,3 +579,18 @@ def relative_to(project_directory: Path, url: str) -> str:
     if "://" not in url and ":" not in url and not Path(url).is_absolute():
         return str((project_directory / url).resolve())
     return url
+
+
+def redacted(url: str) -> str:
+    """*url*, with its password (e.g. a token, in
+    ``https://user:token@host/...``) replaced by ``***``."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        password = parts.password
+    except ValueError:
+        return url
+    if not password:
+        return url
+    userinfo, _, host = parts.netloc.rpartition("@")
+    user = userinfo.partition(":")[0]
+    return urllib.parse.urlunsplit(parts._replace(netloc=f"{user}:***@{host}"))

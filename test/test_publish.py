@@ -1,6 +1,7 @@
 """Tests for the publish system."""
 
 import contextlib
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -10,6 +11,7 @@ import pytest
 from automata import Automata
 from automata.exceptions import Error
 from automata.publish import BUILTIN_STRATEGIES, Change, PublishResult, Strategy
+from automata.publish import _git as _git_module
 from automata.publish._gh_pages import prepare as gh_pages_prepare
 from automata.publish._gh_pages import publish as gh_pages_publish
 from automata.publish._gh_pages import repository_url
@@ -676,7 +678,7 @@ def test_closing_a_preparation_stops_its_fetch_at_once(git_project):
     project, build_dir, remote = git_project
     popen = _SlowLsRemote()
     checkout = Checkout(str(remote), "the remote", "gh-pages", "gh-pages", popen=popen)
-    while len(popen.processes) < 3:  # git init, git remote add, the sleep
+    while len(popen.processes) < 2:  # git init, the sleep
         time.sleep(0.01)
 
     # when
@@ -1217,3 +1219,297 @@ def test_an_rsync_dry_run_keeps_leading_spaces_in_names(tmp_path):
         Change("added", " lead.txt"),
         Change("added", "index.html"),
     ]
+
+
+# git: what is published ===============================================================
+
+
+def _global_git_config(monkeypatch, directory: Path, extra: str = "") -> None:
+    """Point git's global config at a scratch file holding *extra*, so that
+    the user's own config isn't used (the identity is the project's)."""
+    config = directory / "global-gitconfig"
+    config.write_text(extra)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
+
+
+@pytest.mark.integration
+def test_git_publishes_files_that_git_would_ignore(git_project, monkeypatch, tmp_path):
+    # given: a global excludes file like many people have, and a build that
+    # holds a .gitignore of its own
+    project, build, remote = git_project
+    excludes = tmp_path / "global-ignore"
+    excludes.write_text("*.zip\n*.log\n")
+    _global_git_config(monkeypatch, tmp_path, f"[core]\n\texcludesFile = {excludes}\n")
+    (build / "hw01").mkdir()
+    (build / "hw01" / "starter.zip").write_bytes(b"PK")
+    (build / "hw01" / "output.log").write_text("log")
+    (build / ".gitignore").write_text("*.pdf\n")
+    (build / "hw01" / "hw01.pdf").write_bytes(b"%PDF")
+
+    # when
+    git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    # then: the branch holds the whole build
+    assert sorted(_branch_files(remote, "site")) == [
+        ".gitignore",
+        "hw01/hw01.pdf",
+        "hw01/output.log",
+        "hw01/starter.zip",
+        "index.html",
+        "materials/hw01.pdf",
+    ]
+
+
+@pytest.mark.integration
+def test_git_publishing_ignores_global_hooks_signing_and_line_endings(
+    git_project, monkeypatch, tmp_path
+):
+    # given: a global config with a hook that rejects every commit, commit
+    # signing (with a key that doesn't exist), and line-ending conversion
+    project, build, remote = git_project
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    for name in ("pre-commit", "pre-push"):
+        (hooks / name).write_text("#!/bin/sh\necho no >&2\nexit 1\n")
+        (hooks / name).chmod(0o755)
+    _global_git_config(
+        monkeypatch,
+        tmp_path,
+        f"[core]\n\thooksPath = {hooks}\n\tautocrlf = true\n"
+        "[commit]\n\tgpgSign = true\n[user]\n\tsigningKey = NOSUCHKEY\n",
+    )
+    (build / "notes.txt").write_bytes(b"one\r\ntwo\r\n")
+
+    # when
+    git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    # then: published, with the file as it is
+    blob = subprocess.run(
+        ["git", "cat-file", "-p", "site:notes.txt"],
+        cwd=remote,
+        check=True,
+        capture_output=True,
+    )
+    assert blob.stdout == b"one\r\ntwo\r\n"
+
+
+@pytest.mark.integration
+def test_a_git_repository_inside_the_build_is_published_as_files(git_project):
+    # given: a build with a subdirectory that is a git repository (e.g. a
+    # directory artifact copied with its .git)
+    project, build, remote = git_project
+    (build / "demo").mkdir()
+    _git("init", "--quiet", cwd=build / "demo")
+    (build / "demo" / "page.html").write_text("demo")
+    _git("add", ".", cwd=build / "demo")
+    _git(
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@b",
+        "commit",
+        "--quiet",
+        "-m",
+        "demo",
+        cwd=build / "demo",
+    )
+
+    # when
+    changes = git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    # then: its files are published, and reported, as files
+    assert sorted(_branch_files(remote, "site")) == [
+        "demo/page.html",
+        "index.html",
+        "materials/hw01.pdf",
+    ]
+    assert changes == [
+        Change("added", "demo/page.html"),
+        Change("added", "index.html"),
+        Change("added", "materials/hw01.pdf"),
+    ]
+
+
+@pytest.mark.integration
+def test_a_dangling_symlink_in_the_build_is_a_clear_error(git_project):
+    # given: a build with a symlink to a file that doesn't exist
+    project, build, remote = git_project
+    (build / "materials" / "latest.pdf").symlink_to("missing.pdf")
+
+    # when / then
+    with pytest.raises(Error) as excinfo:
+        git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    assert str(excinfo.value) == (
+        'git publishing failed: in the build, "materials/latest.pdf" is a symlink '
+        'to "missing.pdf", which doesn\'t exist.'
+    )
+    assert _git("branch", "--list", cwd=remote) == ""
+
+
+@pytest.mark.integration
+def test_a_change_of_type_alone_is_published(git_project, tmp_path):
+    # given: a branch on which a file is a symlink (pushed by other means),
+    # and a build in which it is a file with the same contents
+    project, build, remote = git_project
+    clone = tmp_path / "clone"
+    _git("init", "--quiet", "-b", "site", str(clone), cwd=tmp_path)
+    (clone / "index.html").write_text("<h1>Home</h1>")
+    (clone / "materials").mkdir()
+    (clone / "materials" / "hw01.pdf").symlink_to("hw01")
+    _git("add", "-A", cwd=clone)
+    _git(
+        "-c",
+        "user.name=A",
+        "-c",
+        "user.email=a@b",
+        "commit",
+        "--quiet",
+        "-m",
+        "x",
+        cwd=clone,
+    )
+    _git("push", "--quiet", str(remote), "site", cwd=clone)
+
+    # when
+    changes = git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    # then: the type change is a modification, and is pushed
+    assert changes == [Change("modified", "materials/hw01.pdf")]
+    assert _git("cat-file", "-t", "site:materials/hw01.pdf", cwd=remote) == "blob\n"
+    assert _git("show", "site:materials/hw01.pdf", cwd=remote) == "hw01"
+    assert _branch_commits(remote, "site") == 2
+
+
+# git: URLs and the temporary repository ===============================================
+
+
+@pytest.mark.integration
+def test_a_token_in_the_url_is_not_printed_in_errors(tmp_path, monkeypatch):
+    # given: a URL with a token, to a port where nothing listens (no network)
+    _global_git_config(monkeypatch, tmp_path)
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "index.html").write_text("hi")
+    url = "https://x-access-token:ghp_SECRET123@127.0.0.1:9/org/site.git"
+
+    # when: publishing fails to read the branch
+    with pytest.raises(Error) as excinfo:
+        git_publish(build, {"url": url, "branch": "gh-pages"}, tmp_path, dry_run=True)
+
+    # then: the error says where, but not the token
+    assert "x-access-token:***@127.0.0.1:9/org/site.git" in str(excinfo.value)
+    assert "ghp_SECRET123" not in str(excinfo.value)
+
+
+class _FailingPopen:
+    """Runs commands with subprocess.Popen, but makes `git ls-remote` fail
+    with *stderr*, saying the URL it was given in the environment."""
+
+    def __init__(self):
+        self.environments = []
+
+    def __call__(self, args, **kwargs):
+        self.environments.append(kwargs["env"])
+        if "ls-remote" in args:
+            args = ["sh", "-c", 'echo "cannot reach $0" >&2; exit 2', "-"]
+            url = next(
+                value
+                for key, value in kwargs["env"].items()
+                if key.startswith("GIT_CONFIG_VALUE_")
+            )
+            args[-1] = url
+        return subprocess.Popen(args, **kwargs)
+
+
+@pytest.mark.integration
+def test_a_failing_command_does_not_print_the_token(tmp_path):
+    # given: a command whose error output includes the URL
+    url = "https://x-access-token:ghp_SECRET123@example.invalid/org/site.git"
+    popen = _FailingPopen()
+    checkout = Checkout(
+        url, "the repo", "site", "git", popen=popen, temporary_directory=tmp_path
+    )
+
+    # when / then
+    with checkout, pytest.raises(Error) as excinfo:
+        checkout.wait()
+    message = str(excinfo.value)
+    assert "cannot reach https://x-access-token:***@example.invalid/" in message
+    assert "ghp_SECRET123" not in message
+
+
+@pytest.mark.integration
+def test_the_url_is_not_written_in_the_temporary_repository(git_project, tmp_path):
+    # given: a checkout of a URL (as it would be with a token)
+    project, build, remote = git_project
+    git_publish(build, {"url": str(remote), "branch": "site"}, project)
+
+    with Checkout(
+        str(remote), "the repo", "site", "git", temporary_directory=tmp_path
+    ) as checkout:
+        checkout.wait()
+
+        # then: the branch is fetched, but the URL isn't in the repository
+        assert checkout.fetched
+        assert str(remote) not in (checkout.directory / ".git" / "config").read_text()
+        assert not any(
+            str(remote) in path.read_text(errors="replace")
+            for path in (checkout.directory / ".git").rglob("*")
+            if path.is_file()
+        )
+
+
+def test_redacted_hides_only_a_password():
+    assert _git_module.redacted("https://user:tok@host/x.git") == (
+        "https://user:***@host/x.git"
+    )
+    assert _git_module.redacted("https://host/x.git") == "https://host/x.git"
+    assert _git_module.redacted("git@github.com:org/x.git") == (
+        "git@github.com:org/x.git"
+    )
+    assert _git_module.redacted("/srv/x.git") == "/srv/x.git"
+
+
+def _dead_pid() -> int:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    return process.pid
+
+
+@pytest.mark.integration
+def test_a_checkout_removes_what_killed_publishes_left_behind(git_project, tmp_path):
+    # given: directories that checkouts left behind (a publish that was
+    # killed, with an owner that has exited, or without one, an hour ago), and
+    # one in use by a running publish
+    project, build, remote = git_project
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    dead = temporary / "automata-publish-dead"
+    (dead / "repository").mkdir(parents=True)
+    (dead / "owner").write_text(str(_dead_pid()))
+    old = temporary / "automata-publish-old"
+    old.mkdir()
+    hour_ago = time.time() - 2 * 60 * 60
+    os.utime(old, (hour_ago, hour_ago))
+    running = temporary / "automata-publish-running"
+    running.mkdir()
+    (running / "owner").write_text(str(os.getpid()))
+    unrelated = temporary / "something-else"
+    unrelated.mkdir()
+
+    # when
+    with Checkout(
+        str(remote), "the repo", "site", "git", temporary_directory=temporary
+    ) as checkout:
+        checkout.wait()
+
+        # then: only those left behind are removed
+        assert sorted(path.name for path in temporary.iterdir()) == sorted(
+            [checkout.directory.parent.name, running.name, unrelated.name]
+        )
+    assert sorted(path.name for path in temporary.iterdir()) == sorted(
+        [running.name, unrelated.name]
+    )
