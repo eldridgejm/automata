@@ -2475,3 +2475,27 @@ def test_hooks_receive_build_directory(tmpsite, hooks, theme):
 
     assert len(received) == 1
     assert received[0] == tmpsite.build_directory
+
+
+def _simple_theme():
+    return Extension(name="simple", templates={"page.html": "${ content }"})
+
+
+def test_render_ignores_an_extensions_hooks_for_other_steps(tmpsite):
+    # given an extension with a render hook and a hook for another step
+    seen = []
+    extension = Extension(
+        name="my-ext",
+        hooks={
+            "on_build_artifact_success": lambda args: None,
+            "on_render_post": lambda args: seen.append(args.build_directory),
+        },
+    )
+    tmpsite.make_page("index.md", "# Hi")
+
+    # when rendered without a hooks instance
+    _render(tmpsite, theme=_simple_theme(), extensions=[extension])
+
+    # then the render hook runs, and the other one doesn't stop it
+    assert seen == [tmpsite.build_directory]
+    assert "Hi" in tmpsite.get_output("index.html")

@@ -18,6 +18,7 @@ import smartconfig.types
 from ..extensions import Extension, apply_extensions, website_inputs
 from ..extensions._apply import all_extensions
 from ..hooks import (
+    Hooks,
     RenderExtraPagesHookArgs,
     RenderHooks,
     RenderPostHookArgs,
@@ -609,7 +610,9 @@ def render(
     hooks : RenderHooks, optional
         Hooks instance. If given, the hooks of *theme* and *extensions* should
         already be registered on it; they are not registered again. If
-        omitted, hooks are created and their hooks are registered on them.
+        omitted, a :class:`automata.hooks.Hooks` is created and their hooks
+        are registered on it; their hooks for steps other than rendering are
+        never called.
     base_path : str, optional
         URL base path for the site (default ``"/"``).
     materials_directory_name : str, optional
@@ -648,7 +651,9 @@ def render(
     current_time = current_time or now()
     loaded = [ext for ext in (theme, *extensions) if ext is not None]
     if hooks is None:
-        hooks = RenderHooks()
+        # a full Hooks, so that an extension's hooks for other steps register
+        # (and are never called here)
+        hooks = Hooks()
         apply_extensions(loaded, hooks)
 
     # gather website inputs from the theme and extensions
