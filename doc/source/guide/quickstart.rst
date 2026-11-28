@@ -23,6 +23,31 @@ or with pip::
     automata requires Python 3.13 or later.
 
 
+Using automata with an agent
+----------------------------
+
+The quickest way to start is to have an AI agent (such as Claude Code) set up
+and maintain the course for you. automata comes with an :doc:`agent reference
+</agent_reference>`, a page written for agents that covers every file and
+command. Tell the agent to read it first, for instance by adding this to the
+course's ``AGENTS.md`` or ``CLAUDE.md``:
+
+.. code-block:: markdown
+
+    This course is built with automata. Before editing automata.yaml, a
+    collection.yaml or publication.yaml, or the website's pages, read
+    automata's agent reference. Print its path with:
+
+        python -c "import automata, pathlib; print(pathlib.Path(automata.__file__).parent / 'docs' / 'agent_reference.rst')"
+
+With automata installed by ``uv tool install``, the agent runs that with the
+tool's Python instead: ``"$(uv tool dir)/automata/bin/python" -c ...``. The
+reference ends with a longer snippet for ``AGENTS.md``. Then ask for what you
+want ("set up automata for this course, posting each lecture's slides on the
+day of the lecture") and review the result with ``automata serve``. Run
+``automata publish`` yourself.
+
+
 Example 1: A Simple Course
 ---------------------------
 

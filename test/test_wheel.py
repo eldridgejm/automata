@@ -38,7 +38,7 @@ def test_the_wheel_has_every_documentation_page_at_automata_docs(wheel_files):
         for page in DOCS.rglob("*.rst")
     }
 
-    assert "automata/docs/agent_cheatsheet.rst" in pages
+    assert "automata/docs/agent_reference.rst" in pages
     assert "automata/docs/guide/configuration.rst" in pages
     assert pages <= wheel_files
 
