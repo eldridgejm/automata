@@ -55,8 +55,8 @@ does this in several ways:
 .. admonition:: What about *agents?*
 
    Agents can do much of the above, but with automata they can do it quicker,
-   more reliably, and with fewer tokens. To that end, automata is designed to
-   with both humans and agents in mind: it includes through command-line help,
+   more reliably, and with fewer tokens. To that end, automata is designed
+   with both humans and agents in mind: it includes thorough command-line help,
    expressive error messages, and complete documentation with examples.
 
 
