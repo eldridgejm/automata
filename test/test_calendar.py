@@ -2,15 +2,21 @@
 
 import io
 import json
-from datetime import date, datetime, timedelta
+import re
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 from rich.console import Console
 from rich.style import Style
+from typer.testing import CliRunner
 
 from automata import Automata, Calendar, EventEntry, PublicationEntry
+from automata.cli import app
 from automata.exceptions import Error
+
+runner = CliRunner()
 
 _CALENDAR_CONFIG = """\
 calendar:
@@ -794,7 +800,7 @@ def test_icalendar_events_have_stable_ids(calendar, tmp_path):
     # change, rather than duplicating them
     event = next(e for e in _events(calendar.to_ics()) if "lab01" in e)
 
-    assert "UID:labs/lab01/date@automata\r\n" in event
+    assert "UID:labs/lab01/date@test-winter-2025.automata\r\n" in event
     assert "CATEGORIES:labs\r\n" in event
 
 
@@ -1042,7 +1048,7 @@ def test_an_event_is_one_icalendar_event_even_over_several_days(tmp_path):
     assert len(breaks) == 1
     assert "DTSTART;VALUE=DATE:20250116\r\n" in breaks[0]
     assert "DTEND;VALUE=DATE:20250118\r\n" in breaks[0]
-    assert "UID:holidays/0@automata\r\n" in breaks[0]
+    assert "UID:holidays/0@test-winter-2025.automata\r\n" in breaks[0]
     assert "CATEGORIES:holidays\r\n" in breaks[0]
 
 
@@ -1144,3 +1150,268 @@ def test_an_event_group_with_no_events_is_an_error(tmp_path):
         "automata.yaml:14: calendar.events.exams.dates: Expected a list of events, "
         'each with a "label" and a "date", but got a list.'
     )
+
+
+def write_project(
+    root: Path,
+    calendar: str = "",
+    course_name: str = "Test",
+    homeworks: dict[str, str] | None = None,
+) -> Path:
+    """A minimal project in *root*: the *calendar* section (YAML, or none), a
+    course named *course_name* (Fall 2026, in Los Angeles), and, if given, a
+    homeworks collection with a publication per entry of *homeworks* (its key
+    and its "due" datetime, as YAML). None, no collection; {}, an empty one."""
+    root.mkdir(parents=True)
+    (root / "content").mkdir()
+    (root / "content" / "index.md").write_text("# Home")
+    (root / "automata.yaml").write_text(
+        calendar
+        + dedent(f"""\
+            website:
+              theme:
+                use: default
+                config: {{short_title: T, long_title: Test, rebuild_tailwind: false}}
+              content_directory: content
+              build_directory: _build
+            course:
+              name: {course_name}
+              title: Test Course
+              term: Fall 2026
+              first_week_start: 2026-09-28
+              timezone: America/Los_Angeles
+        """)
+    )
+    if homeworks is not None:
+        (root / "homeworks").mkdir()
+        (root / "homeworks" / "collection.yaml").write_text(
+            "publication_schema:\n"
+            "  required_artifacts: []\n"
+            "  metadata_schema:\n"
+            "    required_keys: {due: {type: datetime}}\n"
+        )
+        for key, due in homeworks.items():
+            (root / "homeworks" / key).mkdir()
+            (root / "homeworks" / key / "publication.yaml").write_text(
+                f"metadata: {{due: {due}}}\nartifacts: {{}}\n"
+            )
+    return root
+
+
+def entries(calendar) -> list:
+    """The calendar's entries, day by day (a multi-day one on each day)."""
+    return [e for week in calendar.weeks for day in week.days for e in day.entries]
+
+
+_FALL_BACK = dedent("""\
+    calendar:
+      events:
+        exams:
+          dates:
+            - label: A
+              date: "2026-11-01T08:45:00Z"
+            - label: B
+              date: "2026-11-01T09:15:00Z"
+""")
+# A is 01:45 PDT, and B 30 minutes later, 01:15 PST: on 2026-11-01, Los Angeles
+# falls back from 02:00 PDT to 01:00 PST, so the hour from 01:00 happens twice
+_AFTER_BOTH = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)  # 01:30 PST
+
+
+def test_a_time_in_the_repeated_hour_before_now_is_past(tmp_path):
+    # given events at 08:45Z and 09:15Z, in the repeated hour
+    root = write_project(tmp_path / "project", _FALL_BACK)
+
+    # when the calendar is made at 09:30Z, after both
+    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
+
+    # then both are past
+    assert {e.label: e.past for e in entries(calendar)} == {"A": True, "B": True}
+
+
+def test_times_in_the_repeated_hour_are_in_order(tmp_path):
+    # given events at 08:45Z (A) and 09:15Z (B), in the repeated hour
+    root = write_project(tmp_path / "project", _FALL_BACK)
+
+    # when the calendar is made
+    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
+
+    # then A, the earlier, comes first
+    assert [e.label for e in entries(calendar)] == ["A", "B"]
+
+
+_EXAMS = dedent("""\
+    calendar:
+      events:
+        exams:
+          dates:
+            - label: Midterm
+              date: 2026-10-27
+            - label: Final
+              date: 2026-12-08
+""")
+
+
+_HOMEWORKS_AND_EXAMS = dedent("""\
+    calendar:
+      collections:
+        homeworks:
+          dates:
+            due:
+      events:
+        exams:
+          dates:
+            - label: Midterm
+              date: 2026-10-27
+""")
+
+
+def test_icalendar_uids_differ_between_courses(tmp_path):
+    # given two courses, each with a midterm as the first exam
+    calendar = dedent("""\
+        calendar:
+          events:
+            exams:
+              dates:
+                - label: Midterm
+                  date: 2026-10-27
+    """)
+    now = datetime(2026, 10, 1)
+    uids = []
+    for name in ["DSC 40B", "DSC 80"]:
+        root = write_project(
+            tmp_path / name.replace(" ", ""), calendar, course_name=name
+        )
+
+        # when each course's calendar is written as iCalendar
+        ics = Automata(root).calendar(all_weeks=True, current_time=now).to_ics()
+        uids.append(set(re.findall(r"^UID:(.*)\r$", ics, re.M)))
+
+    # then the two midterms have different UIDs (RFC 5545: globally unique)
+    assert uids[0] and uids[1]
+    assert not uids[0] & uids[1]
+
+
+def test_writing_icalendar_reports_the_number_of_events_written(tmp_path, monkeypatch):
+    # given a calendar whose only event spans two days
+    root = write_project(
+        tmp_path / "project",
+        dedent("""\
+            calendar:
+              events:
+                holidays:
+                  dates:
+                    - label: Thanksgiving break
+                      date: 2026-11-26
+                      end: 2026-11-27
+        """),
+    )
+    monkeypatch.chdir(root)
+
+    # when it is written as iCalendar
+    result = runner.invoke(app, ["calendar", "--all-weeks", "--ics", "out.ics"])
+
+    # then the file has one event, and the message says so
+    assert result.exit_code == 0
+    assert (root / "out.ics").read_text().count("BEGIN:VEVENT") == 1
+    assert "Wrote out.ics (1 event)" in result.output
+
+
+def test_to_without_from_shows_the_dates_up_to_it(tmp_path, monkeypatch):
+    # given a midterm on Oct 27, and a current time in late November
+    monkeypatch.chdir(write_project(tmp_path / "project", _EXAMS))
+
+    # when the calendar is asked for the dates up to Oct 31
+    result = runner.invoke(
+        app,
+        [
+            "calendar",
+            "--to",
+            "2026-10-31",
+            "--json",
+            "--current-time",
+            "2026-11-20T12:00:00",
+        ],
+    )
+
+    # then the midterm is shown
+    assert result.exit_code == 0
+    weeks = json.loads(result.stdout)["weeks"]
+    labels = [e["label"] for w in weeks for d in w["days"] for e in d["entries"]]
+    assert labels == ["Midterm"]
+
+
+def test_to_before_from_is_an_error(tmp_path, monkeypatch):
+    # given a calendar with exams
+    monkeypatch.chdir(write_project(tmp_path / "project", _EXAMS))
+
+    # when --to is before --from
+    result = runner.invoke(
+        app, ["calendar", "--from", "2026-12-09", "--to", "2026-12-07"]
+    )
+
+    # then it is an error
+    assert result.exit_code == 1
+    assert "Error" in result.output
+
+
+def test_filtering_by_key_leaves_event_groups_out_of_the_legend(tmp_path):
+    # given a calendar with homework due dates and exams
+    root = write_project(
+        tmp_path / "project",
+        _HOMEWORKS_AND_EXAMS,
+        homeworks={"hw01": "'2026-10-02 23:59:00'"},
+    )
+
+    # when only due dates are shown (which leaves out events)
+    calendar = Automata(root).calendar(
+        all_weeks=True, keys=["due"], current_time=datetime(2026, 10, 1)
+    )
+
+    # then the legend has only the homeworks
+    assert {e.category for e in entries(calendar)} == {"homeworks"}
+    assert calendar.categories == ["homeworks"]
+
+
+def test_a_category_named_twice_is_in_the_legend_once(tmp_path):
+    # given a calendar with exams
+    root = write_project(
+        tmp_path / "project",
+        _HOMEWORKS_AND_EXAMS,
+        homeworks={"hw01": "'2026-10-02 23:59:00'"},
+    )
+
+    # when exams are asked for twice
+    calendar = Automata(root).calendar(
+        all_weeks=True,
+        categories=["exams", "exams"],
+        current_time=datetime(2026, 10, 1),
+    )
+
+    # then the legend lists exams once
+    assert calendar.categories == ["exams"]
+
+
+def test_an_unknown_calendar_collection_lists_the_empty_collections_too(tmp_path):
+    # given a calendar naming "homework", in a project whose only collection is
+    # "homeworks", which has no publications yet
+    root = write_project(
+        tmp_path / "project",
+        dedent("""\
+            calendar:
+              collections:
+                homework:
+                  dates:
+                    due:
+        """),
+        homeworks={},
+    )
+
+    # when the calendar is made
+    with pytest.raises(Error) as excinfo:
+        Automata(root).calendar(all_weeks=True, current_time=datetime(2026, 10, 1))
+
+    # then the error names the collection there is
+    message = str(excinfo.value)
+    assert 'There is no collection "homework"' in message
+    assert message.endswith("The collections are: homeworks.")

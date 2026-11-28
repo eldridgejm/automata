@@ -7,7 +7,7 @@ import datetime
 from typing import Any
 
 from .materials import UnbuiltArtifact, Universe
-from .util.resolution import local_time
+from .util.resolution import instant, local_time
 
 # the states an artifact can be in, in the order they are reported
 STATES = ("released", "scheduled", "not ready", "missing")
@@ -113,7 +113,7 @@ def artifact_state(artifact: UnbuiltArtifact, current_time: datetime.datetime) -
     """The state of an artifact as of *current_time*, a naive local time (see
     :class:`ArtifactStatus`)."""
     release_time = artifact.release_time
-    if release_time is not None and local_time(release_time) > current_time:
+    if release_time is not None and instant(release_time) > instant(current_time):
         return "scheduled"
     if not artifact.ready:
         return "not ready"

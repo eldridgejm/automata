@@ -99,17 +99,24 @@ Activities are placed into weeks by their ``start_displaying_on`` dates.
    * - Field
      - Description
    * - ``week_order``
-     - Display order: ``"this_week_first"`` (most recent week at top) or
-       ``"chronological"`` (week 1 first).
+     - Display order: ``"this_week_first"`` (the current week at top, then
+       the past weeks, most recent first, then the future weeks) or
+       ``"chronological"`` (the first week first). Dividers mark the past
+       weeks (in ``"this_week_first"`` order) and the future weeks.
    * - ``week_topics``
-     - List of topic labels, one per week. ``week_topics[0]`` is week 1's
-       label.
+     - List of topic labels, one per week, which also sets how many weeks
+       there are. ``week_topics[0]`` labels the first week, numbered
+       ``course.first_week_number`` (week 1 by default; week 0 in a course
+       whose first week is week 0).
    * - ``events``
      - List of ``{name, date}`` objects displayed as standalone events in
-       the appropriate week.
+       the appropriate week. An event in none of the weeks (in finals week,
+       say, with no topic for it) is not shown: ``automata check`` reports it
+       as a problem, and the build warns about it, as it does about an
+       activity being shown that is in none of the weeks.
    * - ``announcements``
      - List of ``{week, content}`` objects. ``week: null`` displays in the
-       latest week. ``urgent: true`` adds emphasis. ``start_displaying_on`` (a
+       latest week (before the first week starts, in the first week). ``urgent: true`` adds emphasis. ``start_displaying_on`` (a
        date, optional) hides the announcement until that date; like a release
        time, it takes effect when the site is next built.
 

@@ -9,10 +9,12 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from ._status import artifact_state
-from .config import course_variables
+from .builtin.elements import Schedule
+from .builtin.elements._schedule import events_outside_weeks
+from .config import CONFIGURATION_FILENAME, course_variables
 from .exceptions import Error
 from .extensions import WebsiteInputs, website_inputs
-from .util.resolution import local_time
+from .util.resolution import ConfigError, local_time, located
 from .website import Page, load_content_directory
 from .website._frontmatter import FrontmatterError, read_frontmatter
 from .website._render import PAGE_JINJA_OPTIONS
@@ -28,10 +30,10 @@ class Problem:
     Attributes
     ----------
     area : str
-        What has the problem: ``"configuration"``, ``"materials"``,
-        ``"pages"``, ``"templates"``, or ``"publish"``. (Problems in
-        ``website.elements`` are found when the project is read, like any in
-        ``automata.yaml``.)
+        What has the problem: ``"configuration"`` (a schedule's event in none
+        of its weeks), ``"materials"``, ``"pages"``, ``"templates"``, or
+        ``"publish"``. (Other problems in ``website.elements`` are found when
+        the project is read, like any in ``automata.yaml``.)
     message : str
         The problem, as the command that would fail on it reports it.
 
@@ -48,8 +50,9 @@ class Problem:
 def run_checks(project: Automata, current_time: datetime.datetime) -> list[Problem]:
     """Every problem in *project* that the checks find (see Automata.check)."""
     problems = _check_materials(project, local_time(current_time))
-    problems += _check_pages(project)
     inputs = website_inputs([project.theme, *project.extensions])
+    problems += _check_schedules(project, inputs)
+    problems += _check_pages(project)
     problems += _check_templates(inputs)
     problems += _check_publish(project)
     return problems
@@ -84,6 +87,34 @@ def _check_materials(
                             f"does not exist.",
                         )
                     )
+    return problems
+
+
+# schedules ============================================================================
+
+
+def _check_schedules(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
+    """The events of the schedules configured in ``website.elements`` that are in
+    none of their weeks, so would not be shown. (A schedule configured in a page
+    is warned about when the page is rendered.)"""
+    course = project.config.course
+    problems = []
+    for name, config in project.config.website.elements.items():
+        element = inputs.elements.get(name)
+        if not (isinstance(element, type) and issubclass(element, Schedule)):
+            continue
+        for i, message in events_outside_weeks(
+            config, course.first_week_start, course.first_week_number
+        ):
+            try:
+                with located(
+                    project.path / CONFIGURATION_FILENAME,
+                    ("website", "elements", name),
+                    project.source_map,
+                ):
+                    raise ConfigError(message, ("events", i))
+            except ConfigError as e:
+                problems.append(Problem("configuration", str(e)))
     return problems
 
 

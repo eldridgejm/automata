@@ -202,7 +202,8 @@
             ${ draw_week_divider('future weeks') }
         {% endif %}
 
-        {% if week.number == this_week.number - 1 %}
+        {# (in chronological order, the past weeks come before this week) #}
+        {% if week_order == 'this_week_first' and week.number == this_week.number - 1 %}
             ${ draw_week_divider('past weeks') }
         {% endif %}
     {% endif %}

@@ -1,6 +1,7 @@
 """Unit tests for the automata.util.resolution module."""
 
 import datetime
+import zoneinfo
 
 import pytest
 import smartconfig
@@ -14,6 +15,7 @@ from automata.util.resolution import (
     evaluate_template,
     located,
     resolve,
+    times_in,
 )
 from automata.util.yaml import parse_yaml_with_source_map
 
@@ -479,3 +481,58 @@ def test_evaluate_template_keeps_did_you_mean():
         excinfo.value.__cause__, smartconfig.exceptions.UndefinedNameError
     )
     assert 'Did you mean "publication"?' in excinfo.value.reason
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["2026-10-02T03:00:00Z", datetime.datetime(2026, 10, 2, 3, tzinfo=datetime.UTC)],
+)
+def test_a_date_field_given_a_time_with_an_offset_is_the_course_local_date(value):
+    # given an instant that is Oct 2 in UTC but Oct 1, 20:00 in Los Angeles
+    schema = {"type": "dict", "required_keys": {"date": {"type": "date"}}}
+
+    # when it is read into a date field in the course's time zone
+    with times_in(zoneinfo.ZoneInfo("America/Los_Angeles")):
+        resolved = resolve({"date": value}, schema)
+
+    # then the date is the course-local one
+    assert resolved["date"] == datetime.date(2026, 10, 1)
+
+
+_LOS_ANGELES = zoneinfo.ZoneInfo("America/Los_Angeles")
+
+
+@pytest.mark.parametrize(
+    "value", ["2026-03-08 02:30:00", datetime.datetime(2026, 3, 8, 2, 30)]
+)
+def test_a_time_skipped_by_daylight_saving_time_is_an_error(value):
+    # given 02:30 on 2026-03-08, which doesn't exist in Los Angeles: its clocks
+    # jump from 02:00 to 03:00
+
+    # when it is read into a datetime field in that time zone
+    with times_in(_LOS_ANGELES):
+        with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
+            resolve({"due": value}, _DATETIME)
+
+    # then it is an error naming the field
+    assert excinfo.value.keypath == ("due",)
+    assert excinfo.value.reason == (
+        "2026-03-08 02:30:00 doesn't exist in America/Los_Angeles: the clocks skip "
+        "it when daylight saving time starts."
+    )
+
+
+def test_a_skipped_time_in_a_date_phrase_or_event_is_an_error():
+    with times_in(_LOS_ANGELES):
+        with pytest.raises(smartconfig.exceptions.ConversionError) as excinfo:
+            date_or_datetime("2026-03-08 at 02:30")
+
+    assert "doesn't exist in America/Los_Angeles" in str(excinfo.value)
+
+
+def test_a_time_in_the_repeated_hour_is_not_an_error():
+    # 01:30 on 2026-11-01 happens twice in Los Angeles; the first is meant
+    with times_in(_LOS_ANGELES):
+        resolved = resolve({"due": "2026-11-01 01:30:00"}, _DATETIME)
+
+    assert resolved["due"] == datetime.datetime(2026, 11, 1, 1, 30)
