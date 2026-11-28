@@ -74,3 +74,28 @@ def test_export_does_not_touch_files_outside_outdir(tmp_path):
 
     # then nothing outside the output directory was changed
     assert (victim / "precious.txt").read_text() == "keep me"
+
+
+@pytest.mark.xfail(
+    strict=True, reason="bug: exporting onto an artifact's own source deletes it"
+)
+def test_export_onto_source_keeps_the_source(tmp_path):
+    # given a hand-made artifact, with no recipe
+    _write(
+        tmp_path,
+        "hw/collection.yaml",
+        "publication_schema:\n  required_artifacts: [hw.pdf]\n",
+    )
+    _write(tmp_path, "hw/01/publication.yaml", "artifacts:\n  hw.pdf: {}\n")
+    source = tmp_path / "hw" / "01" / "hw.pdf"
+    source.write_text("hand-written homework")
+    built = build(discover(tmp_path), jobs=1)
+
+    # when the output directory is the project itself
+    try:
+        export(built, outdir=tmp_path)
+    except Exception:
+        pass
+
+    # then
+    assert source.read_text() == "hand-written homework"
