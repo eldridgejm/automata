@@ -3,15 +3,23 @@
 Each test is marked xfail(strict=True) until its bug is fixed.
 """
 
+import datetime
 import pathlib
 
 import pytest
 
 from automata.materials import (
+    Collection,
+    ExportedArtifact,
+    Publication,
+    PublicationSchema,
     UnbuiltArtifact,
+    Universe,
     build,
+    deserialize,
     discover,
     export,
+    serialize,
 )
 
 
@@ -124,3 +132,31 @@ def test_export_of_an_artifact_with_default_prefix_keeps_outdir(tmp_path):
 
     # then
     assert (outdir / "index.html").read_text() == "site"
+
+
+def _roundtrip(metadata):
+    publication = Publication(
+        metadata=metadata, artifacts={"hw.pdf": ExportedArtifact("x/hw.pdf")}
+    )
+    universe = Universe(
+        {"c": Collection(PublicationSchema(required_artifacts=[]), {"p": publication})}
+    )
+    return deserialize(serialize(universe)).collections["c"].publications["p"].metadata
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug: materials.json round trip leaves dates in lists as strings",
+)
+def test_serialize_round_trip_keeps_dates_in_a_list():
+    metadata = {"dates": [datetime.date(2026, 1, 5), datetime.date(2026, 1, 7)]}
+    assert _roundtrip(metadata) == metadata
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug: materials.json round trip turns date-like strings into dates",
+)
+def test_serialize_round_trip_keeps_a_date_like_string():
+    metadata = {"room": "2026-01-05"}
+    assert _roundtrip(metadata) == metadata
