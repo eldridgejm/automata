@@ -11,7 +11,14 @@ finds. When that is not the current directory, it says so::
     Using project at /path/to/course
 
 If no ``automata.yaml`` is found in the current directory or any parent, the
-command prints an error and exits with status 1.
+command prints an error and exits with status 1. Any other error is reported
+the same way, as one ``Error: ...`` line on stderr and exit status 1 (with
+``--json``, as JSON instead; ``automata check`` reports it as a problem).
+
+Every command takes ``--help``. Run without a command, ``automata`` (or
+``automata pipeline``) prints its help. ``automata --install-completion``
+installs tab completion for your shell (``--show-completion`` prints it
+instead); it completes commands, options, and ``automata publish``'s targets.
 
 Extensions can add commands of their own, grouped under the extension's name
 (``automata objectives list``), which ``automata --help`` lists under
@@ -35,7 +42,17 @@ doesn't need an existing project.
 
     automata init
 
-It creates an ``automata.yaml`` and a ``website`` directory::
+It creates an ``automata.yaml`` and a ``website`` directory, and says so::
+
+    $ automata init
+    Created automata.yaml
+    Created website/content/index.md
+    Created website/content/syllabus.md
+    Created website/schedule.yaml
+
+    Next, fill in the course's details in automata.yaml, and run automata serve to see the website.
+
+The files are::
 
     automata.yaml           the course, the website, and (commented) examples
     website/
@@ -124,10 +141,19 @@ project changes, until stopped with Ctrl-C.
     automata serve [--port PORT] [--no-open] [--current-time TIME] [--verbose]
                    [--jobs N]
 
-The site is served at ``http://127.0.0.1:8000`` (or ``--port``, from 0 to
-65535; 0 picks a free port), under ``website.base_path`` if that is an
-absolute path such as ``/course/`` (``/course`` redirects there), and opened
-in the default browser once it is built (unless ``--no-open``). Pages reload
+The site is served at ``http://127.0.0.1:8000`` (or ``--port``/``-p``, from 0
+to 65535; 0 picks a free port; a port in use is an error), under
+``website.base_path`` if that is an absolute path such as ``/course/``
+(``/course`` redirects there), and opened in the default browser once it is
+built (unless ``--no-open``)::
+
+    $ automata serve
+    Built the site at 10:24:59.
+    Serving at http://127.0.0.1:8000/
+    Rebuilding when files change. Press Ctrl-C to stop.
+    Re-rendered the website at 10:25:03.
+
+Pages reload
 themselves after each rebuild. A new or changed page only re-renders the
 website, which is quick; any other change (to ``automata.yaml``, the
 materials, an extension, or a deleted page) reloads the project and builds
@@ -182,7 +208,9 @@ that is or contains the project directory.
 
 ``--all`` includes the artifacts that are not released yet, or not ready, for
 an archive of everything (at the end of a term, say). It reports the build's
-progress, as ``automata build`` does.
+progress, as ``automata build`` does, and then what it wrote::
+
+    ✓ Archived 69 artifacts to dsc-40b-fall-2026-materials.zip (48.2 MB).
 
 
 ``automata publish``
@@ -207,7 +235,8 @@ not say.) Each target is reported as soon as it has been published to. If one
 fails, publishing stops with an error that names it (``Publish target
 "server": ...``): the targets before it were published to, and those after it
 weren't. An unknown target or strategy is an error, reported before the site
-is built.
+is built, and so is having no targets (as after ``automata init``, whose
+``automata.yaml`` has ``publish: {}``).
 
 ``--dry-run`` builds the site, then says what publishing would change, without
 publishing: for each target, the files that would be added (``A``), modified
@@ -235,8 +264,14 @@ e.g. for a CI job that comments on a pull request::
           "strategy": "gh-pages",
           "dry_run": true,
           "changes": [
-            {"status": "added", "path": "CNAME"},
-            {"status": "modified", "path": "index.html"}
+            {
+              "status": "added",
+              "path": "CNAME"
+            },
+            {
+              "status": "modified",
+              "path": "index.html"
+            }
           ]
         }
       }
@@ -303,16 +338,19 @@ since the site may be built and deployed elsewhere. Builds nothing.
 Each artifact is *released* (its release time has passed, or it has none, and
 it is ready), *scheduled* (its release time is in the future), *not ready*
 (``ready: false``), or *missing* (no recipe, and its file doesn't exist). The
-summary gives the number in each state and the next releases::
+summary gives the number in each state and the next releases (the first five;
+it says how many more there are)::
 
-    Artifacts: 69 released, 4 scheduled, 7 not ready
-    Next releases:
-      exams/midterm/exam.pdf      2025-10-30 00:00 (in 40 days)
-      exams/final/exam.pdf        2025-12-13 00:00 (in 84 days)
+    Artifacts  ● 69 released  ◷ 4 scheduled  ○ 7 not ready
 
-``--verbose`` lists every artifact and its state. ``--json`` prints the full
-status as JSON, for programs; an error is printed as JSON too
-(``{"error": "..."}``).
+    Next releases
+      homeworks/hw05/solution.pdf   Wed 2026-10-28 00:00   in 3 days
+      exams/midterm/exam.pdf        Fri 2026-10-30 00:00   in 5 days
+      exams/final/exam.pdf          Sun 2026-12-13 00:00   in 7 weeks
+
+``--verbose`` / ``-v`` lists every artifact and its state as well, by
+collection. ``--json`` prints the full status as JSON, for programs; an error
+is printed as JSON too (``{"error": "..."}``).
 
 
 ``automata calendar``
@@ -334,7 +372,7 @@ groups. Builds nothing.
                       [--ics FILE] [--json] [--current-time TIME]
 
 Naming categories shows only those (e.g. ``automata calendar exams holidays``),
-and ``--key`` shows only dates under the named metadata keys (glob patterns),
+and ``--key`` (or ``-k``) shows only dates under the named metadata keys (glob patterns),
 e.g. ``--key due`` for just the due dates, and no events (nor their legend
 items); it may be given more than once. The calendar starts with the
 current week; ``--all-weeks`` shows every week, and ``--from`` and ``--to``
@@ -377,10 +415,24 @@ It checks, each on its own:
   recipe whose file doesn't exist;
 - each page's frontmatter and template syntax;
 - the syntax of the theme's and extensions' templates;
-- the publish targets and their strategies.
+- the publish targets: that each has a ``strategy`` that exists and,
+  optionally, a ``config`` mapping, and nothing else. The options in a
+  ``config`` are not checked (``automata publish`` checks them).
 
-Some problems can only be found by building (a failing recipe, for example).
-``--json`` prints ``{"problems": [{"area": ..., "message": ...}, ...]}``.
+The problems are listed by area::
+
+    $ automata check
+    pages:
+      /path/to/course/website/content/notes.md:2: Expected an expression, got 'end of statement block'
+    publish:
+      publish.mirror: Unknown publish strategy: 'rsink'. Available: gh-pages, git, rsync
+    2 problems found.
+
+or, if there are none, ``No problems found.`` Some problems can only be found
+by building (a failing recipe, for example). An error loading the project
+(in ``automata.yaml``, say) is reported as a problem in the area
+``configuration``. ``--json`` prints ``{"problems": [{"area": ..., "message":
+...}, ...]}``.
 
 
 ``automata pipeline``
