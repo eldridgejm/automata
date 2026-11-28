@@ -168,7 +168,8 @@ def _itemized_changes(itemized: str) -> list[Change]:
     --itemize-changes``: each line a code (e.g. ``<f.st......``, sent with
     a new size and time), a space and a path, or ``*deleting``, padded to the
     codes' width, a space and a path. Directories, and files whose contents
-    aren't sent, are left out.
+    aren't sent, are left out. A file in a directory that is created is
+    added, whatever its code says.
 
     The codes' width is 11 for GNU rsync and 9 for openrsync. If every line is
     a deletion, it can't be told from the lines, and the spaces after
@@ -178,6 +179,9 @@ def _itemized_changes(itemized: str) -> list[Change]:
     widths = {line.index(" ") for line in lines if not line.startswith("*deleting")}
     width = max(widths, default=None)
 
+    # directories that don't exist on the remote yet: openrsync doesn't mark
+    # the files in them as new ("./" is the remote directory itself)
+    created: list[str] = []
     changes = []
     for line in lines:
         code = line[: line.index(" ")]
@@ -185,12 +189,16 @@ def _itemized_changes(itemized: str) -> list[Change]:
             path = line[width + 1 :] if width else line[len(code) :].lstrip(" ")
         else:
             path = line[len(code) + 1 :]
+        if code[:2] == "cd" and set(code[2:]) == {"+"}:
+            created.append("" if path == "./" else path)
         if not path or path.endswith("/"):
             continue
         if code == "*deleting":
             changes.append(Change("deleted", path))
         # sent (<), received (>), or changed locally (c): a file's contents
         elif len(code) > 2 and code[0] in "<>c" and code[1] == "f":
-            new = set(code[2:]) == {"+"}
+            new = set(code[2:]) == {"+"} or any(
+                path.startswith(directory) for directory in created
+            )
             changes.append(Change("added" if new else "modified", path))
     return sorted(changes, key=lambda change: change.path)

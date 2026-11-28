@@ -947,6 +947,33 @@ def test_an_rsync_dry_run_reports_its_itemized_changes(tmp_path):
     assert run.kwargs[0]["capture_output"] is True
 
 
+@pytest.mark.parametrize(
+    ("itemized", "a_html"),
+    [
+        # openrsync, to a remote directory that doesn't exist yet: the files in
+        # it aren't marked as new, but the directory is
+        (
+            "cd+++++++ ./\n>f....... a.html\ncd+++++++ sub/\n>f....... sub/b.pdf\n",
+            "added",
+        ),
+        # a new subdirectory of an existing one
+        ("cd+++++++ sub/\n>f....... sub/b.pdf\n>f.st.... a.html\n", "modified"),
+    ],
+)
+def test_an_rsync_dry_run_reports_files_in_new_directories_as_added(
+    tmp_path, itemized, a_html
+):
+    changes = rsync_publish(
+        tmp_path,
+        {"host": "example.com", "remote_path": "/var/www"},
+        tmp_path,
+        run=_Itemizer(itemized),
+        dry_run=True,
+    )
+
+    assert changes == [Change(a_html, "a.html"), Change("added", "sub/b.pdf")]
+
+
 def test_an_rsync_publish_does_not_report_its_changes(tmp_path):
     result = rsync_publish(
         tmp_path,
