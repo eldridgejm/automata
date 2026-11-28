@@ -32,9 +32,16 @@ class Strategy:
         Called without ``prepared``, *publish* does the preparation itself.
     dry_run : bool
         Whether *publish* can do a dry run (see *publish*).
+    check : Callable | None
+        Checks a target's ``config`` without publishing, looking anything up,
+        or running anything, or None. Called as ``check(config)`` by
+        ``automata check``, it raises :class:`automata.exceptions.Error` if
+        the config is wrong (an unknown option, say). A strategy without one
+        has its options checked only when it publishes.
 
     """
 
     publish: Callable[..., Any]
     prepare: Callable[..., AbstractContextManager[Any]] | None = None
     dry_run: bool = True
+    check: Callable[[dict[str, Any]], None] | None = None

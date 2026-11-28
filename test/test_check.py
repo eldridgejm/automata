@@ -161,6 +161,83 @@ def test_an_unknown_publish_strategy_is_a_problem(tmp_path):
     ]
 
 
+def _publish_targets(targets: str) -> str:
+    return "publish:\n" + "".join(
+        f"  {line}\n" for line in dedent(targets).splitlines()
+    )
+
+
+def test_each_built_in_strategys_options_are_checked(tmp_path):
+    # given a target of each built-in strategy, each with a mistake in its
+    # options, and one without
+    project = _write_project(
+        tmp_path / "project",
+        top_extra=_publish_targets("""\
+            github:
+              strategy: gh-pages
+              config: {brach: main}
+            mirror:
+              strategy: git
+              config: {url: ../site.git}
+            server:
+              strategy: rsync
+              config: {host: example.com, remote_path: /var/www, delete: "no"}
+            fine:
+              strategy: rsync
+              config: {host: example.com, remote_path: /var/www}
+        """),
+    )
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    assert _messages(problems, "publish") == [
+        'publish.github: The gh-pages publish strategy has no option "brach". '
+        "Its options are branch, message, repository, user_email, user_name.",
+        'publish.mirror: The git publish strategy needs a "branch" to publish to '
+        "(whose contents it replaces).",
+        'publish.server: The rsync publish strategy\'s "delete" must be true or '
+        "false, not 'no'.",
+    ]
+
+
+def test_checking_gh_pages_options_needs_no_git_repository(tmp_path):
+    # given a gh-pages target publishing to the project's origin, in a project
+    # that isn't a git repository: publishing would fail, but the options are fine
+    project = _write_project(
+        tmp_path / "project",
+        top_extra=_publish_targets("github:\n  strategy: gh-pages\n"),
+    )
+
+    assert _messages(Automata(project).check(current_time=_JAN_15), "publish") == []
+
+
+def test_an_extension_strategys_check_is_used_if_it_has_one(tmp_path):
+    from automata.exceptions import Error
+    from automata.publish import Strategy
+
+    def publish(build_directory, config, project_directory, *, dry_run=False):
+        return []
+
+    def check(config):
+        if "bucket" not in config:
+            raise Error("The s3 publish strategy needs a bucket.")
+
+    project_dir = _write_project(
+        tmp_path / "project",
+        top_extra=_publish_targets("""\
+            checked: {strategy: s3}
+            unchecked: {strategy: ftp}
+        """),
+    )
+    project = Automata(project_dir)
+    project.strategies["s3"] = Strategy(publish, check=check)
+    project.strategies["ftp"] = Strategy(publish)
+
+    assert _messages(project.check(current_time=_JAN_15), "publish") == [
+        "publish.checked: The s3 publish strategy needs a bucket."
+    ]
+
+
 def test_check_builds_nothing_and_runs_no_recipes(tmp_path):
     project = _write_project(tmp_path / "project")
     (project / "hw" / "01" / "publication.yaml").write_text(

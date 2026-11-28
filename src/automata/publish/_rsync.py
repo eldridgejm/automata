@@ -70,7 +70,7 @@ def publish(
         is not installed, or rsync fails.
 
     """
-    _check_config(config)
+    check(config)
     host = config["host"]
     remote_path = config["remote_path"]
 
@@ -126,12 +126,13 @@ def prepare(
         If the configuration is wrong (see :func:`publish`).
 
     """
-    _check_config(config)
+    check(config)
     return contextlib.nullcontext()
 
 
-def _check_config(config: dict[str, Any]) -> None:
-    """Raise an Error if the rsync strategy's *config* is wrong."""
+def check(config: dict[str, Any]) -> None:
+    """Raise an Error if the rsync strategy's *config* is wrong (see
+    :func:`publish`). Nothing is looked up or run."""
     check_options(
         "rsync",
         config,

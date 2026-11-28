@@ -54,11 +54,13 @@ config:
 ``automata publish`` with no argument publishes to every target, in order;
 ``automata publish github`` publishes to one. A misspelled target or strategy
 is reported before anything is built. So is a misspelled option, a missing
-required one, or one of the wrong type, for every built-in strategy. ``delete`` must be
-``true`` or ``false`` (YAML reads ``no``, ``off``, and ``"false"`` as strings,
-and these are errors, not false), and every other option a string (so a
-branch named like a number is quoted: ``branch: "2026"``). ``automata check``
-checks the targets' strategies, but not their options.
+required one, or one of the wrong type, for every built-in strategy.
+``delete`` must be ``true`` or ``false`` (YAML reads ``no``, ``off``, and
+``"false"`` as strings, and these are errors, not false), and every other
+option a string (so a branch named like a number is quoted: ``branch:
+"2026"``). ``automata check`` reports these mistakes too, without building
+or publishing. It doesn't look anything up, so a remote that doesn't exist,
+or a missing git identity, is found only by ``automata publish``.
 
 Built-in strategies:
 
@@ -136,6 +138,11 @@ returns a context manager. ``publish`` is then called with what the context
 manager gives (its ``__enter__``'s result) as its ``prepared`` keyword
 argument, and the context manager is exited at the end, even if building or
 publishing failed.
+
+A strategy's ``check``, if it has one, is called by ``automata check`` as
+``check(config)``, and raises ``automata.exceptions.Error`` if the target's
+config is wrong (an unknown option, say). It should look nothing up and run
+nothing. Without one, ``automata check`` doesn't check the strategy's options.
 
 .. code-block:: python
 

@@ -204,7 +204,8 @@ def _check_templates(inputs: WebsiteInputs) -> list[Problem]:
 
 
 def _check_publish(project: Automata) -> list[Problem]:
-    """Problems in the publish targets: their shape and strategy."""
+    """Problems in the publish targets: their shape, their strategy, and the
+    options in their config, if the strategy can check them."""
     strategies = project.strategies
     problems = []
     for name, entry in project.config.publish.items():
@@ -223,6 +224,13 @@ def _check_publish(project: Automata) -> list[Problem]:
                     f"Available: {available}",
                 )
             )
+            continue
+        check = strategies[strategy].check
+        if check is not None:
+            try:
+                check(entry.get("config", {}))
+            except Error as e:
+                problems.append(Problem("publish", f"publish.{name}: {e}"))
     return problems
 
 

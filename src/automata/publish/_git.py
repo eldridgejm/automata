@@ -85,9 +85,10 @@ def prepare(
     return Checkout(url, source, config["branch"], "git")
 
 
-def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, str]:
-    """The URL of the repository the git strategy's *config* publishes to, and
-    how errors describe it, after checking the config."""
+def check(config: dict[str, Any]) -> None:
+    """Raise an Error if the git strategy's *config* is wrong (see
+    :func:`publish`). Nothing is looked up: a remote that doesn't exist is
+    found when publishing."""
     check_options(
         "git",
         config,
@@ -105,6 +106,12 @@ def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, s
             'The git publish strategy needs a "branch" to publish to (whose '
             "contents it replaces)."
         )
+
+
+def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, str]:
+    """The URL of the repository the git strategy's *config* publishes to, and
+    how errors describe it, after checking the config."""
+    check(config)
     if "url" in config:
         url = relative_to(project_directory, config["url"])
         return url, redacted(url)

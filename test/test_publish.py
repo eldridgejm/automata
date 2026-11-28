@@ -12,12 +12,15 @@ from automata import Automata
 from automata.exceptions import Error
 from automata.publish import BUILTIN_STRATEGIES, Change, PublishResult, Strategy
 from automata.publish import _git as _git_module
+from automata.publish._gh_pages import check as gh_pages_check
 from automata.publish._gh_pages import prepare as gh_pages_prepare
 from automata.publish._gh_pages import publish as gh_pages_publish
 from automata.publish._gh_pages import repository_url
 from automata.publish._git import Checkout
+from automata.publish._git import check as git_check
 from automata.publish._git import prepare as git_prepare
 from automata.publish._git import publish as git_publish
+from automata.publish._rsync import check as rsync_check
 from automata.publish._rsync import prepare as rsync_prepare
 from automata.publish._rsync import publish as rsync_publish
 
@@ -26,9 +29,9 @@ from automata.publish._rsync import publish as rsync_publish
 
 def test_the_builtin_strategies():
     assert BUILTIN_STRATEGIES == {
-        "gh-pages": Strategy(gh_pages_publish, gh_pages_prepare),
-        "git": Strategy(git_publish, git_prepare),
-        "rsync": Strategy(rsync_publish, rsync_prepare),
+        "gh-pages": Strategy(gh_pages_publish, gh_pages_prepare, check=gh_pages_check),
+        "git": Strategy(git_publish, git_prepare, check=git_check),
+        "rsync": Strategy(rsync_publish, rsync_prepare, check=rsync_check),
     }
 
 
@@ -39,6 +42,7 @@ def test_a_strategy_can_do_a_dry_run_and_has_nothing_to_prepare_by_default():
     strategy = Strategy(publish)
 
     assert strategy.prepare is None
+    assert strategy.check is None
     assert strategy.dry_run
 
 
@@ -1565,3 +1569,35 @@ def test_a_prepared_rsync_publish_runs_rsync(tmp_path):
         rsync_publish(tmp_path / "build", config, tmp_path, run=run, prepared=prepared)
 
     assert run.commands[0][0] == "rsync"
+
+
+@pytest.mark.parametrize(
+    "check, config, message",
+    [
+        ("gh-pages", {"repository": "not a repo"}, "is a GitHub repository"),
+        ("gh-pages", {"branch": 2026}, 'quote it in automata.yaml: "2026"'),
+        ("git", {"branch": "main", "url": "a", "remote": "b"}, "not both"),
+        ("git", {}, 'needs a "branch"'),
+        ("rsync", {"host": "example.com"}, "requires 'remote_path'"),
+    ],
+)
+def test_a_strategys_check_raises_for_a_wrong_config(check, config, message):
+    checks = {"gh-pages": gh_pages_check, "git": git_check, "rsync": rsync_check}
+
+    with pytest.raises(Error, match=message):
+        checks[check](config)
+
+
+@pytest.mark.parametrize(
+    "check, config",
+    [
+        (gh_pages_check, {}),
+        (gh_pages_check, {"repository": "org/site", "branch": "pages"}),
+        (git_check, {"branch": "main", "url": "https://example.com/site.git"}),
+        (git_check, {"branch": "main", "remote": "upstream"}),
+        (rsync_check, {"host": "example.com", "remote_path": "/var/www"}),
+    ],
+)
+def test_a_strategys_check_accepts_a_right_config_without_looking_it_up(check, config):
+    # (no repository or remote is read: the remote "upstream" doesn't exist)
+    check(config)

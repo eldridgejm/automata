@@ -95,6 +95,27 @@ def publish(
         )
 
 
+def check(config: dict[str, Any]) -> None:
+    """Raise an Error if the gh-pages strategy's *config* is wrong (see
+    :func:`publish`). Nothing is looked up: a missing ``origin`` or commit
+    identity is found when publishing."""
+    check_options(
+        "gh-pages",
+        config,
+        dict.fromkeys(
+            ("branch", "message", "repository", "user_email", "user_name"), str
+        ),
+    )
+    repository = config.get("repository")
+    if repository is not None and not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        raise Error(
+            'The gh-pages publish strategy\'s "repository" is a GitHub '
+            f'repository, written like "org/name", not "{repository}". To '
+            'publish to another repository, use the "git" strategy, with '
+            'its "url".'
+        )
+
+
 def prepare(
     config: dict[str, Any],
     project_directory: Path,
@@ -113,24 +134,9 @@ def prepare(
         identity can be found.
 
     """
-    check_options(
-        "gh-pages",
-        config,
-        dict.fromkeys(
-            ("branch", "message", "repository", "user_email", "user_name"), str
-        ),
-    )
+    check(config)
     if "repository" in config:
         repository = config["repository"]
-        if not (
-            isinstance(repository, str) and re.fullmatch(r"[\w.-]+/[\w.-]+", repository)
-        ):
-            raise Error(
-                'The gh-pages publish strategy\'s "repository" is a GitHub '
-                f'repository, written like "org/name", not "{repository}". To '
-                'publish to another repository, use the "git" strategy, with '
-                'its "url".'
-            )
         url = repository_url(repository.removesuffix(".git"), github)
         source = f'GitHub repository "{repository}" ({url})'
     else:

@@ -416,8 +416,10 @@ It checks, each on its own:
 - each page's frontmatter and template syntax;
 - the syntax of the theme's and extensions' templates;
 - the publish targets: that each has a ``strategy`` that exists and,
-  optionally, a ``config`` mapping, and nothing else. The options in a
-  ``config`` are not checked (``automata publish`` checks them).
+  optionally, a ``config`` mapping, and nothing else, and the options in its
+  ``config``: their names, their types, and the required ones (for the
+  built-in strategies, and an extension's strategy with a ``check``). Nothing
+  is looked up, so a missing remote is found only by ``automata publish``.
 
 The problems are listed by area::
 
