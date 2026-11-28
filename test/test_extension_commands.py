@@ -382,10 +382,11 @@ def test_an_unknown_command_outside_a_project_is_no_such_command(
     monkeypatch.chdir(tmp_path)
 
     assert _main("biuld") == 1
-    err = capsys.readouterr().err
-    assert 'Error: No such command "biuld".' in err
     # it may be an extension's, which needs a project
-    assert "No automata.yaml found" in err
+    assert capsys.readouterr().err == (
+        'Error: No such command "biuld". (Extension commands need a project: no '
+        f"automata.yaml in {tmp_path} or above.)\n"
+    )
 
 
 def test_the_help_in_a_broken_project_says_why_extension_commands_are_missing(

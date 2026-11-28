@@ -1318,8 +1318,8 @@ def main(argv: list[str] | None = None):
             # it may be an extension's command, which couldn't be loaded
             if not in_project:
                 problem = Error(
-                    f'No such command "{command}". If it is an extension\'s, run it '
-                    f"in the project: {problem}"
+                    f'No such command "{command}". (Extension commands need a '
+                    f"project: no {CONFIGURATION_FILENAME} in {directory} or above.)"
                 )
             _error(str(problem))
             raise SystemExit(1)
