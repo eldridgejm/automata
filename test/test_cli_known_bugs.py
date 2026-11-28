@@ -8,7 +8,6 @@ network or a real remote, and servers listen on port 0 and are shut down.
 
 import datetime
 import http.client
-import json
 import os
 import subprocess
 import threading
@@ -141,64 +140,6 @@ def test_a_page_saved_during_a_build_is_rebuilt(tmp_path):
     # then: the saved page is rebuilt
     assert rebuilt
     assert "Version two" in (project / "_build" / "index.html").read_text()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: publish --json prints project/--current-time errors as text, not JSON",
-)
-@pytest.mark.parametrize("problem", ["no project", "bad current time", "bad yaml"])
-def test_publish_json_prints_every_error_as_json(tmp_path, monkeypatch, problem):
-    # given: a directory where publishing fails before building
-    target = (
-        "publish:\n  server: {strategy: rsync, config: {host: h, remote_path: /x}}\n"
-    )
-    args = ["publish", "--dry-run", "--json"]
-    if problem != "no project":
-        _write_project(tmp_path, target)
-    if problem == "bad current time":
-        args += ["--current-time", "nope"]
-    if problem == "bad yaml":
-        (tmp_path / "automata.yaml").write_text(_CONFIG + "vars: [oops\n")
-    monkeypatch.chdir(tmp_path)
-
-    # when
-    result = runner.invoke(app, args)
-
-    # then: the error is JSON, on stdout, with status 1
-    assert result.exit_code == 1
-    assert set(json.loads(result.stdout)) == {"error"}
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: a failed target hides earlier published ones, and is not named",
-)
-def test_a_failed_target_does_not_hide_the_targets_published_before_it(
-    tmp_path, monkeypatch
-):
-    # given: two git targets, the second of which rejects every push
-    _git_global_config(monkeypatch, tmp_path)
-    first = _bare_repo(tmp_path / "first.git")
-    second = _bare_repo(tmp_path / "second.git", reject_pushes=True)
-    project = _write_project(
-        tmp_path / "project",
-        "publish:\n"
-        f"  first: {{strategy: git, config: {{url: {first}, branch: site}}}}\n"
-        f"  second: {{strategy: git, config: {{url: {second}, branch: site}}}}\n",
-    )
-    monkeypatch.chdir(project)
-
-    # when
-    result = runner.invoke(app, ["publish"])
-
-    # then: it fails, naming the target that failed, after saying the first
-    # was published (as it was)
-    assert result.exit_code == 1
-    assert _branch_files(first, "site")
-    assert "Published to first" in result.output
-    assert "second" in result.output
 
 
 @pytest.mark.xfail(

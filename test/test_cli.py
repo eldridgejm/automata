@@ -491,11 +491,14 @@ _RECORDER_EXTENSION = """\
 import json
 from pathlib import Path
 
+from automata.exceptions import Error
 from automata.extensions import Extension
 from automata.publish import Change, Strategy
 
 
 def _recording(build_dir, config, project_dir, *, dry_run=False):
+    if "fail" in config:
+        raise Error(config["fail"])
     changes = config.get("changes")
     if not dry_run:
         with open(Path(project_dir) / "published.log", "a") as log:
@@ -682,6 +685,90 @@ def test_json_output_is_only_json_whatever_hooks_print(publishing_project):
     assert json.loads(result.stdout)["targets"]["first"]["dry_run"] is True
     assert "hook noise" in result.stderr
     assert "strategy noise" in result.stderr
+
+
+def test_a_failed_target_does_not_hide_the_targets_published_before_it(
+    publishing_project,
+):
+    # given: a third target, after the others, that fails
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text()
+        + "  third:\n    strategy: recording\n    config: {fail: Rejected.}\n"
+    )
+
+    # when
+    result = runner.invoke(app, ["publish"])
+
+    # then: it fails, naming the target that failed, after saying the others
+    # were published to (as they were)
+    assert result.exit_code == 1
+    assert _published_labels(publishing_project) == ["one", "two"]
+    assert "Published to first (recording): 3 files changed." in result.output
+    assert "Published to second (recording)." in result.output
+    assert 'Publish target "third": Rejected.' in result.output
+    assert result.output.index("second") < result.output.index("third")
+
+
+def test_a_failed_dry_run_does_not_hide_the_targets_before_it(publishing_project):
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "config: {label: two}", "config: {label: two, fail: Unreachable.}"
+        )
+    )
+
+    result = runner.invoke(app, ["publish", "--dry-run"])
+
+    assert result.exit_code == 1
+    assert "Publishing to first (recording) would change 3 files:" in result.stdout
+    assert 'Publish target "second": Unreachable.' in result.output
+
+
+def test_a_failed_target_is_named_in_json(publishing_project):
+    import json
+
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "config: {label: two}", "config: {label: two, fail: Rejected.}"
+        )
+    )
+
+    result = runner.invoke(app, ["publish", "--json"])
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == {"error": 'Publish target "second": Rejected.'}
+
+
+@pytest.mark.parametrize("problem", ["no project", "bad current time", "bad yaml"])
+def test_publish_json_prints_every_error_as_json(
+    project, tmp_path, monkeypatch, problem
+):
+    # given: a directory where publishing fails before building
+    import json
+
+    config = project / "automata.yaml"
+    config.write_text(
+        config.read_text()
+        + "publish:\n  server: {strategy: rsync, config: {host: h, remote_path: /x}}\n"
+    )
+    args = ["publish", "--dry-run", "--json"]
+    if problem == "no project":
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+    if problem == "bad current time":
+        args += ["--current-time", "nope"]
+    if problem == "bad yaml":
+        config.write_text(config.read_text() + "vars: [oops\n")
+
+    # when
+    result = runner.invoke(app, args)
+
+    # then: the error is JSON, on stdout, with status 1
+    assert result.exit_code == 1
+    assert set(json.loads(result.stdout)) == {"error"}
 
 
 def test_publish_without_publish_targets_prints_an_error(project):

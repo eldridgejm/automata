@@ -192,7 +192,10 @@ what each one changed::
     ✓ Published to server (rsync).
 
 (``nothing changed`` if nothing did; rsync, and an extension's strategy, may
-not say.) An unknown target or strategy is an error, reported before the site
+not say.) Each target is reported as soon as it has been published to. If one
+fails, publishing stops with an error that names it (``Publish target
+"server": ...``): the targets before it were published to, and those after it
+weren't. An unknown target or strategy is an error, reported before the site
 is built.
 
 ``--dry-run`` builds the site, then says what publishing would change, without
@@ -229,8 +232,10 @@ e.g. for a CI job that comments on a pull request::
     }
 
 A ``status`` is ``added``, ``modified``, or ``deleted``; ``changes`` is ``null``
-for a target whose strategy doesn't report them. An error is printed as
-``{"error": "..."}``, with status 1.
+for a target whose strategy doesn't report them. An error (including one
+loading the project or reading ``--current-time``) is printed as ``{"error":
+"..."}``, with status 1; if a target failed, the error names it, and the
+targets before it in order were published to.
 
 
 ``automata resolve``
