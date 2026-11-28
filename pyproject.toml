@@ -16,8 +16,8 @@ dependencies = [
     "ruamel.yaml",
     "jinja2",
     "mistune",
-    # nested templates need smartconfig 0.6.1
-    "smartconfig @ git+https://github.com/eldridgejm/smartconfig.git@0.6.1",
+    # nested templates need smartconfig 0.6.1 or later
+    "smartconfig @ git+https://github.com/eldridgejm/smartconfig.git@0.8.0",
     "typer",
     "fpdf2>=2.8.5",
     "rich>=14.2.0",
