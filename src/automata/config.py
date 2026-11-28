@@ -4,10 +4,11 @@ import fnmatch
 import zoneinfo
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import smartconfig
 import smartconfig.exceptions
+import smartconfig.prototypes
 import smartconfig.types
 
 from .exceptions import Error
@@ -32,13 +33,12 @@ from .website._elements import TEMPLATE_ONLY_NAMES
 CONFIGURATION_FILENAME = "automata.yaml"
 
 
-# smartconfig 0.6 has no Prototypes, so each configuration section is a
-# dataclass (for attribute access) together with the schema it is resolved
-# against; from_dict builds the dataclass from the resolved dict.
+# each section of automata.yaml is a Prototype: a dataclass whose schema
+# smartconfig infers from its fields' types (and defaults), so that it is
+# written once
 
 
-@dataclasses.dataclass
-class WebsiteConfig:
+class WebsiteConfig(smartconfig.Prototype):
     """Configuration for the website."""
 
     # theme extension spec: a string name or dict with "use"/"config" keys
@@ -67,38 +67,17 @@ class WebsiteConfig:
 
     # element configurations, keyed by element name. An element called in a page
     # without a configuration (e.g., ``${ elements.schedule() }``) uses the
-    # configuration given here.
+    # configuration given here. The second pass of read_config resolves each
+    # against its element's schema (see _config_schema)
     elements: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
-WEBSITE_SCHEMA: smartconfig.types.Schema = {
-    "type": "dict",
-    "required_keys": {
-        "theme": {"type": "any"},
-        "content_directory": {"type": "string"},
-        "build_directory": {"type": "string"},
-    },
-    "optional_keys": {
-        "materials_directory_name": {"type": "string", "default": "materials"},
-        "clean_build_directory": {"type": "boolean", "default": True},
-        "no_render_suffix": {
-            "type": "string",
-            "nullable": True,
-            "default": ".no_render",
-        },
-        "base_path": {"type": "string", "default": "/"},
-        "elements": {
-            "type": "dict",
-            "extra_keys_schema": {"type": "any"},
-            "default": {},
-        },
-    },
-}
+class CourseConfig(smartconfig.Prototype):
+    """The course: its name, term, and when its first week starts.
 
-
-@dataclasses.dataclass
-class CourseConfig:
-    """The course: its name, term, and when its first week starts."""
+    The fields are in the order templates see them (see
+    :func:`course_variables`).
+    """
 
     # e.g. "DSC 40B"
     name: str
@@ -108,49 +87,20 @@ class CourseConfig:
     term: str
     # the first day of the course's first week; weeks are numbered from it
     first_week_start: datetime.date
+    # the number of the first week (e.g. 0, for a course with a week 0)
+    first_week_number: int = 1
     # the IANA time zone of the course's times (e.g. "America/Los_Angeles"):
     # times without an offset are in it, and "now" is read in it
     timezone: str
-    # the number of the first week (e.g. 0, for a course with a week 0)
-    first_week_number: int = 1
     instructors: list[str] = dataclasses.field(default_factory=list)
     # the course's website, e.g. "https://dsc40b.com"
     url: str | None = None
 
 
-COURSE_SCHEMA: smartconfig.types.Schema = {
-    "type": "dict",
-    "required_keys": {
-        "name": {"type": "string"},
-        "title": {"type": "string"},
-        "term": {"type": "string"},
-        "first_week_start": {"type": "date"},
-        "timezone": {"type": "string"},
-    },
-    "optional_keys": {
-        "first_week_number": {"type": "integer", "default": 1},
-        "instructors": {
-            "type": "list",
-            "element_schema": {"type": "string"},
-            "default": [],
-        },
-        "url": {"type": "string", "nullable": True, "default": None},
-    },
-}
-
-
 def course_variables(course: CourseConfig) -> dict[str, Any]:
-    """The course as templates see it (e.g. ``${ course.name }``)."""
-    return {
-        "name": course.name,
-        "title": course.title,
-        "term": course.term,
-        "first_week_start": course.first_week_start,
-        "first_week_number": course.first_week_number,
-        "timezone": course.timezone,
-        "instructors": list(course.instructors),
-        "url": course.url,
-    }
+    """The course as templates see it (e.g. ``${ course.name }``): its fields,
+    in order."""
+    return dataclasses.asdict(course)
 
 
 def course_timezone(course: CourseConfig) -> zoneinfo.ZoneInfo:
@@ -179,74 +129,13 @@ def course_week_number(
     return first_week_number + weeks
 
 
-@dataclasses.dataclass
-class BuildConfig:
+class BuildConfig(smartconfig.Prototype):
     """How the materials are built."""
 
     # how many recipes to run at once; by default (None), one per CPU. Those
     # of one publication still run one at a time. 1 builds the materials one
     # at a time, in order. (automata's --jobs option overrides it.)
     jobs: int | None = None
-
-
-BUILD_SCHEMA: smartconfig.types.Schema = {
-    "type": "dict",
-    "optional_keys": {
-        "jobs": {"type": "integer", "nullable": True, "default": None},
-    },
-    "default": {},
-}
-
-
-@dataclasses.dataclass
-class Config:
-    """Top-level configuration for automata."""
-
-    # configuration for the website
-    website: WebsiteConfig
-
-    # the course: its name, title, term, and first week
-    course: CourseConfig
-
-    # a dictionary of variables to be made available globally, including in website
-    # pages and configuration files
-    vars: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-    # list of extensions to load. Each entry can be:
-    # - a string: entry point name (no slashes) or directory path (with slashes)
-    # - a dict with "use" (name/path) and optional "config" keys
-    extensions: list[Any] = dataclasses.field(default_factory=list)
-
-    # publish/deployment configurations, keyed by name
-    publish: dict[str, Any] = dataclasses.field(default_factory=dict)
-    # the calendar (automata calendar): under "collections", for each
-    # collection, the metadata dates to show and, optionally, a color; under
-    # "events", groups of dates of their own. None if automata.yaml has no
-    # calendar section (CALENDAR_SCHEMA's default), so that automata calendar
-    # can say so
-    calendar: dict[str, Any] | None = None
-    # how the materials are built
-    build: BuildConfig = dataclasses.field(default_factory=BuildConfig)
-    # directories not searched for materials (nor watched by automata serve):
-    # paths relative to the project, which may be globs (e.g. "past-*")
-    ignore: list[str] = dataclasses.field(default_factory=list)
-
-    @classmethod
-    def from_dict(cls, resolved: dict[str, Any]) -> "Config":
-        """The configuration, from automata.yaml resolved against CONFIG_SCHEMA."""
-        return cls(
-            **{
-                **resolved,
-                "website": WebsiteConfig(**resolved["website"]),
-                "course": CourseConfig(**resolved["course"]),
-                "build": BuildConfig(**resolved["build"]),
-            }
-        )
-
-
-def _any_dict() -> smartconfig.types.Schema:
-    """The schema of a dict of anything, empty by default."""
-    return {"type": "dict", "extra_keys_schema": {"type": "any"}, "default": {}}
 
 
 # the calendar's schema lives here rather than in _calendar.py, which imports
@@ -322,32 +211,40 @@ CALENDAR_SCHEMA: smartconfig.types.Schema = {
 }
 
 
-CONFIG_SCHEMA: smartconfig.types.Schema = {
-    "type": "dict",
-    "required_keys": {
-        "website": WEBSITE_SCHEMA,
-        "course": COURSE_SCHEMA,
-    },
-    "optional_keys": {
-        "vars": _any_dict(),
-        "extensions": {
-            "type": "list",
-            "element_schema": {"type": "any"},
-            "default": [],
-        },
-        "publish": _any_dict(),
-        # the calendar's shape is checked when automata.yaml is read, so its
-        # errors are located like any other; a missing section stays None,
-        # telling it apart from an empty one
-        "calendar": CALENDAR_SCHEMA,
-        "build": BUILD_SCHEMA,
-        "ignore": {
-            "type": "list",
-            "element_schema": {"type": "string"},
-            "default": [],
-        },
-    },
-}
+class Config(smartconfig.Prototype):
+    """Top-level configuration for automata."""
+
+    # configuration for the website
+    website: WebsiteConfig
+
+    # the course: its name, title, term, and first week
+    course: CourseConfig
+
+    # a dictionary of variables to be made available globally, including in website
+    # pages and configuration files
+    vars: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+    # list of extensions to load. Each entry can be:
+    # - a string: entry point name (no slashes) or directory path (with slashes)
+    # - a dict with "use" (name/path) and optional "config" keys
+    extensions: list[Any] = dataclasses.field(default_factory=list)
+
+    # publish/deployment configurations, keyed by name
+    publish: dict[str, Any] = dataclasses.field(default_factory=dict)
+    # the calendar (automata calendar): under "collections", for each
+    # collection, the metadata dates to show and, optionally, a color; under
+    # "events", groups of dates of their own. Its shape is checked when
+    # automata.yaml is read, so that its errors are located like any other. None
+    # if automata.yaml has no calendar section, telling it apart from an empty
+    # one, so that automata calendar can say so
+    calendar: Annotated[
+        dict[str, Any] | None, smartconfig.prototypes.schema(CALENDAR_SCHEMA)
+    ] = None
+    # how the materials are built
+    build: BuildConfig = dataclasses.field(default_factory=BuildConfig)
+    # directories not searched for materials (nor watched by automata serve):
+    # paths relative to the project, which may be globs (e.g. "past-*")
+    ignore: list[str] = dataclasses.field(default_factory=list)
 
 
 def is_ignored(directory: Path, root: Path, patterns: list[str]) -> bool:
@@ -475,7 +372,7 @@ def read_config_with_source_map(
     config_dict = _inline_includes(config_dict, _ELEMENTS, path.parent, source_map)
     if element_schemas is None:
         config_dict = _elements_as_written(config_dict)
-        schema = CONFIG_SCHEMA
+        schema = smartconfig.prototypes.schema_of(Config)
     else:
         _check_element_names(config_dict, element_schemas, path, source_map)
         schema = _config_schema(element_schemas)
@@ -502,7 +399,7 @@ def read_config_with_source_map(
             describe_config_error(reason, e.keypath, file=path, source_map=source_map)
         ) from None
 
-    config = Config.from_dict(resolved)
+    config = smartconfig.prototypes.instantiate(Config, resolved)
 
     try:
         course_timezone(config.course)
@@ -634,20 +531,15 @@ def _check_element_names(
 
 
 def _config_schema(element_schemas: ElementSchemas) -> smartconfig.types.Schema:
-    """CONFIG_SCHEMA, with website.elements resolved against *element_schemas*."""
-    elements: smartconfig.types.Schema = {
+    """Config's schema, with website.elements resolved against *element_schemas*."""
+    # schema_of gives a copy, which is ours to change
+    schema = smartconfig.prototypes.schema_of(Config)
+    schema["required_keys"]["website"]["optional_keys"]["elements"] = {
         "type": "dict",
         "optional_keys": dict(element_schemas),
         "default": {},
     }
-    website: smartconfig.types.Schema = {
-        **WEBSITE_SCHEMA,
-        "optional_keys": {**WEBSITE_SCHEMA["optional_keys"], "elements": elements},
-    }
-    return {
-        **CONFIG_SCHEMA,
-        "required_keys": {**CONFIG_SCHEMA["required_keys"], "website": website},
-    }
+    return schema
 
 
 def _load_extension_spec(

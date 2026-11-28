@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from automata import Automata
-from automata.config import read_config
+from automata.config import course_variables, read_config
 from automata.exceptions import Error
 
 _COURSE = """\
@@ -187,6 +187,33 @@ def test_course_is_available_in_automata_yaml(tmp_path):
     vars = read_config(project / "automata.yaml").vars
 
     assert vars["heading"] == "DSC 40B, Winter 2025"
+
+
+def test_course_variables_keep_the_order_course_is_shown_in(tmp_path):
+    # the order shows wherever course is rendered or serialized
+    project = _project(tmp_path)
+
+    course = read_config(project / "automata.yaml").course
+
+    assert list(course_variables(course)) == [
+        "name",
+        "title",
+        "term",
+        "first_week_start",
+        "first_week_number",
+        "timezone",
+        "instructors",
+        "url",
+    ]
+
+
+def test_course_variables_give_a_copy_of_the_instructors(tmp_path):
+    project = _project(tmp_path, _COURSE + "  instructors: [Ada]\n" + _WEBSITE)
+    course = read_config(project / "automata.yaml").course
+
+    course_variables(course)["instructors"].append("Grace")
+
+    assert course.instructors == ["Ada"]
 
 
 def test_course_is_available_in_publication_yaml(tmp_path):

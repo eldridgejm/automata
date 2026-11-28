@@ -12,7 +12,7 @@ Module overview
     src/automata/
     ├── __init__.py              # Public API: Automata class
     ├── _automata.py             # Automata class implementation
-    ├── config.py                # Config class, read_config, load_extensions
+    ├── config.py                # Config sections (Prototypes), read_config, load_extensions
     ├── cli.py                   # CLI entry point (typer)
     ├── constants.py             # File names (collection.yaml, publication.yaml)
     ├── exceptions.py            # Base exception classes
@@ -47,7 +47,6 @@ Module overview
     │
     ├── website/
     │   ├── __init__.py          # Public API for website
-    │   ├── _config.py           # WebsiteConfig
     │   ├── _render.py           # Website rendering pipeline
     │   ├── _elements.py         # Element, template fields
     │   ├── _frontmatter.py      # Frontmatter parsing
@@ -196,6 +195,17 @@ configuration resolution. smartconfig provides:
 The ``util/resolution.py`` module wraps smartconfig's ``resolve()`` with
 automata-specific defaults (the ``__include__`` function for file inclusion).
 
+Each section of ``automata.yaml`` is written once, as a smartconfig
+``Prototype`` in ``config.py`` (``Config``, with ``WebsiteConfig``,
+``CourseConfig`` and ``BuildConfig``): a dataclass whose schema smartconfig
+infers from its fields' types and defaults. A field whose schema can't be
+inferred gives it with ``Annotated[..., smartconfig.prototypes.schema(...)]``,
+as ``calendar`` does. ``read_config_with_source_map`` resolves the file against
+``smartconfig.prototypes.schema_of(Config)`` (changed in the second pass, below)
+and builds the ``Config`` with ``smartconfig.prototypes.instantiate``.
+``course_variables``, the course as templates see it, is ``CourseConfig``'s
+fields in order.
+
 ``automata.yaml`` is read in two passes (``read_config_with_source_map`` in
 ``config.py``, called twice by ``Automata.__init__``), because
 ``website.elements`` is resolved against the elements' schemas, and the
@@ -207,7 +217,8 @@ of the file, are loaded:
    their elements with ``website_inputs``.
 2. Read the whole file again, in the course's time zone, with
    ``website.elements`` resolved against a schema made of each element's
-   ``schema`` (``element_schemas`` in ``website/_elements.py``). An unknown
+   ``schema`` (``element_schemas`` in ``website/_elements.py``), put into
+   ``Config``'s schema by ``_config_schema``. An unknown
    element name, or a configuration that doesn't match, is an error here,
    whether or not a page uses the element. Template fields become
    ``smartconfig.types.Template`` objects, located at
@@ -225,9 +236,7 @@ which gives a template the render context's fields and its own parameters.
 
 The ``calendar`` section has a static schema (``CALENDAR_SCHEMA`` in
 ``config.py``), so its shape is checked in both passes; its collection labels
-are templates, filled in by ``automata calendar``. The ``materials`` section
-isn't resolved with the rest: each publication is resolved when the materials
-are discovered.
+are templates, filled in by ``automata calendar``.
 
 
 Locating configuration errors
