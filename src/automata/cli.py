@@ -540,43 +540,54 @@ def publish(
         help=(
             "Print what each target changed (or, with --dry-run, would change) as "
             "JSON (the build's progress goes to stderr). Errors are printed as "
-            'JSON: {"error": ...}.'
+            'JSON: {"error": ...}; one from a target names it.'
         ),
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
     jobs: Optional[int] = _jobs_option,
 ):
-    """Run the full pipeline and deploy the built site."""
-    project = _project(jobs)
-    now = _get_current_time(current_time, project)
-    with (
-        _json_output(json_output),
-        _build_progress(project, verbose, now, err=json_output),
-    ):
-        results = project.publish(
-            target=target, dry_run=dry_run, current_time=now, verbose=verbose
-        )
+    """Run the full pipeline and deploy the built site.
+
+    Each target is reported as soon as it has been published to; if one
+    fails, the error names it (the targets before it were published to).
+    """
+
+    def report(result: PublishResult) -> None:
+        if json_output:
+            return
+        if dry_run:
+            _print_dry_run(result)
+        else:
+            _print_published(result)
+
+    with _json_output(json_output):
+        project = _project(jobs)
+        now = _get_current_time(current_time, project)
+        with _build_progress(project, verbose, now, err=json_output):
+            results = project.publish(
+                target=target,
+                dry_run=dry_run,
+                current_time=now,
+                verbose=verbose,
+                on_published=report,
+            )
 
     if json_output:
         targets = {name: result.to_dict() for name, result in results.items()}
         typer.echo(json.dumps({"targets": targets}, indent=2))
-    elif dry_run:
-        for result in results.values():
-            _print_dry_run(result)
+
+
+def _print_published(result: PublishResult) -> None:
+    """Say that *result*'s target was published to, and what changed."""
+    where = f"Published to [bold]{escape(result.target)}[/] ({escape(result.strategy)})"
+    if result.changes is None:
+        _say(f"[bold green]✓[/] {where}.")
+    elif not result.changes:
+        _say(f"[bold green]✓[/] {where}: nothing changed.")
     else:
-        for result in results.values():
-            where = (
-                f"Published to [bold]{escape(result.target)}[/] "
-                f"({escape(result.strategy)})"
-            )
-            if result.changes is None:
-                _say(f"[bold green]✓[/] {where}.")
-            elif not result.changes:
-                _say(f"[bold green]✓[/] {where}: nothing changed.")
-            else:
-                changed = _plural(len(result.changes), "file")
-                _say(f"[bold green]✓[/] {where}: {changed} changed.")
+        changed = _plural(len(result.changes), "file")
+        _say(f"[bold green]✓[/] {where}: {changed} changed.")
 
 
 # the letters for changes, as in git status --short

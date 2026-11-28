@@ -10,7 +10,7 @@ import tempfile
 import webbrowser
 import zipfile
 import zoneinfo
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -320,6 +320,7 @@ class Automata:
         dry_run: bool = False,
         current_time: datetime.datetime | None = None,
         verbose: bool = False,
+        on_published: Callable[[PublishResult], None] | None = None,
     ) -> dict[str, PublishResult]:
         """Run the full pipeline and deploy the built site.
 
@@ -349,6 +350,10 @@ class Automata:
             If *None*, uses the system time.
         verbose : bool
             Show each recipe's output as the site is built.
+        on_published : Callable | None
+            Called with each target's :class:`PublishResult` as soon as it has
+            been published to (or, for a dry run, not), so that it can be
+            reported before the next, which may fail.
 
         Returns
         -------
@@ -362,7 +367,10 @@ class Automata:
         automata.exceptions.Error
             If no publish configurations are present, a target or strategy is
             unknown, or, for a dry run, a target's strategy can't do one (all
-            checked before building).
+            checked before building). An Error a target's strategy raises
+            starts with the target's name (``Publish target "name": ...``);
+            the targets before it were published to, and those after it
+            aren't.
 
         """
         targets, strategies = self._publish_targets(target, dry_run=dry_run)
@@ -375,9 +383,10 @@ class Automata:
             for name, entry in targets.items():
                 prepare = strategies[name].prepare
                 if prepare is not None:
-                    prepared[name] = preparations.enter_context(
-                        prepare(entry.get("config", {}), self.path, dry_run=dry_run)
-                    )
+                    with _naming_target(name):
+                        prepared[name] = preparations.enter_context(
+                            prepare(entry.get("config", {}), self.path, dry_run=dry_run)
+                        )
 
             self.build(current_time=current_time, verbose=verbose)
 
@@ -390,18 +399,24 @@ class Automata:
                 )
 
                 if dry_run:
-                    changes = strategies[name].publish(
-                        build_dir, strategy_config, self.path, dry_run=True, **options
-                    )
+                    with _naming_target(name):
+                        changes = strategies[name].publish(
+                            build_dir,
+                            strategy_config,
+                            self.path,
+                            dry_run=True,
+                            **options,
+                        )
                 else:
                     self.hooks.on_publish_pre(
                         PublishPreHookArgs(
                             build_directory=build_dir, strategy=strategy_name
                         )
                     )
-                    changes = strategies[name].publish(
-                        build_dir, strategy_config, self.path, **options
-                    )
+                    with _naming_target(name):
+                        changes = strategies[name].publish(
+                            build_dir, strategy_config, self.path, **options
+                        )
                     self.hooks.on_publish_post(
                         PublishPostHookArgs(
                             build_directory=build_dir, strategy=strategy_name
@@ -414,6 +429,8 @@ class Automata:
                     dry_run=dry_run,
                     changes=None if changes is None else list(changes),
                 )
+                if on_published is not None:
+                    on_published(results[name])
         return results
 
     def _publish_targets(
@@ -986,3 +1003,13 @@ def _check_archive_directory(path: Path, project_directory: Path) -> None:
             f'Refusing to archive to "{path}": {problem}. Archive to an empty or '
             "new directory, or to a .zip."
         )
+
+
+@contextlib.contextmanager
+def _naming_target(name: str) -> Iterator[None]:
+    """Within, an Error is raised again with the publish target *name* in
+    front of its message."""
+    try:
+        yield
+    except Error as e:
+        raise Error(f'Publish target "{name}": {e}') from e

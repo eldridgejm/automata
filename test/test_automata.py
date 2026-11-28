@@ -221,8 +221,8 @@ def test_a_failed_preparation_closes_the_ones_before_it(project_dir):
     with pytest.raises(Error) as excinfo:
         project.publish()
 
-    # then: before building
-    assert str(excinfo.value) == "two is misconfigured"
+    # then: before building, naming the target
+    assert str(excinfo.value) == 'Publish target "second": two is misconfigured'
     assert log == [("prepare", "one", False, False), ("close", "one")]
     assert not (project_dir / "_build").exists()
 
@@ -1124,6 +1124,31 @@ def test_publish_without_a_target_publishes_in_configured_order(project_dir):
     _record_publishes(project)
 
     assert list(project.publish()) == ["first", "second"]
+
+
+def test_publish_reports_each_target_as_it_is_published(project_dir):
+    # given: two targets, the second of which fails
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = []
+
+    def recording(build_dir, config, project_dir):
+        log.append(("publish", config["label"]))
+        if config["label"] == "two":
+            raise Error("rejected")
+
+    project.strategies["recording"] = Strategy(recording, dry_run=False)
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish(
+            on_published=lambda result: log.append(("published", result.target))
+        )
+
+    # then: the first was reported before the second was published to, and
+    # the error names the second
+    assert log == [("publish", "one"), ("published", "first"), ("publish", "two")]
+    assert str(excinfo.value) == 'Publish target "second": rejected'
 
 
 def test_publish_unknown_target_is_an_error(project_dir):
