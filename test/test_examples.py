@@ -275,7 +275,8 @@ def test_full_course_homeworks_page_shows_the_date_pill_and_objectives(
 def test_full_course_staff_page_shows_the_people_and_a_button(full_course_site):
     page = (full_course_site / "staff.html").read_text()
 
-    assert '<img src="images/jane.svg"' in page
+    # (through url_for, with the example's base_path of ".")
+    assert '<img src="./images/jane.svg"' in page
     assert (full_course_site / "images" / "jane.svg").is_file()
     assert '<a href="https://example.com/jane">Jane Doe</a>' in page
     assert "<h2>TAs</h2>" in page and "Ada Park" in page

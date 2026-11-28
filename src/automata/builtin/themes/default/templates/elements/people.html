@@ -6,21 +6,14 @@
     {% for person in group.members -%}
     <div class="flex items-start gap-6 py-4">
         {# not-prose: the typography plugin's margins would push the photo
-           below the name #}
+           below the name. The photo and the name are each on one line: in a
+           Markdown page, the blank line an "if" tag leaves would end the HTML,
+           and wrap them in a <p> #}
         <div class="not-prose w-32 shrink-0">
-            {% if person.photo %}
-            <img src="${ person.photo | e }" alt="${ person.name | e }"
-                class="size-32 rounded-full object-cover">
-            {% endif %}
+            {% if person.photo %}<img src="${ url_for(person.photo) | e }" alt="${ person.name | e }" class="size-32 rounded-full object-cover">{% endif %}
         </div>
         <div class="min-w-0">
-            <h4 class="mt-0">
-                {% if person.website %}
-                    <a href="${ person.website | e }">${ person.name }</a>
-                {% else %}
-                    ${ person.name }
-                {% endif %}
-            </h4>
+            <h4 class="mt-0">{% if person.website %}<a href="${ person.website | e }">${ person.name }</a>{% else %}${ person.name }{% endif %}</h4>
             {% if person.role %}
             <p class="my-1"><b>${ person.role[:1].upper() ~ person.role[1:] }</b></p>
             {% endif %}

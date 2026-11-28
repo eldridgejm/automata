@@ -346,7 +346,8 @@ Each group has a ``group`` (its heading) and ``members``. Each member has a
 ``name``, and may have a ``role``, a ``website`` (which the name links to), a
 ``photo`` and an ``about``, which is HTML. The first letters of a group and of
 a role are capitalized (``instructors`` is shown as "Instructors"). ``photo``
-is used as written, so a relative path is relative to the page.
+is a path in the site, which goes through ``url_for`` (so ``images/jane.svg``
+is found from a page in any directory), or a URL, which is used as written.
 
 ``date_pill``
 """""""""""""

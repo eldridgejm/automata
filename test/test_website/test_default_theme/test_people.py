@@ -1,3 +1,5 @@
+import re
+
 from conftest import render
 
 
@@ -221,3 +223,74 @@ def test_people_values_are_escaped_in_their_attributes(tmpsite, theme):
     assert image["src"] == '/images/a.jpg?size=2&x="y"'
     link = soup.find("a", string='Alice "Al" Smith')
     assert link["href"] == 'https://example.com/?a=1&b="2"'
+
+
+def test_people_photo_is_a_path_in_the_site(tmpsite, theme):
+    # given a person with a photo in the site, on a page in a subdirectory,
+    # with a relative base path
+    tmpsite.make_page(
+        "staff/index.md",
+        """
+        ${ elements.people([
+            {
+                "group": "instructors",
+                "members": [{"name": "Alice Smith", "photo": "images/alice.jpg"}]
+            }
+        ]) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme, base_path=".")
+
+    # then the photo is found from the page
+    output = tmpsite.get_output("staff/index.html")
+    assert 'src="../images/alice.jpg"' in output
+    # (and, in Markdown, it isn't wrapped in a paragraph)
+    assert "<p><img" not in output
+
+
+def test_people_photo_at_a_url_is_used_as_written(tmpsite, theme):
+    tmpsite.make_page(
+        "index.md",
+        """
+        ${ elements.people([
+            {
+                "group": "instructors",
+                "members": [
+                    {"name": "Alice Smith", "photo": "https://example.com/a.jpg"}
+                ]
+            }
+        ]) }
+        """,
+    )
+
+    render(tmpsite, theme=theme, base_path="/course/")
+
+    assert 'src="https://example.com/a.jpg"' in tmpsite.get_output("index.html")
+
+
+def test_people_name_in_markdown_is_not_wrapped_in_a_paragraph(tmpsite, theme):
+    # given the element in a Markdown page, with a linked and an unlinked name
+    tmpsite.make_page(
+        "index.md",
+        """
+        ${ elements.people([
+            {
+                "group": "instructors",
+                "members": [
+                    {"name": "Alice Smith", "website": "https://alice.example.com"},
+                    {"name": "Bob Jones"}
+                ]
+            }
+        ]) }
+        """,
+    )
+
+    # when
+    render(tmpsite, theme=theme)
+
+    # then
+    output = tmpsite.get_output("index.html")
+    assert re.search(r'<h4 class="mt-0">\s*<a href="https://alice', output), output
+    assert re.search(r'<h4 class="mt-0">\s*Bob Jones\s*</h4>', output), output
