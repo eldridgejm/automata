@@ -77,6 +77,9 @@ def _make_publication_schema(publication_schema: PublicationSchema) -> dict:
         schema["optional_keys"]["metadata"] = {
             "type": "dict",
             **publication_schema.metadata_schema,
+            # a publication without metadata gets the schema's defaults, or a
+            # "missing key" error for a required key
+            "default": {},
         }
     else:
         schema["optional_keys"]["metadata"] = {"type": "any", "default": {}}

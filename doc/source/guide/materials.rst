@@ -155,7 +155,9 @@ only while the materials are discovered: they aren't written to
 
 Defines a single publication's metadata and artifacts. ``artifacts`` is
 required (``artifacts: {}`` for a publication with none); ``metadata`` is
-checked against the collection's ``metadata_schema``. Its values can use
+checked against the collection's ``metadata_schema``. It may be left out,
+which is the same as ``metadata: {}``: the schema's defaults apply, and a
+missing required key is an error. Its values can use
 ``vars``, ``course``, the publication itself as ``this`` (as in
 ``${ this.metadata.due }``), and, in an ordered collection, ``previous``.
 

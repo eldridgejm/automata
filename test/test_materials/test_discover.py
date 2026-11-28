@@ -2431,3 +2431,48 @@ def test_discovery_does_not_depend_on_the_order_directories_are_listed_in(
     assert list(universe.collections) == ["default", "alpha", "mid", "zeta"]
     assert list(universe.collections["zeta"].publications) == ["a", "b"]
     assert serialize(universe) == serialize(discover(temporary_course.path))
+
+
+def test_missing_metadata_with_schema_defaults_to_empty_dict(temporary_course):
+    # given a collection whose metadata schema has only optional keys, one with
+    # a default, and a publication without a metadata key
+    temporary_course.create_collection(
+        "homeworks",
+        """
+            publication_schema:
+                required_artifacts: []
+                metadata_schema:
+                    optional_keys:
+                        name:
+                            type: string
+                            default: untitled
+        """,
+    )
+    temporary_course.create_publication("homeworks", "01-intro", "artifacts: {}")
+
+    universe = discover(temporary_course.path)
+
+    publication = universe.collections["homeworks"].publications["01-intro"]
+    assert publication.metadata == {"name": "untitled"}
+
+
+def test_missing_metadata_with_required_schema_key_is_discovery_error(
+    temporary_course,
+):
+    # given a collection whose metadata schema has a required key, and a
+    # publication without a metadata key
+    temporary_course.create_collection(
+        "homeworks",
+        """
+            publication_schema:
+                required_artifacts: []
+                metadata_schema:
+                    required_keys:
+                        name:
+                            type: string
+        """,
+    )
+    temporary_course.create_publication("homeworks", "01-intro", "artifacts: {}")
+
+    with raises(DiscoveryError, match="name"):
+        discover(temporary_course.path)
