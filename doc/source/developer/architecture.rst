@@ -127,7 +127,8 @@ Materials flow through four phases:
    flag. Produces ``Universe[BuiltArtifact]``.
 3. **Export** (``_export.py``): Copies artifact files to the build directory.
    Produces ``Universe[ExportedArtifact]``.
-4. **Serialize** (``_types.py``): Converts to/from JSON for ``materials.json``.
+4. **Serialize** (``_types.py``): Converts to/from JSON for ``materials.json``,
+   with dates and datetimes tagged (``{"__date__": ...}``) so they survive.
 
 Each phase produces a new ``Universe`` parameterized by a different artifact
 type. This enforces that you can't skip a step.

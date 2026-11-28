@@ -238,7 +238,10 @@ for a target whose strategy doesn't report them. An error is printed as
 
 Print the materials, resolved, as JSON: every collection and publication,
 with their metadata, and every artifact, with its recipe, release time, and
-whether it is ready. Builds nothing.
+whether it is ready. Builds nothing. It is written as ``materials.json`` is: a
+date is ``{"__date__": "2026-01-05"}`` and a datetime
+``{"__datetime__": "2026-01-05T23:59:00"}``, so that they can be told from
+strings.
 
 ::
 

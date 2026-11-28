@@ -11,15 +11,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from automata.materials import (
-    Collection,
-    ExportedArtifact,
-    Publication,
-    PublicationSchema,
     UnbuiltArtifact,
-    Universe,
     build,
-    deserialize,
-    serialize,
 )
 from automata.materials.exceptions import BuildError
 
@@ -28,34 +21,6 @@ def _write(root: pathlib.Path, relative: str, text: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-
-
-def _roundtrip(metadata):
-    publication = Publication(
-        metadata=metadata, artifacts={"hw.pdf": ExportedArtifact("x/hw.pdf")}
-    )
-    universe = Universe(
-        {"c": Collection(PublicationSchema(required_artifacts=[]), {"p": publication})}
-    )
-    return deserialize(serialize(universe)).collections["c"].publications["p"].metadata
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: materials.json round trip leaves dates in lists as strings",
-)
-def test_serialize_round_trip_keeps_dates_in_a_list():
-    metadata = {"dates": [datetime.date(2026, 1, 5), datetime.date(2026, 1, 7)]}
-    assert _roundtrip(metadata) == metadata
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: materials.json round trip turns date-like strings into dates",
-)
-def test_serialize_round_trip_keeps_a_date_like_string():
-    metadata = {"room": "2026-01-05"}
-    assert _roundtrip(metadata) == metadata
 
 
 @pytest.mark.xfail(
