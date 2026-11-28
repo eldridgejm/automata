@@ -574,3 +574,40 @@ def test_an_interrupted_build_stops_its_recipes(tmp_path, jobs, how):
             break
         time.sleep(0.05)
     assert _gone(pid)
+
+
+def test_stopping_kills_a_program_that_ignores_the_request_to_exit(tmp_path):
+    # given: a recipe whose program ignores SIGTERM, and outlives the recipe's
+    # shell (which exits when asked)
+    import threading
+
+    from automata.materials._build import _Recipes
+
+    pid_file = tmp_path / "pid"
+    recipes = _Recipes()
+    recipes.grace = 0.5
+    recipe = f"sh -c 'trap \"\" TERM; echo $$ > {pid_file}; sleep 30' & sleep 30"
+    thread = threading.Thread(target=recipes, args=(recipe,), kwargs={"shell": True})
+    thread.start()
+    for _ in range(100):
+        if pid_file.exists() and pid_file.read_text().strip():
+            break
+        time.sleep(0.05)
+    pid = int(pid_file.read_text())
+
+    # when
+    start = time.monotonic()
+    recipes.stop()
+
+    # then it was killed once the grace period was over
+    try:
+        assert time.monotonic() - start < 5
+        for _ in range(40):
+            if _gone(pid):
+                break
+            time.sleep(0.05)
+        assert _gone(pid)
+    finally:
+        if not _gone(pid):
+            os.kill(pid, signal.SIGKILL)
+        thread.join()
