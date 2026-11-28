@@ -257,7 +257,11 @@ The primary interface is the ``Automata`` class.
         :type current_time: datetime or None
         :returns: Each artifact's state (``status.artifacts``), the counts of
             each state, and the next releases; ``status.to_dict()`` gives it as
-            JSON-ready data.
+            JSON-ready data. An artifact's ``state`` is, in the order they are
+            reported: ``"released"``, ``"scheduled"``,
+            ``"not ready"``, ``"left out"`` (``missing_ok``, with no recipe
+            and no file: not an error) and ``"missing"`` (no recipe and no
+            file, and not ``missing_ok``: an error).
         :rtype: Status
         :raises automata.exceptions.Error: If the materials can't be
             discovered.

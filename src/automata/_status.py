@@ -10,7 +10,7 @@ from .materials import UnbuiltArtifact, Universe
 from .util.resolution import instant, local_time
 
 # the states an artifact can be in, in the order they are reported
-STATES = ("released", "scheduled", "not ready", "missing")
+STATES = ("released", "scheduled", "not ready", "left out", "missing")
 
 
 @dataclasses.dataclass
@@ -28,7 +28,11 @@ class ArtifactStatus:
           has none) and ready, so a build includes it;
         - ``"scheduled"``: its release time is in the future;
         - ``"not ready"``: it is marked ``ready: false``;
-        - ``"missing"``: it has no recipe and its file doesn't exist.
+        - ``"left out"``: it has no recipe and its file doesn't exist, but it
+          is marked ``missing_ok: true``, so a build leaves it out (which is
+          not an error);
+        - ``"missing"``: it has no recipe and its file doesn't exist, and it
+          isn't ``missing_ok``, so a build fails.
     release_time : datetime.datetime | None
         When it is (or was) released, if it has a release time.
     ready : bool
@@ -118,7 +122,7 @@ def artifact_state(artifact: UnbuiltArtifact, current_time: datetime.datetime) -
     if not artifact.ready:
         return "not ready"
     if artifact.recipe is None and not (artifact.workdir / artifact.path).exists():
-        return "missing"
+        return "left out" if artifact.missing_ok else "missing"
     return "released"
 
 

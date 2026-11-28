@@ -752,8 +752,8 @@ the course's time zone, or ``+N``/``-N`` days from now) act as if it were then.
     are found only by building (a failing recipe, a misspelled name inside a
     template).
 ``automata status [--verbose] [--json]``
-    What is released, scheduled (and when), not ready, or missing. Builds
-    nothing.
+    What is released, scheduled (and when), not ready, left out (``missing_ok``
+    with no file: not an error) or missing (an error). Builds nothing.
 ``automata resolve [TARGET] [--template FILE]``
     Prints the materials (or one collection or publication, by key or path)
     resolved, as JSON, with dates as ``{"__date__": "2026-01-05"}`` and

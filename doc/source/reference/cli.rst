@@ -337,8 +337,10 @@ since the site may be built and deployed elsewhere. Builds nothing.
 
 Each artifact is *released* (its release time has passed, or it has none, and
 it is ready), *scheduled* (its release time is in the future), *not ready*
-(``ready: false``), or *missing* (no recipe, and its file doesn't exist). The
-summary gives the number in each state and the next releases (the first five;
+(``ready: false``), *left out* (``missing_ok: true``, no recipe, and its file
+doesn't exist: a build leaves it out, which is not an error, so it is shown
+with a neutral ``–``), or *missing* (no recipe, and its file doesn't exist,
+which fails the build: ``✗``). The summary gives the number in each state and the next releases (the first five;
 it says how many more there are)::
 
     Artifacts  ● 69 released  ◷ 4 scheduled  ○ 7 not ready

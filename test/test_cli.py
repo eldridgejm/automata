@@ -1244,6 +1244,37 @@ def test_status_verbose_says_a_scheduled_artifact_is_also_not_ready(project):
     assert "also marked ready: false" in line
 
 
+def _leave_out_homework(project):
+    """Make the homework missing_ok, and remove its file."""
+    homework = _homework(project)
+    homework.write_text(homework.read_text() + "    missing_ok: true\n")
+    (homework.parent / "homework.pdf").unlink()
+
+
+def test_status_shows_a_left_out_artifact_neutrally(project):
+    _leave_out_homework(project)
+
+    result = _invoke("status", "--verbose")
+
+    assert "– 1 left out" in result.output
+    line = [line for line in result.output.splitlines() if "homework.pdf" in line][-1]
+    assert "– left out" in line and "missing_ok, and its file doesn't exist" in line
+    assert "✗" not in result.output and "missing" not in result.output.replace(
+        "missing_ok", ""
+    )
+
+
+def test_status_json_gives_a_left_out_artifacts_state(project):
+    import json
+
+    _leave_out_homework(project)
+
+    data = json.loads(_invoke("status", "--json").stdout)
+
+    assert data["counts"] == {"left out": 1}
+    assert data["artifacts"][0]["state"] == "left out"
+
+
 def test_status_summarizes_the_artifacts(project):
     result = _invoke("status")
 

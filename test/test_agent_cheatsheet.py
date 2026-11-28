@@ -391,3 +391,15 @@ def test_the_package_docstring_says_where_the_cheatsheet_is():
 def test_the_readme_and_the_index_point_to_the_cheatsheet():
     assert "agent_cheatsheet" in (ROOT / "README.md").read_text()
     assert ":doc:`agent_cheatsheet`" in (ROOT / "doc/source/index.rst").read_text()
+
+
+# what automata status says about the example course ===================================
+
+
+def test_status_reports_no_error_for_the_example_courses_left_out_notes(course):
+    # lectures/01-intro's notes.pdf is missing_ok and has no file
+    status = Automata(course).status(current_time=NOW)
+
+    states = {a.key: a.state for a in status.artifacts}
+    assert states["lectures/01-intro/notes.pdf"] == "left out"
+    assert "missing" not in status.counts

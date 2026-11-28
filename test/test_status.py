@@ -15,7 +15,7 @@ def write_status_project(project: Path) -> Path:
     - hw01/solution.txt: scheduled for 2025-02-01
     - hw02/homework.txt: scheduled for 2025-01-20 09:00
     - hw03/homework.txt: not ready
-    - hw04/homework.txt: missing (no recipe and no file, but missing_ok)
+    - hw04/homework.txt: left out (no recipe and no file, but missing_ok)
     """
     project.mkdir(parents=True)
     (project / "automata.yaml").write_text(
@@ -90,7 +90,7 @@ def test_status_gives_the_state_of_each_artifact(tmp_path):
         "hw/hw01/solution.txt": "scheduled",
         "hw/hw02/homework.txt": "scheduled",
         "hw/hw03/homework.txt": "not ready",
-        "hw/hw04/homework.txt": "missing",
+        "hw/hw04/homework.txt": "left out",
     }
 
 
@@ -103,7 +103,7 @@ def test_status_counts_the_artifacts_in_each_state(tmp_path):
         "released": 1,
         "scheduled": 2,
         "not ready": 1,
-        "missing": 1,
+        "left out": 1,
     }
 
 
@@ -138,6 +138,8 @@ def test_status_as_a_dict_is_json(tmp_path):
     assert json.loads(json.dumps(data)) == data
     assert data["current_time"] == "2025-01-15T12:00:00"
     assert data["counts"]["scheduled"] == 2
+    assert data["counts"]["left out"] == 1
+    assert data["artifacts"][4]["state"] == "left out"
     assert data["next_releases"] == ["hw/hw02/homework.txt", "hw/hw01/solution.txt"]
     assert data["artifacts"][1] == {
         "key": "hw/hw01/solution.txt",
@@ -193,3 +195,29 @@ def test_a_release_in_the_repeated_hour_is_still_scheduled(tmp_path):
 
     # then it is still scheduled
     assert state == "scheduled"
+
+
+def test_the_states_are_listed_in_the_order_they_are_reported():
+    from automata._status import STATES
+
+    assert STATES == ("released", "scheduled", "not ready", "left out", "missing")
+
+
+def _add_missing_artifact(project: Path) -> None:
+    """Add hw05, whose homework.txt has no recipe and no file (and isn't
+    missing_ok)."""
+    (project / "hw" / "hw05").mkdir()
+    (project / "hw" / "hw05" / "publication.yaml").write_text(
+        "artifacts:\n  homework.txt: {}\n"
+    )
+
+
+def test_an_artifact_without_its_file_and_not_missing_ok_is_missing(tmp_path):
+    project = write_status_project(tmp_path / "project")
+    _add_missing_artifact(project)
+
+    status = Automata(project).status(current_time=JAN_15)
+
+    assert _states(status)["hw/hw05/homework.txt"] == "missing"
+    assert _states(status)["hw/hw04/homework.txt"] == "left out"
+    assert status.counts["missing"] == 1

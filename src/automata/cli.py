@@ -864,6 +864,8 @@ _STATE_STYLES = {
     "released": ("●", "green"),
     "scheduled": ("◷", "cyan"),
     "not ready": ("○", "yellow"),
+    # missing_ok, with no file: nothing is wrong
+    "left out": ("–", "dim"),
     "missing": ("✗", "red"),
 }
 
@@ -949,6 +951,8 @@ def _print_status(
                     cells[-1] += " [dim]· also marked ready: false[/]"
             elif artifact.state == "not ready":
                 cells.append("[dim]marked ready: false[/]")
+            elif artifact.state == "left out":
+                cells.append("[dim]missing_ok, and its file doesn't exist[/]")
             elif artifact.state == "missing":
                 cells.append("[dim]no recipe, and its file doesn't exist[/]")
             table.add_row(*cells)

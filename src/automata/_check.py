@@ -79,8 +79,7 @@ def _check_materials(
     for collection_key, collection in discovered.collections.items():
         for publication_key, publication in collection.publications.items():
             for artifact_key, artifact in publication.artifacts.items():
-                missing = artifact_state(artifact, current_time) == "missing"
-                if missing and not artifact.missing_ok:
+                if artifact_state(artifact, current_time) == "missing":
                     key = f"{collection_key}/{publication_key}/{artifact_key}"
                     path = artifact.workdir / artifact.path
                     problems.append(
