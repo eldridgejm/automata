@@ -116,7 +116,9 @@ def prepare(
     check_options(
         "gh-pages",
         config,
-        ("branch", "message", "repository", "user_email", "user_name"),
+        dict.fromkeys(
+            ("branch", "message", "repository", "user_email", "user_name"), str
+        ),
     )
     if "repository" in config:
         repository = config["repository"]

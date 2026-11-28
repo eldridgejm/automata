@@ -58,7 +58,9 @@ def _repository(config: dict[str, Any], project_directory: Path) -> tuple[str, s
     check_options(
         "git",
         config,
-        ("branch", "message", "remote", "url", "user_email", "user_name"),
+        dict.fromkeys(
+            ("branch", "message", "remote", "url", "user_email", "user_name"), str
+        ),
     )
     if "remote" in config and "url" in config:
         raise Error(
@@ -124,8 +126,8 @@ def publish(
     Raises
     ------
     automata.exceptions.Error
-        If there is no ``branch``, both ``remote`` and ``url`` are given, or
-        publishing fails.
+        If there is no ``branch``, both ``remote`` and ``url`` are given, an
+        option isn't a string, or publishing fails.
 
     """
     # a checkout prepared by the caller is closed by the caller

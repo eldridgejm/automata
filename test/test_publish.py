@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from automata import Automata
 from automata.exceptions import Error
 from automata.publish import BUILTIN_STRATEGIES, Change, PublishResult, Strategy
 from automata.publish._gh_pages import prepare as gh_pages_prepare
@@ -1023,3 +1024,196 @@ def test_rsync_rejects_an_unknown_option(tmp_path):
         "delete, host, remote_path, user."
     )
     assert run.commands == []
+
+
+# option types =========================================================================
+
+_PROJECT_CONFIG = """\
+course:
+  name: DSC 40B
+  title: Test Course
+  term: Winter 2025
+  first_week_start: 2025-01-06
+  timezone: America/Los_Angeles
+website:
+  theme:
+    use: default
+    config: {rebuild_tailwind: false}
+  content_directory: content
+  build_directory: _build
+"""
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["no", "off", '"false"', '"${ vars.keep_old }"'],
+    ids=["yaml11-no", "yaml11-off", "quoted-false", "from-vars"],
+)
+def test_rsync_delete_written_as_false_does_not_delete(tmp_path, written):
+    # given: a project whose rsync target says not to delete, in a way that
+    # reaches the strategy as a string
+    (tmp_path / "content").mkdir()
+    (tmp_path / "automata.yaml").write_text(
+        _PROJECT_CONFIG + "vars:\n  keep_old: false\n"
+        "publish:\n  server:\n    strategy: rsync\n"
+        f"    config: {{host: h, remote_path: /srv, delete: {written}}}\n",
+    )
+    config = Automata(tmp_path).config.publish["server"]["config"]
+    run = _Recorder()
+
+    # when / then: it is refused, and rsync isn't run
+    with pytest.raises(Error, match='"delete" must be true or false'):
+        rsync_publish(tmp_path / "_build", config, tmp_path, run=run)
+    assert run.commands == []
+
+
+@pytest.mark.parametrize(
+    "publish, config",
+    [
+        (rsync_publish, {"host": "h", "remote_path": 2026}),
+        (rsync_publish, {"host": "h", "remote_path": "/srv", "user": 7}),
+        (git_publish, {"branch": 2026}),
+        (git_publish, {"branch": "site", "message": 2026}),
+        (git_publish, {"branch": "site", "url": ["x"]}),
+        (git_publish, {"branch": "site", "user_name": 1.5}),
+        (gh_pages_publish, {"branch": 2026}),
+        (gh_pages_publish, {"message": True}),
+    ],
+)
+def test_an_option_of_the_wrong_type_is_a_clear_error(tmp_path, publish, config):
+    # (before anything is run)
+    run = _Recorder()
+    options = {"run": run} if publish is rsync_publish else {}
+
+    with pytest.raises(Error, match=r'publish strategy\'s "\w+" must be a string'):
+        publish(tmp_path, config, tmp_path, **options)
+    assert run.commands == []
+
+
+def test_a_number_where_a_string_belongs_says_to_quote_it(tmp_path):
+    with pytest.raises(Error) as excinfo:
+        git_publish(tmp_path, {"branch": 2026}, tmp_path)
+
+    assert str(excinfo.value) == (
+        'The git publish strategy\'s "branch" must be a string, not 2026 (quote it '
+        'in automata.yaml: "2026").'
+    )
+
+
+# rsync against a real rsync ===========================================================
+
+# stands in for ssh, running the command it is given in a shell, as sshd does
+# (skipping its options and the host)
+_FAKE_SSH = """\
+#!/bin/sh
+while [ "${1#-}" != "$1" ]; do
+  case "$1" in -l|-p|-e|-i|-o) shift ;; esac
+  shift
+done
+shift
+exec sh -c "$*"
+"""
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "name", ["My Course", "$(touch PWNED)", "it's; touch PWNED", "*"]
+)
+def test_rsync_publishes_to_a_remote_path_with_spaces_or_shell_syntax(tmp_path, name):
+    # given: a built site, a "remote" directory whose name the remote shell
+    # would split or run, and a fake ssh that runs commands as sshd does
+    build = tmp_path / "build"
+    build.mkdir()
+    (build / "index.html").write_text("hi")
+    server = tmp_path / "server"
+    server.mkdir()
+    ssh = tmp_path / "ssh"
+    ssh.write_text(_FAKE_SSH)
+    ssh.chmod(0o755)
+
+    def run(cmd, **kwargs):
+        env = {**kwargs.pop("env"), "RSYNC_RSH": str(ssh)}
+        return subprocess.run(cmd, cwd=server, env=env, **kwargs)
+
+    # when
+    rsync_publish(
+        build,
+        {"host": "example.edu", "remote_path": f"{server / name}"},
+        tmp_path,
+        run=run,
+    )
+
+    # then: the site is in that directory, and nothing ran
+    assert (server / name / "index.html").read_text() == "hi"
+    assert not (server / "PWNED").exists()
+    assert not (tmp_path / "PWNED").exists()
+
+
+@pytest.mark.parametrize(
+    "remote_path, quoted",
+    [
+        ("/srv/www", "/srv/www"),
+        ("/srv/My Course", "'/srv/My Course'"),
+        ("~/public_html", "~/public_html"),
+        ("~deploy/my site", "~deploy'/my site'"),
+        ("~", "~"),
+    ],
+)
+def test_rsync_quotes_the_remote_path_but_not_its_home(tmp_path, remote_path, quoted):
+    run = _Recorder()
+
+    rsync_publish(
+        tmp_path, {"host": "h", "remote_path": remote_path}, tmp_path, run=run
+    )
+
+    assert run.commands[0][-1] == f"h:{quoted}"
+
+
+def test_a_failing_rsync_dry_run_says_why(tmp_path):
+    # given: rsync fails, as it does when ssh rejects the key; in a dry run
+    # its output is captured
+    def run(cmd, **kwargs):
+        raise subprocess.CalledProcessError(
+            255,
+            cmd,
+            output="",
+            stderr="deploy@example.edu: Permission denied (publickey).\n",
+        )
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        rsync_publish(
+            tmp_path / "build",
+            {"host": "example.edu", "user": "deploy", "remote_path": "/srv/www"},
+            tmp_path,
+            run=run,
+            dry_run=True,
+        )
+
+    # then: the error carries the reason, since nothing printed it
+    assert str(excinfo.value) == (
+        "rsync to deploy@example.edu:/srv/www failed with exit status 255: "
+        "deploy@example.edu: Permission denied (publickey)."
+    )
+
+
+def test_an_rsync_dry_run_keeps_leading_spaces_in_names(tmp_path):
+    # given: rsync's itemized output (as macOS's openrsync prints it) for a
+    # new file named " lead.txt", and a deleted one named "  old.txt"
+    run = _Itemizer("*deleting   old.txt\n<f+++++++  lead.txt\n<f+++++++ index.html\n")
+
+    # when
+    changes = rsync_publish(
+        tmp_path / "build",
+        {"host": "h", "remote_path": "/srv"},
+        tmp_path,
+        run=run,
+        dry_run=True,
+    )
+
+    # then
+    assert changes == [
+        Change("deleted", "  old.txt"),
+        Change("added", " lead.txt"),
+        Change("added", "index.html"),
+    ]

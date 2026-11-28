@@ -54,7 +54,11 @@ config:
 
 ``automata publish`` with no argument publishes to every target, in order;
 ``automata publish github`` publishes to one. A misspelled target or strategy
-is reported before anything is built.
+is reported before anything is built, and so is a misspelled option or one of
+the wrong type: ``delete`` must be ``true`` or ``false`` (YAML reads ``no``,
+``off``, and ``"false"`` as strings, and these are errors, not false), and
+every other option a string (so a branch named like a number is quoted:
+``branch: "2026"``).
 
 Built-in strategies:
 
@@ -90,7 +94,10 @@ Built-in strategies:
   lost: publishing stops with an error instead, and can be run again.
 - ``rsync`` --- mirrors the build directory to ``host:remote_path`` over SSH,
   deleting files on the server that are no longer in the build, so withdrawn
-  materials and deleted pages don't linger. Requires ``rsync`` to be installed.
+  materials and deleted pages don't linger (unless ``delete`` is ``false``).
+  ``remote_path`` is taken as it is, spaces and all; a leading ``~`` or
+  ``~user`` is the home directory on the server. Requires ``rsync`` to be
+  installed.
 
 To see what publishing would change without publishing, use ``automata
 publish --dry-run``: it builds the site and lists, for each target, the files

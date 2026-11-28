@@ -21,7 +21,7 @@ from automata import Automata
 from automata._serve import LiveReload, Rebuilder, make_server, snapshot
 from automata.cli import app
 from automata.exceptions import Error
-from automata.publish import Change, _git, _rsync
+from automata.publish import Change, _git
 
 runner = CliRunner()
 
@@ -113,37 +113,6 @@ def _request(build: Path, base_path: str, method: str, path: str):
     finally:
         server.shutdown()
         server.server_close()
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: rsync treats string 'no'/'off'/'false'/'False' delete as true",
-)
-@pytest.mark.parametrize(
-    "written",
-    ["no", "off", '"false"', '"${ vars.keep_old }"'],
-    ids=["yaml11-no", "yaml11-off", "quoted-false", "from-vars"],
-)
-def test_rsync_delete_written_as_false_does_not_delete(tmp_path, written):
-    # given: a project whose rsync target says not to delete, in a way that
-    # reaches the strategy as a string
-    project = _write_project(
-        tmp_path,
-        "vars:\n  keep_old: false\n"
-        "publish:\n  server:\n    strategy: rsync\n"
-        f"    config: {{host: h, remote_path: /srv, delete: {written}}}\n",
-    )
-    config = Automata(project).config.publish["server"]["config"]
-    run = _Recorder()
-
-    # when: it is published (or refused)
-    try:
-        _rsync.publish(project / "_build", config, project, run=run)
-    except Error:
-        return  # refusing a delete that isn't a bool is fine too
-
-    # then: rsync isn't told to delete
-    assert "--delete" not in run.commands[0]
 
 
 @pytest.mark.integration
@@ -239,34 +208,6 @@ def test_a_page_saved_during_a_build_is_rebuilt(tmp_path):
     # then: the saved page is rebuilt
     assert rebuilt
     assert "Version two" in (project / "_build" / "index.html").read_text()
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: a failing rsync dry run drops rsync's captured stderr"
-)
-def test_a_failing_rsync_dry_run_says_why(tmp_path):
-    # given: rsync fails, as it does when ssh rejects the key; in a dry run
-    # its output is captured
-    def run(cmd, **kwargs):
-        raise subprocess.CalledProcessError(
-            255,
-            cmd,
-            output="",
-            stderr="deploy@example.edu: Permission denied (publickey).\n",
-        )
-
-    # when
-    with pytest.raises(Error) as excinfo:
-        _rsync.publish(
-            tmp_path / "build",
-            {"host": "example.edu", "user": "deploy", "remote_path": "/srv/www"},
-            tmp_path,
-            run=run,
-            dry_run=True,
-        )
-
-    # then: the error carries the reason, since nothing printed it
-    assert "Permission denied (publickey)" in str(excinfo.value)
 
 
 @pytest.mark.xfail(
@@ -453,54 +394,6 @@ def test_archive_refuses_an_unwritable_path_before_building(tmp_path, target):
     with pytest.raises(Error):
         Automata(project).archive(tmp_path / target)
     assert not (project / "recipe-ran").exists()
-
-
-@pytest.mark.integration
-@pytest.mark.xfail(
-    strict=True, reason="bug: a numeric git branch or message is a raw TypeError"
-)
-@pytest.mark.parametrize(
-    "options",
-    [{"branch": 2026}, {"branch": "site", "message": 2026}],
-    ids=["branch", "message"],
-)
-def test_git_options_that_yaml_reads_as_numbers_work(tmp_path, monkeypatch, options):
-    # given: a branch or message YAML reads as a number
-    _git_global_config(monkeypatch, tmp_path)
-    remote = _bare_repo(tmp_path / "remote.git")
-    build = tmp_path / "build"
-    build.mkdir()
-    (build / "index.html").write_text("hi")
-
-    # when: it is published (or refused, with an Error)
-    try:
-        _git.publish(build, {"url": str(remote), **options}, tmp_path)
-    except Error:
-        return
-
-    # then: the branch is published to
-    assert _branch_files(remote, str(options["branch"])) == ["index.html"]
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: rsync dry run strips leading spaces from file names"
-)
-def test_an_rsync_dry_run_keeps_leading_spaces_in_names(tmp_path):
-    # given: rsync's itemized output (as macOS's openrsync prints it) for a
-    # new file named " lead.txt"
-    run = _Recorder(stdout="<f+++++++  lead.txt\n<f+++++++ index.html\n")
-
-    # when
-    changes = _rsync.publish(
-        tmp_path / "build",
-        {"host": "h", "remote_path": "/srv"},
-        tmp_path,
-        run=run,
-        dry_run=True,
-    )
-
-    # then
-    assert changes == [Change("added", " lead.txt"), Change("added", "index.html")]
 
 
 @pytest.mark.integration
