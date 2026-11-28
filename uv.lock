@@ -43,7 +43,7 @@ requires-dist = [
     { name = "mistune" },
     { name = "rich", specifier = ">=14.2.0" },
     { name = "ruamel-yaml" },
-    { name = "smartconfig", git = "https://github.com/eldridgejm/smartconfig.git?rev=0.8.0" },
+    { name = "smartconfig", git = "https://github.com/eldridgejm/smartconfig.git?rev=0.8.1" },
     { name = "typer" },
 ]
 
@@ -702,8 +702,8 @@ wheels = [
 
 [[package]]
 name = "smartconfig"
-version = "0.8.0"
-source = { git = "https://github.com/eldridgejm/smartconfig.git?rev=0.8.0#a13c4fc1c3ae9cf121059ae103794598a95b06b7" }
+version = "0.8.1"
+source = { git = "https://github.com/eldridgejm/smartconfig.git?rev=0.8.1#9ef756c5bde2cddc114793bfb5928370f0606d1a" }
 dependencies = [
     { name = "jinja2" },
 ]
