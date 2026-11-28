@@ -560,8 +560,9 @@ class Automata:
             patterns (e.g. ``"due"``), and no events. If None, all configured
             keys and events are shown.
         start, end : datetime.date | None
-            Show only dates on or after *start* and on or before *end*. By
-            default, *start* is the first day of the current week.
+            Show only dates on or after *start* and on or before *end*. Unless
+            *all_weeks* or *end* is given, *start* is the first day of the
+            current week.
         week_start : str
             The day weeks start on: ``"sunday"`` (the default) or ``"monday"``.
         all_weeks : bool

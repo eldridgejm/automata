@@ -381,3 +381,22 @@ def test_the_schedule_no_longer_configures_its_first_week(tmp_path, key):
         Automata(project).build(current_time=datetime.datetime(2025, 1, 8))
 
     assert key.split(":")[0] in str(excinfo.value)
+
+
+def test_a_first_week_starting_midweek_numbers_the_calendar_week_containing_it(
+    tmp_path,
+):
+    # the course's first week starts Thursday Jan 9; the calendar's week of
+    # Sunday Jan 5 contains it, so it is week 1
+    course = _COURSE.replace(
+        "first_week_start: 2025-01-06", "first_week_start: 2025-01-09"
+    )
+    project = _calendar_project(tmp_path, course)
+
+    calendar = Automata(project).calendar(all_weeks=True)
+
+    assert [(w.start, w.number) for w in calendar.weeks] == [
+        (datetime.date(2024, 12, 29), None),
+        (datetime.date(2025, 1, 5), 1),
+        (datetime.date(2025, 1, 12), 2),
+    ]

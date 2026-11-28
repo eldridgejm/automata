@@ -1064,13 +1064,17 @@ def calendar(
         typer.echo(f"Wrote {pdf_path} ({_plural(pages, 'page')})")
     if ics_path is not None:
         ics_path.write_text(result.to_ics(), newline="")
-        events = sum(len(d.entries) for w in result.weeks for d in w.days)
+        # (an event over several days is on each, but is one event)
+        events = len({e.uid for w in result.weeks for d in w.days for e in d.entries})
         typer.echo(f"Wrote {ics_path} ({_plural(events, 'event')})")
     if html_path is None and pdf_path is None and ics_path is None:
         if not result.weeks:
             typer.echo(
                 _nothing_to_show(
-                    result, categories, key, from_this_week=not all_weeks and not start
+                    result,
+                    categories,
+                    key,
+                    from_this_week=not all_weeks and not start and not end,
                 )
             )
         else:

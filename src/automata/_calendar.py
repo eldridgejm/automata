@@ -49,6 +49,7 @@ from typing import Any
 import smartconfig.exceptions
 
 from .config import course_week_number
+from .constants import DEFAULT_COLLECTION
 from .exceptions import Error
 from .materials import Universe
 from .util.resolution import (
@@ -325,6 +326,10 @@ class Calendar:
     end: datetime.date | None = None
     # the time zone of its (naive) times, for iCalendar; None, the machine's
     timezone: datetime.tzinfo | None = None
+    # the right-hand side of its entries' iCalendar UIDs, which identifies the
+    # course and term (e.g. "dsc-40b-fall-2026.automata"), as UIDs must be
+    # globally unique
+    uid_domain: str = "automata"
 
     @property
     def today(self) -> datetime.date | None:
@@ -469,7 +474,8 @@ def make_calendar(
         (e.g. ``"due"``), and no events. If None, all configured keys are shown.
     start, end : datetime.date | None
         Show only entries on or after *start* and on or before *end*. Unless
-        *all_weeks*, *start* is by default the first day of the current week.
+        *all_weeks* or *end* is given, *start* is by default the first day of
+        the current week.
     all_weeks : bool
         Show every week, not just the current one and later ones (when no
         *start* is given).
@@ -487,7 +493,8 @@ def make_calendar(
     ------
     automata.exceptions.Error
         If the configuration is missing or invalid, names a collection that
-        doesn't exist or a key no publication has, or a value isn't a date.
+        doesn't exist or a key no publication has, a value isn't a date, or
+        *end* is before *start*.
 
     """
     if week_start not in WEEK_STARTS:
@@ -507,16 +514,22 @@ def make_calendar(
         collections_config = config["collections"]
         events_config = config["events"]
 
-        existing = sorted(
-            name
-            for name, collection in materials.collections.items()
-            if collection.publications
-        )
         for name in collections_config:
             if name not in materials.collections:
+                # (the default collection, of publications in no collection,
+                # is there even when it is empty)
+                existing = sorted(
+                    key
+                    for key, collection in materials.collections.items()
+                    if key != DEFAULT_COLLECTION or collection.publications
+                )
                 raise ConfigError(
-                    f'There is no collection "{name}". The collections are: '
-                    f"{', '.join(existing)}.",
+                    f'There is no collection "{name}". '
+                    + (
+                        f"The collections are: {', '.join(existing)}."
+                        if existing
+                        else "There are no collections."
+                    ),
                     ("collections", name),
                 )
         for name in categories or ():
@@ -541,8 +554,10 @@ def make_calendar(
             for name in all_categories
         }
 
+        if start is not None and end is not None and end < start:
+            raise Error(f"The calendar's end ({end}) is before its start ({start}).")
         current_time = local_time(current_time)
-        if start is None and not all_weeks:
+        if start is None and end is None and not all_weeks:
             # by default, from the current week on
             start = _week_of(current_time.date(), WEEK_STARTS[week_start])
         variables = {"vars": vars or {}, "course": course or {}}
@@ -592,18 +607,21 @@ def make_calendar(
             key=lambda e: (e.when.date(), not e.all_day, instant(e.when), e.label)
         )
 
-        shown = sorted(categories) if categories is not None else all_categories
+        shown = sorted(set(categories)) if categories is not None else all_categories
+        if keys is not None:
+            # keys filter metadata dates, so no event is shown
+            shown = [name for name in shown if name in collections_config]
         weeks = _weeks(entries, start, end, WEEK_STARTS[week_start])
-        title = "Calendar"
+        title, uid_domain = "Calendar", "automata"
         if course:
             title = f"{course['name']}, {course['term']}"
+            uid_domain = f"{_slug(course['name'])}-{_slug(course['term'])}.automata"
+            # the week containing the course's first day is its first week (the
+            # course's weeks and the calendar's may start on different days)
+            first_week = _week_of(course["first_week_start"], WEEK_STARTS[week_start])
             for week in weeks:
-                # the course week containing the middle of this week (the two may
-                # start on different days)
                 week.number = course_week_number(
-                    course["first_week_start"],
-                    course["first_week_number"],
-                    week.start + datetime.timedelta(days=3),
+                    first_week, course["first_week_number"], week.start
                 )
         return Calendar(
             current_time=current_time,
@@ -616,6 +634,7 @@ def make_calendar(
             start=start,
             end=end,
             timezone=current_timezone(),
+            uid_domain=uid_domain,
         )
 
 
@@ -726,6 +745,12 @@ def _event_entry(
         position=position,
         end=last,
     )
+
+
+def _slug(text: str) -> str:
+    """*text* in lowercase, with each run of other characters than letters and
+    digits a hyphen, e.g. "dsc-40b" for "DSC 40B"."""
+    return "-".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
 
 
 def _week_of(day: datetime.date, first_weekday: int) -> datetime.date:
@@ -1233,7 +1258,7 @@ def _ics(calendar: Calendar) -> str:
             "BEGIN:VEVENT",
             # the same for the same date, so that calendar apps
             # update events rather than duplicating them
-            f"UID:{entry.uid}@automata",
+            f"UID:{entry.uid}@{calendar.uid_domain}",
             f"DTSTAMP:{stamp}",
             *when,
             f"SUMMARY:{_ics_text(entry.label)}",
