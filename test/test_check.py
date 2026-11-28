@@ -155,3 +155,31 @@ def test_a_problem_as_a_dict_is_json_ready():
         "area": "pages",
         "message": "a.md:1: oops",
     }
+
+
+def test_a_schedule_event_outside_the_weeks_is_a_problem(tmp_path):
+    # given a schedule of two weeks from Jan 6, and a final in the third
+    project = _write_project(
+        tmp_path / "project",
+        website_extra=(
+            "  elements:\n"
+            "    schedule:\n"
+            "      week_topics: [One, Two]\n"
+            "      primary_activity_collections: []\n"
+            "      secondary_activity_collections: []\n"
+            "      events:\n"
+            "        - {name: Midterm, date: 2025-01-14}\n"
+            "        - {name: Final, date: 2025-01-21}\n"
+        ),
+    )
+
+    # when the project is checked
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    # then the final is a problem, located in automata.yaml
+    assert _messages(problems, "configuration") == [
+        f"{project / 'automata.yaml'}:20: website.elements.schedule.events.1: The "
+        'schedule\'s event "Final" (2025-01-21) is in none of its weeks (2025-01-06 '
+        "to 2025-01-19), so it is not shown. Add a week to week_topics, or move the "
+        "event."
+    ]

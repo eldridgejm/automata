@@ -1237,3 +1237,69 @@ def test_for_each_link_errors_give_its_keypath(schedule_element):
         "for_each_link.text"
     )
     assert excinfo.value.reason.endswith('(for publication "01")')
+
+
+# what lands in no week ================================================================
+
+
+def test_an_event_outside_the_weeks_is_warned_about(schedule_element, caplog):
+    # given three weeks from Jan 8, 2024, and a final exam the week after them
+    config = _weekly_config(
+        events=[{"name": "Final", "date": datetime.date(2024, 1, 31)}]
+    )
+
+    # when the schedule is made
+    tvars = _template_vars(schedule_element, config)
+
+    # then the final is in no week, so not shown, and the build says so
+    assert [e.name for e in tvars["events"][None]] == ["Final"]
+    assert caplog.messages == [
+        'The schedule\'s event "Final" (2024-01-31) is in none of its weeks '
+        "(2024-01-08 to 2024-01-28), so it is not shown. Add a week to "
+        "week_topics, or move the event."
+    ]
+
+
+def test_a_shown_activity_outside_the_weeks_is_warned_about(schedule_element, caplog):
+    # given a lecture after the three weeks, once it is shown
+    schedule_element.context.materials = _lectures(
+        lecture01={"number": 1, "date": datetime.date(2024, 2, 20)}
+    )
+    schedule_element.context.current_time = datetime.datetime(2024, 2, 25, 12)
+    config = _lectures_config(
+        {
+            "start_displaying_on": "${ publication.metadata.date }",
+            "title": "Lecture 1",
+            "resources": [],
+        }
+    )
+
+    # when the schedule is made
+    _template_vars(schedule_element, config)
+
+    # then the build says it is not shown
+    assert caplog.messages == [
+        'The schedule\'s activity "Lecture 1" is in none of its weeks '
+        "(2024-01-08 to 2024-01-28), so it is not shown. Add a week to "
+        "week_topics, or change its dates."
+    ]
+
+
+def test_an_activity_not_shown_yet_is_not_warned_about(schedule_element, caplog):
+    # given a lecture after the three weeks, before it is shown
+    schedule_element.context.materials = _lectures(
+        lecture01={"number": 1, "date": datetime.date(2024, 2, 20)}
+    )
+    config = _lectures_config(
+        {
+            "start_displaying_on": "${ publication.metadata.date }",
+            "title": "Lecture 1",
+            "resources": [],
+        }
+    )
+
+    # when the schedule is made on Jan 15
+    _template_vars(schedule_element, config)
+
+    # then there is nothing to say
+    assert caplog.messages == []
