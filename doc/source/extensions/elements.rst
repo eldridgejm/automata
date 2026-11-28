@@ -91,7 +91,16 @@ schema with ``template_field(inner, parameters=())`` from
 ``automata.website``. Its value must be written with ``!template``; without it,
 reading ``automata.yaml`` fails with an error saying to add it. Every other
 field is plain: it is read when ``automata.yaml`` is read, and a ``!template``
-on it is an error.
+on it is an error. In a configuration passed in a page, a template field is
+written ``{"__template__": "..."}`` instead (for the ``deadlines`` element
+below):
+
+.. code-block:: markdown
+
+    ${ elements.deadlines({
+        "collection": "homeworks",
+        "label": {"__template__": "HW ${ publication.metadata.number }"}
+    }) }
 
 ``inner`` is the schema of the filled-in value (``{"type": "string"}``,
 ``{"type": "date"}``, ...). ``parameters`` are the names the template is given
@@ -233,14 +242,19 @@ Element context
 ---------------
 
 All elements receive a Jinja2 environment and a ``RenderContext`` on
-construction. This gives access to:
+construction, once for each page, so the context is the page's. This gives
+access to:
 
 - ``self.context.materials`` --- the materials universe
 - ``self.context.vars`` --- the ``vars`` section of ``automata.yaml``
 - ``self.context.course`` --- the ``course`` section of ``automata.yaml``
 - ``self.context.url_for`` --- URL generation
 - ``self.context.current_time`` --- the current datetime
-- ``self.context.base_path`` --- the site's base URL path
+- ``self.context.base_path`` --- the site's base URL path, as the page sees it
+- ``self.context.frontmatter`` --- the page's frontmatter (e.g.,
+  ``self.context.frontmatter.vars``)
+- ``self.context.elements`` --- the other elements, bound to the page (e.g.,
+  ``self.context.elements["button"]({"label": ..., "url": ...})``)
 - ``self.context.theme`` --- the theme ``Extension`` (e.g.,
   ``self.context.theme.config``)
 - ``self.context.extensions`` --- all loaded extensions, keyed by name
@@ -260,4 +274,14 @@ lists among its elements (for example, ``elements={"listing": Listing,
   renders a week-by-week course schedule.
 
 The default theme lists both, and also provides ``button``, ``date_pill``, and
-``people`` elements.
+``people`` elements (see :doc:`../guide/website` and :doc:`../guide/schedule`
+for their configuration).
+
+The classes compute what to show; the HTML comes from templates that the theme
+provides: ``elements/listing.html`` and ``elements/schedule.html``. A theme
+that lists one of these classes but lacks its template fails when a page uses
+the element. The default theme's templates (in
+``src/automata/builtin/themes/default/templates/elements/``) are a starting
+point; its ``schedule.html`` also includes ``elements/schedule-events.html``,
+``elements/schedule-announcements.html`` and ``parts/title.html``, and uses
+the ``button`` and ``date_pill`` elements.

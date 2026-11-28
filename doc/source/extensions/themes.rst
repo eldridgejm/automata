@@ -28,10 +28,11 @@ The simplest way to create a theme is as a directory:
         templates/
             page.html        # required: the default page template
             base.html        # optional: base template for inheritance
-        static/
-            style.css        # optional: static files copied to output
+        static/              # optional: files copied into the site
+            static/
+                style.css    # becomes static/style.css in the site
         hooks/
-            on_render_post # optional: shell script hooks
+            on_render_post   # optional: shell script hooks
         schema.json          # optional: config validation schema
 
 Point ``website.theme`` at the directory with a path containing a slash:
@@ -43,7 +44,12 @@ Point ``website.theme`` at the directory with a path containing a slash:
 
 When loaded, this directory is converted into an ``Extension`` named after the
 directory (here, ``my-theme``), whose ``templates`` and ``static_files`` are
-the files in ``templates/`` and ``static/``.
+the files in ``templates/`` and ``static/``. A template's name is its path in
+``templates/`` (``parts/sidebar.html``). A static file's path in the site is
+its path in ``static/``, so ``static/style.css`` would be the site's
+``style.css``; putting the theme's files in a ``static/static/`` directory, as
+the default theme does, keeps them in the site's ``static/`` directory, apart
+from the course's pages.
 
 A directory theme of plain files cannot provide elements or Python hooks. For
 those, add an ``extension.py`` to the directory (see
@@ -70,13 +76,16 @@ attribute early: ``<img src="${ person.photo | e }" alt="${ person.name | e }">`
 The default theme does this for every value from the configuration that it
 puts in an attribute.
 
-The ``page.html`` template is required. It receives:
+The ``page.html`` template is required: it is the template of a page whose
+frontmatter names none. A page whose frontmatter has ``template: cards.html``
+is wrapped in ``cards.html`` instead, which is then an error if no extension
+provides it. Every page template receives:
 
 - ``content`` --- the rendered page content (HTML)
-- ``base_url_path`` --- the site's base URL path
-- All fields from the render context (``vars``, ``materials``, ``elements``,
-  ``url_for``, ``current_time``, ``base_path``, ``frontmatter``, ``theme``,
-  ``extensions``)
+- ``base_url_path`` --- the page's base path, ending in ``/``
+- All fields from the render context (``vars``, ``course``, ``materials``,
+  ``elements``, ``url_for``, ``current_time``, ``base_path``,
+  ``frontmatter``, ``theme``, ``extensions``)
 
 Minimal ``page.html``:
 
@@ -234,11 +243,23 @@ Distributing a theme as a package
        def make_extension(config):
            return extension_from_directory("my-theme", files(__name__), config=config)
 
-   Here ``schema.json`` in the package directory validates the config; the
-   module does not need to export ``schema``.
+   Here ``extension_from_directory`` validates the config against
+   ``schema.json`` in the package directory, so the theme's
+   ``Extension.config`` (``theme.config`` in templates) is validated, with
+   its defaults. ``make_extension`` itself is given the config as written,
+   though, unless the module also exports the schema, so code in it that reads
+   ``config`` (a hook closing over it, say) should export it, as the default
+   theme does:
+
+   .. code-block:: python
+
+       import json
+
+       schema = json.loads((files(__name__) / "schema.json").read_text())
 
 4. To use the built-in elements, import their classes and list them among the
-   theme's elements:
+   theme's elements, and provide their templates (``elements/listing.html``,
+   ``elements/schedule.html``; see :doc:`elements`):
 
    .. code-block:: python
 
@@ -260,7 +281,8 @@ Distributing a theme as a package
          theme:
            use: my-theme
            config:
-             short_title: "My Course"
+             short_title: "DSC 80"
+             long_title: "The Practice and Application of Data Science"
 
 
 The default theme
@@ -272,10 +294,10 @@ The built-in ``default`` theme provides:
 - Dark mode toggle
 - Mobile-friendly navigation
 - Built-in elements: ``schedule``, ``listing``, ``people``, ``date_pill``,
-  ``button``
+  ``button`` (see :doc:`../guide/website` and :doc:`../guide/schedule`)
 - Automatic Tailwind CSS rebuild (requires Node.js)
 
-Configuration:
+Configuration, all of it optional:
 
 .. code-block:: yaml
 
@@ -293,6 +315,25 @@ Configuration:
           rebuild_tailwind: true  # default; set false to skip
           math: false             # default; true loads MathJax
           highlight_code: false   # default; true highlights code blocks
+
+``short_title`` (the browser tab's and the mobile header's title) and
+``long_title`` (shown after it above each page) default to ``course.name`` and
+``course.title``. ``navigation`` is the sidebar's links (none by default):
+each ``url`` goes through ``url_for``, so it can be a path in the site or a
+URL outside it, and each ``text`` is HTML, so it can have an icon, as in
+``<i data-lucide="home" class="mr-2 text-slate-400"></i> Home``.
+
+``rebuild_tailwind`` rebuilds the theme's CSS after each build, so that the
+Tailwind classes used in pages are styled. The first build installs Tailwind
+with npm (into ``~/.cache/automata/tailwind/``); without npm, or if the rebuild
+fails, the theme's pre-built CSS is used, with a warning.
+
+The theme has two page templates: ``page.html``, the default, which shows the
+page as an article, and ``cards.html``, for a page of cards such as the
+schedule (choose it with ``template: cards.html`` in a page's frontmatter).
+To add to every page's ``<head>`` (a favicon, analytics), override the empty
+``parts/head-custom.html`` with an extension's template of that name (see
+:doc:`overview`).
 
 ``math: true`` loads `MathJax <https://www.mathjax.org>`_ 4, which typesets
 math between ``\(`` and ``\)`` inline, and between ``\[`` and ``\]`` or ``$$``
