@@ -23,6 +23,7 @@ Tests are in the ``test/`` directory, mostly one file per module or feature:
     ├── test_messages.py           # Error messages, end to end, with file and line
     ├── test_examples.py           # The example projects in examples/
     ├── test_integration.py        # End-to-end integration tests
+    ├── test_wheel.py              # What the wheel contains (the package, its data, the docs)
     │
     ├── test_materials/            # Materials pipeline tests
     │   ├── test_build.py

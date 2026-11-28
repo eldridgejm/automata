@@ -82,3 +82,12 @@ don't bend automata around smartconfig:
 - Don't edit smartconfig from here. It is its own repo, released by tag, and
   automata picks up a new release by changing the pin and running `uv lock
   --upgrade-package smartconfig`.
+
+## Documentation
+
+- The documentation is Sphinx, in `doc/source/`. `cd doc && uv run make html`
+  must build with no warnings.
+- `pyproject.toml` ships `doc/source/**/*.rst` in the wheel at
+  `automata/docs/` (not `conf.py`, `_static/` or `images/`), so that agents
+  reading the installed package find the docs next to the code.
+  `test/test_wheel.py` checks this.

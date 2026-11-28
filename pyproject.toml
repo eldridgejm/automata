@@ -40,8 +40,17 @@ dev = [
 [tool.hatch.metadata]
 allow-direct-references = true
 
+# Ship the documentation's .rst pages inside the package, at automata/docs/
+# (keeping their subdirectories: guide/, reference/, ...), so that tools (and
+# AI agents) reading the installed package can find them. `sources` rewrites
+# src/ to the wheel's root and doc/source/ to automata/docs/; the exclude
+# patterns drop every file in doc/source but the .rst pages (conf.py,
+# _static/, images/). force-include can't be used here: hatchling doesn't
+# apply exclude patterns to force-included paths.
 [tool.hatch.build.targets.wheel]
-packages = ["src/automata"]
+only-include = ["src/automata", "doc/source"]
+exclude = ["/doc/source/**/*", "!/doc/source/**/*.rst"]
+sources = { "src" = "", "doc/source" = "automata/docs" }
 
 [project.entry-points."automata.themes"]
 default = "automata.builtin.themes.default"
