@@ -189,7 +189,9 @@ A path may also be written with ``./`` (``./_previous``). A symlinked
 directory is matched by its own path in the project, not by where it points.
 
 Directories whose names start with a dot (such as ``.git``) and the build
-directory are always skipped, without being listed.
+directory are always skipped, without being listed. ``automata serve`` also
+never watches directories named ``venv``, ``node_modules`` or
+``__pycache__``, wherever they are.
 
 
 ``build``

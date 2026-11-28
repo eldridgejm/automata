@@ -774,8 +774,9 @@ class Automata:
         automata.exceptions.Error
             If *path* is a directory that isn't empty and has no
             ``materials.json``, is or contains the project directory, or is a
-            file but not a ``.zip``. This is checked before anything is built,
-            and nothing is changed.
+            file but not a ``.zip``; if it is a ``.zip`` that is a directory;
+            or if it runs through a file (``notes.txt/out.zip``). This is
+            checked before anything is built, and nothing is changed.
 
         """
         if path is None:
@@ -783,7 +784,14 @@ class Automata:
             name = f"{course.name} {course.term} materials".lower()
             path = self.path / (re.sub(r"[^a-z0-9]+", "-", name).strip("-") + ".zip")
         as_zip = path.suffix.lower() == ".zip"
-        if not as_zip:
+        _check_archive_parent(path)
+        if as_zip:
+            if path.is_dir():
+                raise Error(
+                    f'Refusing to archive to "{path}": it is a directory. Archive '
+                    "to a new .zip, or to a directory by a name without .zip."
+                )
+        else:
             _check_archive_directory(path, self.path)
 
         built = self.build_materials(
@@ -981,6 +989,18 @@ def _holds_materials(directory: Path, exported: Path) -> bool:
         for name in (constants.COLLECTION_FILE, constants.PUBLICATION_FILE)
         for path in directory.rglob(name)
     )
+
+
+def _check_archive_parent(path: Path) -> None:
+    """Raise unless *path* could be created: the nearest of its ancestors that
+    exists is a directory (not a file, which no path can run through)."""
+    ancestor = path.parent
+    while not ancestor.exists() and ancestor != ancestor.parent:
+        ancestor = ancestor.parent
+    if not ancestor.is_dir():
+        raise Error(
+            f'Refusing to archive to "{path}": "{ancestor}" is a file, not a directory.'
+        )
 
 
 def _check_archive_directory(path: Path, project_directory: Path) -> None:

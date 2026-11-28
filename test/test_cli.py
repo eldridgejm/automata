@@ -223,6 +223,14 @@ def test_the_commands_that_build_take_jobs(project, command):
     assert "--jobs" in result.output
 
 
+@pytest.mark.parametrize("port", ["70000", "-1"])
+def test_serve_with_an_impossible_port_is_a_usage_error(project, port):
+    result = runner.invoke(app, ["serve", "--no-open", f"--port={port}"])
+
+    assert result.exit_code == 2
+    assert "--port" in result.output
+
+
 def test_verbose_build_says_which_artifacts_were_skipped(project):
     _recipes_project(project)
 
