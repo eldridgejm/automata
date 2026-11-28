@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+import automata
 from automata import Automata
 from automata.cli import app_for_directory
 from automata.exceptions import Error
@@ -364,3 +365,17 @@ def test_publications_are_in_the_order_of_their_keys_as_text(course):
     homeworks = Automata(course).discover().collections["homeworks"].publications
 
     assert list(homeworks) == ["01", "02", "10", "9"]
+
+
+# pointers to the cheat sheet ==========================================================
+
+
+def test_the_package_docstring_says_where_the_cheatsheet_is():
+    assert automata.__doc__ is not None
+    assert "docs/agent_cheatsheet.rst" in automata.__doc__
+    assert "doc/source/" in automata.__doc__
+
+
+def test_the_readme_and_the_index_point_to_the_cheatsheet():
+    assert "agent_cheatsheet" in (ROOT / "README.md").read_text()
+    assert ":doc:`agent_cheatsheet`" in (ROOT / "doc/source/index.rst").read_text()

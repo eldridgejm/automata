@@ -64,6 +64,11 @@ Where to start
 --------------
 
 - New to automata? Start with the :doc:`guide/quickstart`.
+- Working with an AI agent? The :doc:`agent_cheatsheet` is written for agents:
+  it summarizes, on one page, everything a course's files can say, and the
+  commands to run. Pointing an agent at it is a quick way to start. It is
+  installed with the package, and ends with a snippet to paste into a course's
+  ``AGENTS.md`` or ``CLAUDE.md``.
 - Want the big picture? Read :doc:`guide/concepts`.
 - Looking something up? See the :doc:`reference/index`.
 

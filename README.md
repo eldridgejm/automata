@@ -26,4 +26,8 @@ make coverage   # Run pytest with coverage report
 
 ## Usage
 
-See the documentation in `doc/` for detailed usage instructions.
+See the documentation in `doc/` for detailed usage instructions. The
+[agent cheat sheet](doc/source/agent_cheatsheet.rst) summarizes, on one page,
+everything a course's configuration, materials and pages can say, and the
+commands to run; it is also installed with the package, at
+`automata/docs/agent_cheatsheet.rst`, for AI agents working on a course.
