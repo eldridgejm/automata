@@ -41,10 +41,16 @@ Some files are not published:
   it is not followed again).
 
 Two files can't become the same file in the built site, and names that
-differ only in case count as the same, since they are on a case-insensitive
-filesystem such as macOS's: ``Notes.md`` and ``notes.html`` are an error. So is
-a file that would become a file the exported materials are written to, such as
-``content/materials/hw/hw01/hw.pdf``.
+differ only in case count as the same, since they are the same file on a
+case-insensitive filesystem such as macOS's: ``Notes.md`` and ``notes.html``
+are an error. So is a file that would become a file the exported materials are
+written to, such as ``content/materials/hw/hw01/hw.pdf``.
+
+Materials can't be in the content directory, since everything in it is copied
+into the site: a ``collection.yaml`` or ``publication.yaml`` under it is an
+error (``automata check`` reports it too). Keep the materials elsewhere in the
+project; their artifacts are copied into the site's ``materials/`` directory
+(``website.materials_directory_name``) when they are released.
 
 
 Template syntax
@@ -56,8 +62,7 @@ Pages use Jinja2 syntax with custom delimiters:
 - ``{% ... %}`` for control flow (if, for, etc.)
 
 Nothing else is special. In particular, pages have no Jinja comments: ``{#``
-and ``#}`` are kept as written, so a MathJax macro's ``{#1}`` or a heading id
-``{#intro}`` is safe.
+and ``#}`` are kept as written, so a MathJax macro's ``{#1}`` is safe.
 
 Because ``${`` starts an expression, displayed math that begins with a brace,
 ``$${x}$$``, is read as one. Write it between ``\[`` and ``\]`` instead (in
@@ -87,14 +92,23 @@ Available variables in pages:
      - Description
    * - ``vars``
      - The ``vars`` dictionary from ``automata.yaml``.
+   * - ``course``
+     - The ``course`` section of ``automata.yaml`` (``course.name``,
+       ``course.title``, ``course.term``, ``course.first_week_start``, ...).
    * - ``materials``
      - The materials universe (collections, publications, artifacts).
    * - ``elements``
-     - Theme-provided callable elements (e.g., ``elements.schedule(...)``).
+     - The elements of the theme and extensions (e.g.,
+       ``elements.schedule()``; see `Using elements`_).
    * - ``url_for(path)``
-     - Generates a URL respecting the site's ``base_path``.
+     - Generates a URL respecting the site's ``base_path`` (see
+       `The url_for function`_).
+   * - ``base_path``
+     - The site's base path, as the page sees it: with a relative
+       ``base_path`` (``"."``), it is relative to the page (``..`` in a
+       page one directory down).
    * - ``current_time``
-     - The current datetime (or the overridden time).
+     - The current datetime (or the time given with ``--current-time``).
    * - ``theme``
      - The theme extension. Its config is ``theme.config``.
    * - ``extensions``
@@ -107,7 +121,7 @@ Example page:
 
 .. code-block:: markdown
 
-    # ${ vars.course_name }
+    # ${ course.name }
 
     Welcome to the course website.
 
@@ -116,6 +130,37 @@ Example page:
     {% for name, collection in materials.collections.items() %}
     - **${ name }**: ${ collection.publications | length } publications
     {% endfor %}
+
+
+Markdown
+--------
+
+A Markdown page is filled in first and then converted, so what its ``${ ... }``
+and ``{% ... %}`` produce is read as Markdown too. The conversion is
+`mistune <https://mistune.lepture.com>`_'s, with HTML passed through as it is,
+and three directives:
+
+- ``.. toc::`` --- a table of contents of the page's headings (which then get
+  ids, ``toc_1``, ``toc_2``, ...).
+- ``.. note::``, ``.. warning::``, and the other admonitions (``attention``,
+  ``caution``, ``danger``, ``error``, ``hint``, ``important``, ``tip``),
+  whose text after ``::`` is the title.
+- ``.. details:: Title`` --- a collapsible section; the title can use
+  Markdown (by default, it is "Click to expand").
+
+.. code-block:: markdown
+
+    .. warning:: Late submissions
+
+       Homeworks are due at 11:59 PM.
+
+    .. details:: **Solution**
+
+       The answer is 42.
+
+Tables (``| a | b |``) and strikethrough (``~~text~~``) are not converted;
+write a table in HTML. Headings have no ids unless the page has a
+``.. toc::``.
 
 
 Frontmatter
@@ -141,17 +186,21 @@ after a ``---``, are ignored):
 Frontmatter fields:
 
 - ``vars``: Page-specific variables, accessible via ``frontmatter.vars``.
-- ``template``: Which theme template to use. Defaults to ``page.html``.
+- ``template``: Which theme template to use. Defaults to ``page.html``. The
+  default theme also has ``cards.html``, for a page of cards such as the
+  schedule (see :doc:`../extensions/themes`).
 
-Inside the frontmatter, ``vars`` are the global variables from
-``automata.yaml``, as everywhere else, and the frontmatter refers to itself as
-``this``, as a publication does in ``publication.yaml``:
+Any other key is an error.
+
+Inside the frontmatter, ``vars`` and ``course`` are those of ``automata.yaml``,
+as everywhere else, and the frontmatter refers to itself as ``this``, as a
+publication does in ``publication.yaml``:
 
 .. code-block:: markdown
 
     ---
     vars:
-      title: "${ vars.course_name } Syllabus"
+      title: "${ course.name } Syllabus"
       heading: "${ this.vars.title } (updated weekly)"
     ---
 
@@ -161,10 +210,11 @@ Inside the frontmatter, ``vars`` are the global variables from
 Using elements
 --------------
 
-Extensions provide callable **elements** that generate HTML. The default theme
-includes:
+The theme and extensions provide callable **elements** that generate HTML. The
+default theme includes (see `The default theme's elements`_):
 
-- ``elements.schedule(config)`` --- renders a weekly course schedule.
+- ``elements.schedule(config)`` --- renders a weekly course schedule (see
+  :doc:`schedule`).
 - ``elements.listing(config)`` --- renders a table of publications.
 - ``elements.people(config)`` --- renders a staff directory.
 - ``elements.date_pill(config)`` --- renders a date-sensitive label.
@@ -175,7 +225,7 @@ Example:
 .. code-block:: markdown
 
     ---
-    template: page.html
+    template: cards.html
     ---
 
     ${ elements.schedule() }
@@ -207,6 +257,137 @@ An element's configuration comes from one of two places:
 Configuring an element that no extension provides (for example, a misspelled
 name) is an error.
 
+The configuration in ``automata.yaml`` is checked when the file is read, and a
+``${ ... }`` in it is filled in then. Some values are different each time they
+are used, such as a listing's ``cell_content``, which is different for each
+publication. These are *template fields*: in ``automata.yaml`` they are written
+with ``!template`` (see :ref:`interpolation`), and in a configuration passed in
+a page, where there is no ``!template``, as ``{"__template__": "..."}``:
+
+.. code-block:: markdown
+
+    ${ elements.listing({
+        "collection": "homeworks",
+        "columns": [
+            {
+                "heading": "Homework",
+                "cell_content": {"__template__": "HW ${ publication.metadata.number }"}
+            }
+        ]
+    }) }
+
+(The ``${ ... }`` inside the string is not filled in by the page, since it is
+part of a string in an expression; the listing fills it in for each
+publication.) Writing a template field without ``!template`` or
+``__template__``, or another value with it, is an error that says which to
+do.
+
+
+The default theme's elements
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+These are the elements of the default theme other than the schedule, which has
+a page of its own (:doc:`schedule`). Each example is its entry in
+``website.elements``; the same configuration can be passed in a page instead,
+with ``{"__template__": ...}`` in place of ``!template``.
+
+``listing``
+"""""""""""
+
+A table with a row for each publication of a collection, in the order of their
+keys (their directory names):
+
+.. code-block:: yaml
+
+    listing:
+      collection: homeworks
+      numbered: true
+      columns:
+        - heading: Homework
+          cell_content: !template "Homework ${ publication.metadata.number }: ${ publication.metadata.topic }"
+        - heading: Solution
+          cell_content: !template '<a href="${ publication.artifacts["solution.txt"].path }">Solution</a>'
+          requires:
+            artifacts: [solution.txt]
+            cell_content_if_missing: !template "Not yet released"
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - Description
+   * - ``collection``
+     - The collection's name. Required.
+   * - ``columns``
+     - The columns, each with a ``heading`` and a ``cell_content``, a
+       template field filled in for each publication (as ``publication``).
+       Required.
+   * - ``columns[].requires``
+     - Optional. What the publication must have for ``cell_content`` to be
+       used: ``artifacts`` (names of artifacts it has, so released ones),
+       ``metadata`` (keys it has), ``non_null_metadata`` (keys it has, not
+       ``null``). A publication without one of them gets
+       ``cell_content_if_missing``, a template field, instead. Without
+       ``cell_content_if_missing``, ``requires`` has no effect.
+   * - ``numbered``
+     - Whether the first column numbers the rows. Defaults to ``false``.
+
+``people``
+""""""""""
+
+The course staff, in groups, each with a heading:
+
+.. code-block:: yaml
+
+    people:
+      - group: instructors
+        members:
+          - name: Jane Doe
+            role: instructor
+            website: https://example.com/jane
+            photo: images/jane.jpg
+            about: I teach data science.
+      - group: TAs
+        members:
+          - name: John Roe
+
+Each group has a ``group`` (its heading) and ``members``. Each member has a
+``name``, and may have a ``role``, a ``website`` (which the name links to), a
+``photo`` and an ``about``, which is HTML. The first letters of a group and of
+a role are capitalized (``instructors`` is shown as "Instructors"). ``photo``
+is used as written, so a relative path is relative to the page.
+
+``date_pill``
+"""""""""""""
+
+A date and a text that depends on it: ``text_before`` until the end of
+``date``, highlighted on the day itself, and ``text_after`` once it has
+passed:
+
+.. code-block:: markdown
+
+    ${ elements.date_pill({
+        "date": "2026-10-19",
+        "text_before": "Midterm on October 19",
+        "text_after": "Midterm was on October 19"
+    }) }
+
+``date``, ``text_before`` and ``text_after`` are required. ``text_class``, the
+CSS classes of the text, defaults to ``"text-sm"``. Like everything that
+depends on the time, the text changes when the site is next built.
+
+``button``
+""""""""""
+
+A link styled as a button, with a ``label`` and a ``url`` (both required):
+
+.. code-block:: markdown
+
+    ${ elements.button({"label": "Join on Zoom", "url": "https://zoom.us/j/123"}) }
+
+The ``url`` is used as written; pass a path in the site through ``url_for``.
+
 
 The ``url_for`` function
 ------------------------
@@ -220,7 +401,10 @@ Use ``url_for`` to generate URLs that respect the site's ``base_path``:
 
 With the default ``base_path`` of ``"/"``, ``url_for('about.html')`` produces
 ``/about.html``. With ``base_path: "/course/"``, it produces
-``/course/about.html``.
+``/course/about.html``. With a relative ``base_path``, ``"."``, it produces a
+URL relative to the page: ``./about.html`` in ``index.md``, and
+``../about.html`` in ``notes/week1.md``, so the site works wherever it is
+served from, or opened as files.
 
 A URL with a scheme (``https://...``, ``mailto:...``, in any case) or a
 protocol-relative one (``//cdn.example.com/...``) is returned unchanged, so
@@ -248,4 +432,5 @@ interpreted:
 
 Keep the file's own extension before the suffix: ``notes.no_render`` becomes
 ``notes``, with no extension, which web servers usually send as a download
-rather than show. (A file named just ``.no_render`` is copied as it is.)
+rather than show. (A file named just ``.no_render`` is a hidden file, and so is
+not published.)
