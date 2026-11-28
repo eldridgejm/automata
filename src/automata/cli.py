@@ -1195,9 +1195,12 @@ def _builtin_command_names() -> set[str]:
 _COMMAND_NAME = re.compile(r"[a-z][a-z0-9-]*")
 
 
-def _extension_group(extension: Extension, project: Automata) -> typer.Typer:
+def _extension_group(
+    extension: Extension, project: Automata, announce: bool = False
+) -> typer.Typer:
     """The group of *extension*'s commands (``automata EXTENSION NAME``),
-    raising Error if a name is bad."""
+    raising Error if a name is bad. If *announce*, each command says which
+    project it uses when it runs."""
     if not _COMMAND_NAME.fullmatch(extension.name):
         raise Error(
             f'Extension "{extension.name}" adds commands, but its name can\'t be '
@@ -1221,14 +1224,19 @@ def _extension_group(extension: Extension, project: Automata) -> typer.Typer:
                 f"command names are lowercase letters, digits and hyphens, "
                 f"starting with a letter."
             )
-        _add_extension_command(group, name, command, project)
+        _add_extension_command(group, name, command, project, announce)
     return group
 
 
 def _add_extension_command(
-    group: typer.Typer, name: str, command: Callable, project: Automata
+    group: typer.Typer,
+    name: str,
+    command: Callable,
+    project: Automata,
+    announce: bool,
 ) -> None:
-    """Add an extension's command (a function) to *group*."""
+    """Add an extension's command (a function) to *group*. If *announce*, it
+    says which project it uses (on stderr) when it runs."""
     # a parameter named "project" is given the project, rather than being an
     # option
     signature = inspect.signature(command, eval_str=True)
@@ -1236,6 +1244,9 @@ def _add_extension_command(
 
     @functools.wraps(command)
     def run(*args: Any, **kwargs: Any) -> Any:
+        # as automata's own commands do (see _project)
+        if announce:
+            typer.echo(f"Using project at {project.path}", err=True)
         if takes_project:
             kwargs["project"] = project
         try:
@@ -1273,7 +1284,9 @@ def app_for_directory(directory: pathlib.Path) -> tuple[typer.Typer, Error | Non
         project = Automata(config_path.parent)
         extensions = all_extensions([project.theme, *project.extensions])
         groups = {
-            extension.name: _extension_group(extension, project)
+            extension.name: _extension_group(
+                extension, project, announce=config_path.parent != directory
+            )
             for extension in extensions.values()
             if extension.commands
         }

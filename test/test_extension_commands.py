@@ -353,3 +353,24 @@ def test_the_help_in_a_broken_project_lists_the_built_in_commands(
 
     assert _main("--help") == 0
     assert "build" in capsys.readouterr().out
+
+
+def test_an_extensions_command_from_a_subdirectory_says_which_project(
+    tmp_path, monkeypatch, capsys
+):
+    project = _project(tmp_path, {"counting": _COUNTING})
+    (project / "content" / "notes").mkdir()
+    monkeypatch.chdir(project / "content" / "notes")
+
+    assert _main("counting", "hello") == 0
+    assert f"Using project at {project}" in capsys.readouterr().err
+
+
+def test_an_extensions_command_in_the_project_directory_does_not_say_which(
+    tmp_path, monkeypatch, capsys
+):
+    project = _project(tmp_path, {"counting": _COUNTING})
+    monkeypatch.chdir(project)
+
+    assert _main("counting", "hello") == 0
+    assert "Using project" not in capsys.readouterr().err
