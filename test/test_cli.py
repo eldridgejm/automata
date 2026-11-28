@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime
+import re
 from textwrap import dedent
 
 import pytest
@@ -796,6 +797,25 @@ def test_current_time_accepts_days_relative_to_now(project):
 
     expected = (datetime.datetime.now() + datetime.timedelta(days=5)).date()
     assert f"Running as if it is currently {expected}" in result.output
+
+
+def test_relative_current_time_is_to_the_second():
+    import datetime
+
+    from automata.cli import _parse_current_time
+
+    now = datetime.datetime(2026, 10, 31, 10, 25, 59, 327931)
+
+    assert _parse_current_time("+5", now=now) == datetime.datetime(
+        2026, 11, 5, 10, 25, 59
+    )
+
+
+def test_relative_current_time_is_printed_without_microseconds(project):
+    result = _invoke("pipeline", "build-materials", "--current-time", "+5")
+
+    (line,) = [line for line in result.output.splitlines() if "as if" in line]
+    assert re.search(r"currently \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$", line), line
 
 
 def test_relative_current_time_keeps_the_clock_time_across_a_dst_change():

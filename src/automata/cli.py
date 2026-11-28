@@ -78,7 +78,7 @@ def _parse_current_time(value: str, now: datetime.datetime) -> datetime.datetime
     Supports two formats:
     - ISO datetime: "2024-09-15T12:00:00"
     - Relative days: "+5" (5 days in future), "-3" (3 days in past), from
-      *now*, a naive time in the course's time zone
+      *now*, a naive time in the course's time zone, to the second
 
     Raises Error if *value* is neither.
     """
@@ -88,8 +88,8 @@ def _parse_current_time(value: str, now: datetime.datetime) -> datetime.datetime
         pass
     else:
         # on the course's clock, so that it is the same time of day across a
-        # daylight saving time change
-        return now + datetime.timedelta(days=n_days)
+        # daylight saving time change; to the second, as a time is written
+        return now.replace(microsecond=0) + datetime.timedelta(days=n_days)
 
     try:
         # without an offset, in the course's time zone; Automata converts one
