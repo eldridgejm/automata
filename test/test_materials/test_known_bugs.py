@@ -160,3 +160,38 @@ def test_serialize_round_trip_keeps_dates_in_a_list():
 def test_serialize_round_trip_keeps_a_date_like_string():
     metadata = {"room": "2026-01-05"}
     assert _roundtrip(metadata) == metadata
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="bug: one nesting error drops every collection when collecting errors",
+)
+def test_nesting_error_leaves_other_collections_discovered(tmp_path):
+    # given a healthy collection and one with a publication inside a publication
+    _write(
+        tmp_path,
+        "homeworks/collection.yaml",
+        "publication_schema:\n  required_artifacts: [hw.pdf]\n",
+    )
+    _write(
+        tmp_path,
+        "homeworks/01/publication.yaml",
+        "artifacts:\n  hw.pdf: {recipe: touch hw.pdf}\n",
+    )
+    _write(
+        tmp_path,
+        "lectures/collection.yaml",
+        "publication_schema:\n"
+        "  required_artifacts: []\n"
+        "  allow_unspecified_artifacts: true\n",
+    )
+    _write(tmp_path, "lectures/01/publication.yaml", "artifacts: {}\n")
+    _write(tmp_path, "lectures/01/extra/publication.yaml", "artifacts: {}\n")
+
+    # when
+    errors: list = []
+    universe = discover(tmp_path, errors=errors)
+
+    # then
+    assert len(errors) == 1
+    assert "homeworks" in universe.collections
