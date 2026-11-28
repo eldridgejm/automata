@@ -59,9 +59,17 @@ def _command(*args: Any, group: typer.Typer = app, **kwargs: Any) -> Callable:
                 _error(str(e))
                 raise typer.Exit(code=1)
 
+        if "short_help" not in kwargs and fn.__doc__:
+            kwargs["short_help"] = _summary(fn.__doc__)
         return group.command(*args, **kwargs)(wrapper)
 
     return decorator
+
+
+def _summary(docstring: str) -> str:
+    """The first paragraph of *docstring*, on one line, for the list of
+    commands in ``--help`` (which would otherwise keep its line breaks)."""
+    return " ".join(inspect.cleandoc(docstring).split("\n\n")[0].split())
 
 
 def _parse_current_time(value: str, now: datetime.datetime) -> datetime.datetime:

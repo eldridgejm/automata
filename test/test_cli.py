@@ -1608,3 +1608,16 @@ def test_times_are_described_relative_to_now(delta, expected):
     now = datetime.datetime(2025, 1, 15, 12, 0)
 
     assert _relative(now + delta, now) == expected
+
+
+def test_help_lists_each_command_summary_without_its_line_breaks():
+    # a wide terminal, so that rich has no reason to wrap
+    result = runner.invoke(app, ["--help"], env={"COLUMNS": "300"})
+
+    assert result.exit_code == 0, result.output
+    for summary in [
+        "an automata.yaml and a website directory.",
+        "(or write them to a directory). The website is untouched.",
+        "as JSON (or, with --template, a publication through a template).",
+    ]:
+        assert summary in result.output
