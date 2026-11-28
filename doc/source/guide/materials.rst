@@ -95,6 +95,8 @@ Fields:
   directory names, and each but the first has access to the one before it as
   ``previous`` (see :ref:`relative-dates`). Default: ``false``.
 
+.. _collection-templates:
+
 Collections may also define **templates**: values shared by their
 publications, filled in for each publication that uses them. Each one must be
 written with ``!template``, so that it isn't filled in when ``collection.yaml``

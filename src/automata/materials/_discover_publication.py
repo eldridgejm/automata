@@ -15,7 +15,7 @@ from typing import (
 import smartconfig
 
 from ..util.resolution import explain, resolve
-from ..util.yaml import value_at
+from ..util.yaml import SourceMap, value_at
 from ._types import Publication, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
 
@@ -120,6 +120,7 @@ def parse_publication(
     previous: Optional[Publication] = None,
     templates: Optional[Mapping[str, Any]] = None,
     line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
+    source_map: SourceMap | None = None,
 ) -> Publication[UnbuiltArtifact]:
     """Create a :class:`Publication` from raw (pre-YAML-parsed) contents.
 
@@ -143,6 +144,10 @@ def parse_publication(
         The line of a keypath of the publication, for error messages that
         mention a second place in it (e.g., the template a ``!template`` is
         inside). Default: None.
+    source_map : SourceMap | None
+        The source map of ``publication.yaml``. If it names the file, the
+        publication can ``!include`` files, relative to it, and the source map
+        of each included file is added to it. Default: None.
 
     Returns
     -------
@@ -174,10 +179,20 @@ def parse_publication(
         combined_dict["templates"] = templates
         combined_schema["optional_keys"]["templates"] = {"type": "any"}
 
+    # includes are recorded at their keypaths in combined_dict, and copied to
+    # source_map without the "this" they are nested under
+    base_path = None
+    combined_map = None
+    if source_map is not None and source_map.file is not None:
+        base_path = source_map.file.parent
+        combined_map = SourceMap(file=source_map.file)
+
     try:
         resolved: Dict[str, Any] = resolve(
             cast(smartconfig.types.ConfigurationDict, combined_dict),
             combined_schema,
+            base_path=base_path,
+            source_map=combined_map,
             global_variables={
                 "vars": vars,
                 "course": course if course is not None else {},
@@ -200,10 +215,19 @@ def parse_publication(
             reason = explain(
                 exc,
                 keypath,
-                located=value_at(raw_contents, keypath),
+                located=(
+                    value_at(raw_contents, keypath)
+                    if source_map is None
+                    else source_map.value_at(keypath)
+                ),
                 line_of=line_of,
             )
         raise DiscoveryError(reason, keypath) from None
+    finally:
+        if source_map is not None and combined_map is not None:
+            for included_at, included_map in combined_map.includes.items():
+                if included_at[:1] == ("this",):
+                    source_map.add_include(included_at[1:], included_map)
 
     artifacts: MutableMapping[str, UnbuiltArtifact] = {}
     for key, definition in resolved["artifacts"].items():

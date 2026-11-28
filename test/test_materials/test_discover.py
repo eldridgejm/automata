@@ -3,6 +3,7 @@ import datetime
 import json
 import os
 import pathlib
+from textwrap import dedent
 
 import pytest
 from pytest import raises
@@ -2476,3 +2477,173 @@ def test_missing_metadata_with_required_schema_key_is_discovery_error(
 
     with raises(DiscoveryError, match="name"):
         discover(temporary_course.path)
+
+
+# !include in collection.yaml and publication.yaml ====================================
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(dedent(text).strip() + "\n")
+
+
+def test_collection_yaml_can_include_a_file(temporary_course):
+    # given a collection whose schema is in a file next to collection.yaml
+    _write(
+        temporary_course.path / "homeworks" / "schema.yaml",
+        """
+        required_artifacts: []
+        metadata_schema:
+            required_keys:
+                number: {type: integer}
+        """,
+    )
+    temporary_course.create_collection(
+        "homeworks", 'publication_schema: !include "schema.yaml"'
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", "metadata: {number: 1}\nartifacts: {}"
+    )
+
+    universe = discover(temporary_course.path)
+
+    schema = universe.collections["homeworks"].publication_schema
+    assert schema.metadata_schema == {"required_keys": {"number": {"type": "integer"}}}
+
+
+def test_publication_yaml_can_include_a_file_relative_to_it(temporary_course):
+    # given a publication whose metadata is in a file in its directory, which
+    # includes another relative to itself
+    temporary_course.create_collection(
+        "homeworks", "publication_schema:\n    required_artifacts: []"
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", 'metadata: !include "meta/metadata.yaml"\nartifacts: {}'
+    )
+    publication = temporary_course.path / "homeworks" / "01"
+    _write(publication / "meta" / "metadata.yaml", 'name: !include "name.yaml"')
+    _write(publication / "meta" / "name.yaml", "Homework 1")
+
+    universe = discover(temporary_course.path)
+
+    metadata = universe.collections["homeworks"].publications["01"].metadata
+    assert metadata == {"name": "Homework 1"}
+
+
+def test_an_include_in_a_collection_template_is_relative_to_collection_yaml(
+    temporary_course,
+):
+    # given a template, in collection.yaml, that includes a file next to it
+    temporary_course.create_collection(
+        "homeworks",
+        """
+        publication_schema:
+            required_artifacts: []
+        templates:
+            metadata: !template
+                name: "Homework ${ this.metadata.number }"
+                policy: !include "policy.yaml"
+        """,
+    )
+    _write(temporary_course.path / "homeworks" / "policy.yaml", "late: no late work")
+    temporary_course.create_publication(
+        "homeworks",
+        "01",
+        """
+        metadata: !use
+            template: templates.metadata
+            overrides: {number: 1}
+        artifacts: {}
+        """,
+    )
+
+    universe = discover(temporary_course.path)
+
+    metadata = universe.collections["homeworks"].publications["01"].metadata
+    assert metadata == {
+        "name": "Homework 1",
+        "number": 1,
+        "policy": {"late": "no late work"},
+    }
+
+
+def test_an_include_cycle_in_publication_yaml_is_an_error_naming_the_files(
+    temporary_course,
+):
+    temporary_course.create_collection(
+        "homeworks", "publication_schema:\n    required_artifacts: []"
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", 'metadata: !include "a.yaml"\nartifacts: {}'
+    )
+    publication = temporary_course.path / "homeworks" / "01"
+    _write(publication / "a.yaml", 'name: !include "publication.yaml"')
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    message = str(excinfo.value)
+    assert "The includes never end" in message
+    assert str(publication / "publication.yaml") in message
+    assert str(publication / "a.yaml") in message
+
+
+def test_an_error_in_a_file_publication_yaml_includes_names_that_file_and_line(
+    temporary_course,
+):
+    temporary_course.create_collection(
+        "homeworks",
+        """
+        publication_schema:
+            required_artifacts: []
+            metadata_schema:
+                required_keys:
+                    name: {type: string}
+                    number: {type: integer}
+        """,
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", 'metadata: !include "metadata.yaml"\nartifacts: {}'
+    )
+    included = temporary_course.path / "homeworks" / "01" / "metadata.yaml"
+    _write(included, "name: Homework 1\nnumber: one")
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert str(excinfo.value) == (
+        f"{included}:2: metadata.number: Cannot convert to integer: 'one'."
+    )
+
+
+def test_an_error_in_a_file_collection_yaml_includes_names_that_file_and_line(
+    temporary_course,
+):
+    temporary_course.create_collection(
+        "homeworks", 'publication_schema: !include "schema.yaml"'
+    )
+    included = temporary_course.path / "homeworks" / "schema.yaml"
+    _write(included, "required_artifacts: []\nis_orderd: true")
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert str(excinfo.value).startswith(
+        f"{included}:2: publication_schema.is_orderd: "
+    )
+
+
+def test_a_missing_included_file_is_an_error_at_the_include(temporary_course):
+    temporary_course.create_collection(
+        "homeworks", "publication_schema:\n    required_artifacts: []"
+    )
+    temporary_course.create_publication(
+        "homeworks", "01", 'artifacts: {}\nmetadata: !include "nope.yaml"'
+    )
+    publication = temporary_course.path / "homeworks" / "01"
+
+    with raises(DiscoveryError) as excinfo:
+        discover(temporary_course.path)
+
+    assert str(excinfo.value).startswith(f"{publication / 'publication.yaml'}:2: ")
+    assert f'"{publication / "nope.yaml"}" not found' in str(excinfo.value)

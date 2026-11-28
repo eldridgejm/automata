@@ -389,8 +389,8 @@ Use ``!include`` to split configuration across files:
         schedule: !include "schedule.yaml"
 
 The value is the included file's contents, read as UTF-8. ``!include`` works in
-``automata.yaml`` and the files it includes, not in ``collection.yaml`` or
-``publication.yaml``. The path may use variables
+``automata.yaml``, ``collection.yaml`` and ``publication.yaml``, and in the
+files they include. The path may use variables
 (``!include "${ vars.shared }"``). A relative path is resolved relative to the
 file containing the ``!include``, and included files can include others, but
 not themselves: a file that includes itself, directly or through other files,
@@ -404,3 +404,22 @@ as written.
 
     schedule:
       __include__: "schedule.yaml"
+
+An error in an included file is reported with that file and line.
+
+In ``collection.yaml``, an ``!include`` in a template (see
+:ref:`templates <collection-templates>`) is relative to ``collection.yaml``
+too, though the template is filled in later, for each publication that uses
+it. The example course's exams share their policies this way. Since the
+template is the include, it is written out, after ``!template``:
+
+.. literalinclude:: ../../../examples/full-course/exams/collection.yaml
+   :language: yaml
+   :start-at: templates:
+
+and the midterm reads its topics from a file beside its ``publication.yaml``:
+
+.. literalinclude:: ../../../examples/full-course/exams/midterm/publication.yaml
+   :language: yaml
+   :start-at: metadata:
+   :end-before: artifacts:

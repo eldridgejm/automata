@@ -1,6 +1,9 @@
 metadata:
   name: "Midterm Exam"
   date: ${ vars.midterm_date }
+  # topics.yaml is beside this file
+  topics: !include "topics.yaml"
+  policies: !use templates.policies
 
 artifacts:
   exam.pdf:

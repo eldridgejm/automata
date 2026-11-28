@@ -4,8 +4,8 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence, cast
 
 import smartconfig
 
-from ..util.resolution import explain, resolve
-from ..util.yaml import value_at
+from ..util.resolution import explain, relative_includes, resolve
+from ..util.yaml import SourceMap, value_at
 from ._types import Collection, PublicationSchema, UnbuiltArtifact
 from .exceptions import DiscoveryError
 
@@ -115,6 +115,7 @@ def parse_collection(
     vars: Mapping[str, Any],
     course: Optional[Mapping[str, Any]] = None,
     line_of: Optional[Callable[[Sequence[Any]], Optional[int]]] = None,
+    source_map: SourceMap | None = None,
 ) -> Collection[UnbuiltArtifact]:
     """Build a :class:`Collection` from a "raw" dictionary of collection contents.
 
@@ -131,6 +132,11 @@ def parse_collection(
     line_of : Callable[[Sequence[Any]], int | None] | None
         The line of a keypath in the file, for error messages that mention a
         second place in it (e.g., the template a ``!template`` is inside).
+    source_map : SourceMap | None
+        The source map of ``collection.yaml``. If it names the file, the
+        collection can ``!include`` files, relative to it (also within its
+        templates, which are filled in later for each publication), and the
+        source map of each included file is added to it.
 
     Returns
     -------
@@ -151,10 +157,19 @@ def parse_collection(
             f"must be a mapping with a publication_schema key, but it is {found}."
         )
 
+    base_path = None
+    if source_map is not None and source_map.file is not None:
+        base_path = source_map.file.parent
+        # an include in a template is resolved when a publication uses it, so it
+        # is made relative to collection.yaml now, not to the publication
+        raw_contents = relative_includes(raw_contents, (source_map.file.absolute(),))
+
     try:
         resolved: Dict[str, Any] = resolve(
             cast(smartconfig.types.ConfigurationDict, raw_contents),
             COLLECTION_SCHEMA,
+            base_path=base_path,
+            source_map=source_map,
             global_variables={
                 "vars": vars,
                 "course": course if course is not None else {},
@@ -164,7 +179,11 @@ def parse_collection(
         reason = explain(
             exc,
             exc.keypath,
-            located=value_at(raw_contents, exc.keypath),
+            located=(
+                value_at(raw_contents, exc.keypath)
+                if source_map is None
+                else source_map.value_at(exc.keypath)
+            ),
             line_of=line_of,
         )
         raise DiscoveryError(reason, exc.keypath) from None

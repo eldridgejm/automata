@@ -239,7 +239,7 @@ class _RawPublication:
 def _read_yaml(path: pathlib.Path) -> tuple[Any, SourceMap]:
     """Read and parse a YAML file, wrapping errors in DiscoveryError."""
     try:
-        return parse_yaml_with_source_map(path.read_text())
+        return parse_yaml_with_source_map(path.read_text(), source=path)
     except Exception as exc:
         raise DiscoveryError(str(exc), file=path)
 
@@ -301,7 +301,11 @@ def _init_collection_from_file(
     raw_contents, source_map = _read_yaml(file_path)
     with located(file_path, source_map=source_map) as location:
         collection = parse_collection(
-            raw_contents, vars=vars, course=course, line_of=location.line_of
+            raw_contents,
+            vars=vars,
+            course=course,
+            line_of=location.line_of,
+            source_map=source_map,
         )
     key = str(collection_path.relative_to(root_directory))
     # in any case: on a case-insensitive filesystem (macOS), "Default" would be
@@ -372,6 +376,7 @@ def _make_collection(
                 previous=previous,
                 templates=collection.templates,
                 line_of=location.line_of,
+                source_map=entry.source_map,
             )
         collection.publications[pub_key] = publication
         hooks.on_discover_publication(DiscoverHookArgs(path=entry.source, key=pub_key))

@@ -3,6 +3,15 @@ publication_schema:
     required_keys:
       name: { type: string }
       date: { type: date }
+    optional_keys:
+      topics:
+        type: list
+        element_schema: { type: string }
+        default: []
+      policies:
+        type: dict
+        extra_keys_schema: { type: string }
+        default: {}
 
   required_artifacts:
     - exam.pdf
@@ -11,3 +20,8 @@ publication_schema:
     - solution.pdf
 
   is_ordered: true
+
+templates:
+  # policies.yaml is beside this file, wherever the exam using it is
+  policies: !template
+    __include__: "policies.yaml"

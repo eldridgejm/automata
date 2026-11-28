@@ -1,6 +1,7 @@
 metadata:
   name: "Final Exam"
   date: ${ vars.final_date }
+  policies: !use templates.policies
 
 artifacts:
   exam.pdf:

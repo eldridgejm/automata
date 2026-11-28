@@ -322,6 +322,26 @@ def test_full_course_objectives_commands_list_and_check_the_objectives(tmp_path)
     assert checked.output == "Every publication has objectives.\n"
 
 
+def test_full_course_exams_include_files_beside_their_yaml(tmp_path):
+    # as configuration.rst says: the midterm's topics.yaml is beside its
+    # publication.yaml, and the policies template's policies.yaml beside the
+    # exams' collection.yaml, though the exams that use it are in subdirectories
+    exams = Automata(_copy("full-course", tmp_path)).discover().collections["exams"]
+
+    policies = {
+        "notes": "One two-sided page of handwritten notes.",
+        "calculators": "Not allowed.",
+    }
+    midterm = exams.publications["midterm"].metadata
+    assert midterm["topics"] == [
+        "Time complexity",
+        "Recurrences",
+        "Sorting and selection",
+    ]
+    assert midterm["policies"] == policies
+    assert exams.publications["final"].metadata["policies"] == policies
+
+
 # the documentation's snippets =========================================================
 
 
