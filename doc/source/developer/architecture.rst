@@ -10,12 +10,19 @@ Module overview
 .. code-block:: text
 
     src/automata/
-    ├── __init__.py              # Public API: Automata class
+    ├── __init__.py              # Public API: Automata, Status, Calendar, Problem, ...
     ├── _automata.py             # Automata class implementation
+    ├── _calendar.py             # Calendar (automata calendar): HTML, PDF, iCalendar
+    ├── _check.py                # Automata.check (automata check), Problem
+    ├── _init.py                 # Automata.init (automata init)
+    ├── _serve.py                # Automata.serve: rebuilding on changes, reloading pages
+    ├── _status.py               # Status, ArtifactStatus (automata status)
+    ├── _template.py             # automata resolve --template
     ├── config.py                # Config sections (Prototypes), read_config, load_extensions
-    ├── cli.py                   # CLI entry point (typer)
+    ├── cli.py                   # CLI entry point (typer), extensions' commands
     ├── constants.py             # File names (collection.yaml, publication.yaml)
-    ├── exceptions.py            # Base exception classes
+    ├── exceptions.py            # Error, the base exception class
+    ├── init_templates/default/  # The project automata init creates
     │
     ├── extensions/
     │   ├── __init__.py          # Public API: Extension, loaders, apply_extension(s)
@@ -28,39 +35,44 @@ Module overview
     ├── hooks/
     │   ├── __init__.py          # Exports all hook types
     │   ├── _definitions.py      # Hook point definitions and arg dataclasses
-    │   └── _internals.py        # ObserverHook, PipelineHook, HooksBase
+    │   └── _internals.py        # ObserverHook, PipelineHook, HooksBase, shell hooks
     │
     ├── publish/
     │   ├── __init__.py          # Strategy, BUILTIN_STRATEGIES, Change, PublishResult
     │   ├── _strategy.py         # Strategy
     │   ├── _gh_pages.py, _git.py, _rsync.py  # The built-in strategies
+    │   ├── _options.py          # Checking a strategy's options
     │   └── _changes.py          # Change, PublishResult
     │
     ├── materials/
     │   ├── __init__.py          # Public API for materials
-    │   ├── _types.py            # Artifact, Publication, Collection, Universe
+    │   ├── _types.py            # Artifact, Publication, Collection, Universe; serialize
     │   ├── _discover.py         # Filesystem discovery
     │   ├── _discover_collection.py  # collection.yaml parsing
     │   ├── _discover_publication.py # publication.yaml parsing
     │   ├── _build.py            # Recipe execution, release-time filtering
     │   ├── _export.py           # Copy artifacts to build directory
+    │   └── exceptions.py        # DiscoveryError, BuildError, ...
     │
     ├── website/
     │   ├── __init__.py          # Public API for website
     │   ├── _render.py           # Website rendering pipeline
+    │   ├── _content.py          # Loading pages and static files from the content directory
+    │   ├── _context.py          # RenderContext
     │   ├── _elements.py         # Element, template fields
     │   ├── _frontmatter.py      # Frontmatter parsing
     │   └── exceptions.py        # WebsiteError, PageError
     │
     ├── builtin/
     │   ├── elements/            # Listing and Schedule elements
-    │   └── themes/default/      # Default theme
+    │   └── themes/default/      # Default theme (its elements, Tailwind rebuild)
     │
     └── util/
         ├── markdown.py          # Markdown rendering
-        ├── resolution.py        # smartconfig resolution helpers
+        ├── resolution.py        # smartconfig resolution, time zones, locating errors
+        ├── undefined.py         # Jinja undefined class with clear messages
         ├── weeks.py             # Week calculation utilities
-        └── yaml.py              # YAML parsing
+        └── yaml.py              # YAML parsing, source maps
 
 
 Key abstractions
@@ -108,13 +120,22 @@ The hooks system (``hooks/``) provides two hook types:
 - ``ObserverHook[T]``: Fire-and-forget. All registered callables are invoked
   with the args. Used for logging/monitoring events.
 - ``PipelineHook[T]``: Transforming. Each registered callable receives the
-  output of the previous one. The final value is returned.
+  output of the previous one, and must return a ``T`` (otherwise it is an
+  ``Error`` naming the hook and the callable). The final value is returned.
 
-``HooksBase`` is a metaclass-like base that auto-creates fresh hook instances
-per ``__init__`` call, preventing shared state between instances.
+Callables are kept sorted by priority; registration order breaks ties.
+``ObserverHook.register_shell_script`` registers a command that is given the
+args as JSON on stdin (``run_shell_hook``), as directory extensions' ``hooks/``
+files are.
 
 Hook groups inherit from ``HooksBase``: ``DiscoverHooks``, ``BuildHooks``,
-``ExportHooks``, ``RenderHooks``. The ``Hooks`` class inherits from all of them.
+``ExportHooks``, ``RenderHooks``, ``PublishHooks``. The ``Hooks`` class
+inherits from all of them. A group declares its hooks as annotated class
+attributes (``on_render_post: ObserverHook[RenderPostHookArgs]``), and
+``HooksBase.__init__`` creates a fresh hook for each, so that instances share
+no registrations. The materials and website functions take the group they
+fire (``materials.build(hooks=BuildHooks)``, ``website.render(hooks=RenderHooks)``);
+``Automata`` passes them its one ``Hooks``.
 
 Materials pipeline
 ^^^^^^^^^^^^^^^^^^
@@ -131,23 +152,32 @@ Materials flow through four phases:
    with dates and datetimes tagged (``{"__date__": ...}``) so they survive.
 
 Each phase produces a new ``Universe`` parameterized by a different artifact
-type. This enforces that you can't skip a step.
+type, so that the type checker catches a skipped step.
 
 Website generation
 ^^^^^^^^^^^^^^^^^^
 
-``website/_render.py`` orchestrates:
+``Automata.render_website`` fires ``on_render_pre``, then reads the pages and
+static files of the content directory (``load_content_directory`` in
+``website/_content.py``) and passes them to ``render`` in
+``website/_render.py``, which:
 
-1. Combine the templates, static files, elements and pages of the theme and
-   extensions (``website_inputs``).
-2. Fire ``on_render_extra_pages`` for pre-processing.
-3. Create a Jinja2 environment from collected templates.
-4. Load materials from ``materials.json``.
-5. Process the content directory (render Markdown/HTML, copy static files).
-6. Process extra content from extensions and hooks.
-7. Copy static files from extensions.
-8. Copy materials to the build directory.
-9. Fire ``on_render_post`` for post-processing.
+1. Combines the templates, static files, elements and pages of the theme and
+   extensions (``website_inputs``), and checks that there is a ``page.html``
+   and that ``website.elements`` configures only known elements.
+2. Fires ``on_render_extra_pages``, and adds its pages to the extensions'
+   pages; the course's own pages override both.
+3. Creates a Jinja2 environment from the templates, and writes the
+   extensions' static files.
+4. Loads the materials from ``materials.json``, unless they are given.
+5. Renders every page (Markdown or HTML, interpolated and wrapped in its
+   template), with a render context for each base path.
+6. Writes the content directory's static files, then the files (``bytes`` or
+   a ``Path``) that ``on_render_extra_pages`` added.
+7. Copies the materials directory into the build directory, if it is
+   elsewhere.
+8. Fires ``on_render_post`` (the default theme rebuilds its Tailwind CSS
+   here).
 
 
 Data flow
@@ -158,6 +188,8 @@ Data flow
     automata.yaml
         │
         ├─── Config ──── load_extensions() ──── Extensions ──── Hooks
+        │        │
+        │        └── read again, website.elements resolved (two passes, below)
         │
         ├─── discover() ──── Universe[UnbuiltArtifact]
         │        │
@@ -168,16 +200,17 @@ Data flow
         │        ├── run recipes
         │        └── filter by release_time / ready
         │
-        ├─── export() ──── Universe[ExportedArtifact]
+        ├─── export_materials() ──── Universe[ExportedArtifact]
         │        │
-        │        ├── copy artifacts to _build/materials/
+        │        ├── copy artifacts to _build/materials/ (materials.export)
         │        └── write materials.json
         │
         └─── render_website(materials)
                  │
+                 ├── on_render_pre, then read the content directory
                  ├── website_inputs (combine templates, elements, etc.)
-                 ├── render content directory
-                 ├── copy static files
+                 ├── on_render_extra_pages
+                 ├── render pages, write static files
                  └── on_render_post (e.g., rebuild Tailwind CSS)
 
 
@@ -194,7 +227,13 @@ configuration resolution. smartconfig provides:
   ``__datetime.at__``, etc.)
 
 The ``util/resolution.py`` module wraps smartconfig's ``resolve()`` with
-automata-specific defaults (the ``__include__`` function for file inclusion).
+automata-specific defaults: the ``__include__`` function for file inclusion
+(relative to the including file, with the included file's lines added to the
+source map), and converters that read every ``date`` or ``datetime`` string
+with ``__datetime.parse__``, so that date phrases work wherever a date does.
+It also holds ``times_in``, which sets the time zone that times are read and
+compared in (``Automata``'s methods run in the course's), and the helpers for
+locating errors (below).
 
 Each section of ``automata.yaml`` is written once, as a smartconfig
 ``Prototype`` in ``config.py`` (``Config``, with ``WebsiteConfig``,

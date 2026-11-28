@@ -4,34 +4,47 @@ Testing
 Test organization
 -----------------
 
-Tests are in the ``test/`` directory, mirroring the source structure:
+Tests are in the ``test/`` directory, mostly one file per module or feature:
 
 .. code-block:: text
 
     test/
-    ├── conftest.py                # Shared fixtures (CourseBuilder, etc.)
+    ├── conftest.py                # Shared fixtures (CourseBuilder, no_real_npm, ...)
     ├── test_automata.py           # Automata class API tests
     ├── test_config.py             # Configuration loading tests
-    ├── test_extension.py          # Extension + apply_extension tests
+    ├── test_course.py             # The course section, and where it is used
+    ├── test_cli.py                # The CLI
+    ├── test_calendar.py, test_check.py, test_status.py, test_init.py, test_serve.py
+    ├── test_extension.py          # Extension, apply_extension, entry points
+    ├── test_local_extensions.py   # Directory extensions with extension.py
+    ├── test_extension_commands.py # Commands that extensions add to the CLI
+    ├── test_hooks_internals.py    # ObserverHook, PipelineHook, shell hooks
+    ├── test_publish.py            # The publish strategies
+    ├── test_messages.py           # Error messages, end to end, with file and line
+    ├── test_examples.py           # The example projects in examples/
     ├── test_integration.py        # End-to-end integration tests
     │
     ├── test_materials/            # Materials pipeline tests
     │   ├── test_build.py
+    │   ├── test_parallel_build.py
     │   ├── test_discover.py
     │   ├── test_export.py
-    │   └── ...
+    │   └── test_deserialize.py
     │
     ├── test_website/              # Website generation tests
-    │   ├── conftest.py            # SiteBuilder fixture
+    │   ├── conftest.py            # tmpsite fixture (a SiteBuilder)
+    │   ├── utils/sitebuilder.py   # SiteBuilder
     │   ├── test_render.py         # Core rendering tests
+    │   ├── test_content.py        # Loading the content directory
+    │   ├── test_frontmatter.py
     │   ├── test_theme.py          # Extension loading from directories
     │   ├── test_elements.py       # Element base class tests
     │   │
-    │   ├── test_default_theme/    # Default theme element tests
+    │   ├── test_default_theme/    # Default theme tests (its templates and elements)
     │   │   ├── conftest.py
     │   │   ├── test_schedule.py
     │   │   ├── test_listing.py
-    │   │   ├── test_people.py
+    │   │   ├── test_tailwind.py
     │   │   └── ...
     │   │
     │   └── test_builtin_elements/ # Builtin element unit tests
@@ -57,7 +70,10 @@ Running tests
     uv run pytest test/test_automata.py
 
     # With coverage
-    uv run pytest --cov=automata --cov-report=term-missing
+    uv run pytest --cov=src --cov-report=term-missing
+
+``make checks`` runs the linter, the type checker, the unit tests, the
+integration tests, and the coverage report.
 
 
 Key fixtures
@@ -84,8 +100,8 @@ publications:
                     recipe: touch homework.pdf
         """)
 
-``SiteBuilder`` (``test/test_website/utils/sitebuilder.py``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+``SiteBuilder`` (``tmpsite``, ``test/test_website/utils/sitebuilder.py``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Utility for creating temporary website projects:
 
@@ -98,6 +114,18 @@ Utility for creating temporary website projects:
         assert "Home" in output
 
 
+``no_real_npm`` (``conftest.py``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Building a site with the default theme rebuilds its Tailwind CSS, which runs
+``npm install`` over the network. This autouse fixture puts a fake ``npm`` on
+the ``PATH`` and fails any test, other than an integration test, that runs it.
+A test that builds a site sets the theme's ``rebuild_tailwind`` to false.
+
+``machine_in_utc`` (``conftest.py``) sets the machine's time zone to UTC, for
+tests that check that times are in the course's time zone, not the machine's.
+
+
 Integration tests
 -----------------
 
@@ -108,8 +136,27 @@ repositories. A test that needs a tool that may not be installed (such as the
 Tailwind rebuild, which needs ``npm``, and installs Tailwind from the npm
 registry) is also skipped when the tool is missing.
 
-These tests are slower and are excluded from the default test run. Run them
-explicitly with ``-m integration`` (``make checks`` runs both).
+These tests are slower and are excluded from the default test run (by
+``addopts`` in ``pyproject.toml``). Run them explicitly with
+``-m integration`` (``make checks`` runs both). There are no other markers.
+
+
+Testing the examples
+--------------------
+
+``test_examples.py`` tests the example projects in ``examples/``, which the
+documentation shows, so that the two can't disagree. It copies an example to a
+temporary directory, with the theme's ``rebuild_tailwind`` set to false, and
+checks that ``automata check`` finds no problems in each, and what the
+quickstart says about ``simple-course`` and ``latex-course`` (their dates,
+what is released, what the site shows), with a fake ``latexmk``; only the test
+with the real ``latexmk`` is an integration test. It also checks that every
+``literalinclude`` in the documentation names a file that exists, and that its
+``start-at``, ``start-after``, ``end-at`` and ``end-before`` text is in it.
+``test_integration.py`` builds ``full-course`` end to end.
+
+Code shown in the documentation that isn't included from an example is not
+tested.
 
 
 Fakes, not patching
@@ -171,6 +218,9 @@ To test website generation with a custom theme:
 
 .. code-block:: python
 
+    import automata.website
+    from automata.extensions import extension_from_directory
+
     def test_with_custom_theme(tmpsite):
         theme = extension_from_directory("test", theme_dir)
         pages, static_content = tmpsite.load_content()
@@ -184,5 +234,5 @@ To test website generation with a custom theme:
         )
         assert "expected content" in tmpsite.get_output("index.html")
 
-When ``hooks`` is omitted, ``render`` creates them and registers the theme
-and extensions itself.
+When ``hooks`` is omitted, ``render`` creates ``RenderHooks`` and registers
+the theme's and extensions' hooks on them itself.

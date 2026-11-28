@@ -16,30 +16,36 @@ Clone the repository and install in development mode::
 
     git clone https://github.com/eldridgejm/automata.git
     cd automata
-    uv sync --all-extras
+    uv sync
 
-This installs all dependencies including dev tools (pytest, ruff, mypy).
+This installs automata in editable mode, with the ``dev`` dependency group:
+pytest, ruff, mypy, and Sphinx for the docs.
 
 
 Running checks
 --------------
 
-::
-
-    # Run the test suite (excludes integration tests)
-    uv run pytest
-
-    # Run integration tests too
-    uv run pytest -m integration
+``make checks`` runs them all. One at a time::
 
     # Lint
-    uv run ruff check src/ test/
+    uv run ruff check            # make lint
 
     # Type check
-    uv run mypy src/
+    uv run mypy src              # make typecheck
+
+    # Run the test suite (excludes integration tests)
+    uv run pytest                # make test
+
+    # Run only the integration tests
+    uv run pytest -m integration # make integration-test
 
     # Test coverage
-    uv run pytest --cov=automata --cov-report=term-missing
+    uv run pytest --cov=src --cov-report=term-missing   # make coverage
+
+``make fix`` applies ruff's fixes. The pre-commit hooks
+(``.pre-commit-config.yaml``) also run ``ruff format``; with
+`pre-commit <https://pre-commit.com>`_ installed (it isn't a dev
+dependency), install them with ``pre-commit install``. See :doc:`testing` for the tests.
 
 
 Building the docs
