@@ -1,8 +1,10 @@
 import dataclasses
 import datetime
 import fnmatch
+import os
+import posixpath
 import zoneinfo
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -252,27 +254,35 @@ class Config(smartconfig.Prototype):
 
 def is_ignored(directory: Path, root: Path, patterns: list[str]) -> bool:
     """Whether *directory* matches one of *patterns*: paths relative to
-    *root*, which may be globs."""
+    *root*, which may be globs (e.g. ``./_previous`` or ``past-*``).
+
+    A symlink is matched by its own path, not its target's."""
+    # absolute (and normalized), not resolved, so that a symlink keeps its path
     try:
-        relative = directory.resolve().relative_to(root.resolve()).as_posix()
+        relative = Path(os.path.abspath(directory)).relative_to(os.path.abspath(root))
     except ValueError:
         return False
     return any(
-        fnmatch.fnmatchcase(relative, pattern.strip("/")) for pattern in patterns
+        fnmatch.fnmatchcase(relative.as_posix(), posixpath.normpath(pattern).strip("/"))
+        for pattern in patterns
     )
 
 
-def find_config(start_path: Path) -> Path | None:
+def find_config(
+    start_path: Path, is_file: Callable[[Path], bool] = Path.is_file
+) -> Path | None:
     """Find the automata.yaml config file by searching upwards from start_path.
 
     This function walks up the directory tree from the given path until it finds
-    an automata.yaml file or reaches the filesystem root.
+    an automata.yaml file, checking the filesystem root last.
 
     Parameters
     ----------
     start_path : Path
         The path to start searching from. If this is a file, searching starts
         from its parent directory.
+    is_file : Callable[[Path], bool]
+        Whether a path is a file (for tests, a fake filesystem).
 
     Returns
     -------
@@ -280,16 +290,16 @@ def find_config(start_path: Path) -> Path | None:
         The path to the automata.yaml config file if found, None otherwise.
 
     """
-    if start_path.is_file():
+    if is_file(start_path):
         search_dir = start_path.parent.resolve()
     else:
         search_dir = start_path.resolve()
 
-    while search_dir != search_dir.parent:
-        candidate = search_dir / CONFIGURATION_FILENAME
-        if candidate.is_file():
+    # up to and including the filesystem root
+    for directory in (search_dir, *search_dir.parents):
+        candidate = directory / CONFIGURATION_FILENAME
+        if is_file(candidate):
             return candidate
-        search_dir = search_dir.parent
 
     return None
 

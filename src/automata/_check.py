@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import jinja2
 
 from ._status import artifact_state
+from .config import course_variables
 from .exceptions import Error
 from .extensions import WebsiteInputs, website_inputs
 from .util.resolution import local_time
@@ -117,18 +118,25 @@ def _check_pages(project: Automata) -> list[Problem]:
 
     problems = []
     for page in pages.values():
-        problem = _check_page(page, project.config.vars)
+        problem = _check_page(
+            page, project.config.vars, course_variables(project.config.course)
+        )
         if problem is not None:
             problems.append(problem)
     return problems
 
 
-def _check_page(page: Page, vars: dict[str, Any]) -> Problem | None:
-    """The problem in a page's frontmatter or template syntax, if any."""
+def _check_page(
+    page: Page, vars: dict[str, Any], course: dict[str, Any]
+) -> Problem | None:
+    """The problem in a page's frontmatter or template syntax, if any. Its
+    frontmatter is read as rendering reads it, with *vars* and *course*."""
     path = page.source
     base_path = path.parent if path is not None else None
     try:
-        _, content = read_frontmatter(page.content, base_path=base_path, vars=vars)
+        _, content = read_frontmatter(
+            page.content, base_path=base_path, vars=vars, course=course
+        )
     except FrontmatterError as e:
         location = f"{path}:{e.line}" if e.line is not None else f"{path}"
         return Problem("pages", f"{location}: {e.message}")

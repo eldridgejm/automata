@@ -178,6 +178,9 @@ serve`` doesn't watch them either. Optional; by default, nothing is ignored.
       - past-*             # past-2024, past-2025, ...
       - notes/drafts       # only notes/drafts, not drafts elsewhere
 
+A path may also be written with ``./`` (``./_previous``). A symlinked
+directory is matched by its own path in the project, not by where it points.
+
 Directories whose names start with a dot (such as ``.git``) and the build
 directory are always skipped, without being listed.
 

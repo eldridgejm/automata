@@ -2,6 +2,7 @@
 
 import contextlib
 import datetime
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,7 @@ from smartconfig.types import Template
 from automata import exceptions
 from automata.config import (
     Config,
+    is_ignored,
     load_extensions,
     read_config,
     read_config_with_source_map,
@@ -582,6 +584,66 @@ def test_find_config_searches_upward_from_a_file(tmp_path: Path) -> None:
     page.write_text("# Home")
 
     assert find_config(page) == tmp_path / "automata.yaml"
+
+
+def test_find_config_finds_a_config_at_the_filesystem_root() -> None:
+    from automata.config import find_config
+
+    # given a filesystem whose only automata.yaml is at its root
+    def is_file(path: Path) -> bool:
+        return path == Path("/automata.yaml")
+
+    # when it is searched for from a directory below the root
+    found = find_config(Path("/course/content"), is_file=is_file)
+
+    # then it is found
+    assert found == Path("/automata.yaml")
+
+
+# is_ignored() =========================================================================
+
+
+@pytest.mark.parametrize(
+    "pattern, directory",
+    [("./_previous", "_previous"), ("notes/./drafts", "notes/drafts")],
+)
+def test_an_ignore_path_with_dot_segments_is_ignored(tmp_path, pattern, directory):
+    # given a directory of the project
+    (tmp_path / directory).mkdir(parents=True)
+
+    # when it is checked against its path, written with a ./ segment
+    ignored = is_ignored(tmp_path / directory, tmp_path, [pattern])
+
+    # then it is ignored
+    assert ignored
+
+
+@pytest.mark.parametrize("target", ["elsewhere", "project/real"])
+def test_a_symlinked_directory_is_ignored_by_its_own_path(tmp_path, target):
+    # given a project directory "shared" that is a symlink, to a directory
+    # outside the project or inside it
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / target).mkdir(parents=True)
+    os.symlink(tmp_path / target, project / "shared")
+
+    # when it is checked against ignore: [shared]
+    ignored = is_ignored(project / "shared", project, ["shared"])
+
+    # then it is ignored
+    assert ignored
+
+
+def test_a_directory_outside_the_root_is_not_ignored(tmp_path):
+    # given a directory outside the project
+    (tmp_path / "project").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+
+    # when it is checked against a pattern that matches everything
+    ignored = is_ignored(tmp_path / "elsewhere", tmp_path / "project", ["*"])
+
+    # then it is not ignored
+    assert not ignored
 
 
 # YAML errors ==========================================================================

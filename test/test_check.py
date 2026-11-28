@@ -111,6 +111,21 @@ def test_problems_in_each_page_are_all_reported(tmp_path):
     assert messages[1].startswith(f"{content / 'b.md'}:3: ")
 
 
+def test_check_accepts_frontmatter_that_uses_the_course(tmp_path):
+    # given a page whose frontmatter uses course.name, as a build allows
+    project = _write_project(tmp_path / "project")
+    (project / "content" / "index.md").write_text(
+        '---\nvars:\n  heading: "${ course.name } home"\n---\n'
+        "# ${ frontmatter.vars.heading }\n"
+    )
+
+    # when the project is checked
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    # then there are no problems
+    assert problems == []
+
+
 def test_a_template_syntax_error_in_an_extension_is_a_problem(tmp_path):
     project = _write_project(
         tmp_path / "project", top_extra="extensions: [extensions/broken]\n"
