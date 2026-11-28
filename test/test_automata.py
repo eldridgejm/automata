@@ -1414,6 +1414,36 @@ def test_check_skips_the_directories_listed_under_ignore(tmp_path):
     assert Automata(project).check() == []
 
 
+@pytest.mark.parametrize("filename", ["publication.yaml", "collection.yaml"])
+def test_materials_in_the_content_directory_are_an_error(tmp_path, filename):
+    # given: a materials file inside the content directory, whose copy in the
+    # build would otherwise be published, and stop the next build's cleaning
+    project = _write_release_project(tmp_path / "project")
+    (project / "content" / "demos").mkdir(parents=True)
+    (project / "content" / "demos" / filename).write_text("artifacts: {}\n")
+
+    # when / then: discovery refuses it, naming the file
+    with pytest.raises(Error) as error:
+        Automata(project).discover()
+    message = str(error.value)
+    assert str(project / "content" / "demos" / filename) in message
+    assert "content directory" in message
+
+
+def test_check_reports_materials_in_the_content_directory(tmp_path):
+    # given: a publication.yaml inside the content directory
+    project = _write_release_project(tmp_path / "project")
+    (project / "content" / "demos").mkdir(parents=True)
+    (project / "content" / "demos" / "publication.yaml").write_text("artifacts: {}\n")
+
+    # when
+    problems = Automata(project).check(current_time=datetime(2025, 1, 15))
+
+    # then: it is one problem, and the other materials are still checked
+    assert len(problems) == 1
+    assert "content directory" in str(problems[0])
+
+
 def test_discover_skips_the_build_directory_and_hidden_directories(tmp_path):
     # given: publication.yaml files in a stale build and in a hidden directory
     project = _write_release_project(tmp_path / "project")

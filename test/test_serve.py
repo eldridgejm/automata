@@ -299,31 +299,19 @@ def test_what_recipes_write_beside_their_outputs_is_not_a_change(tmp_path):
     assert not rebuilder.poll()
 
 
-def test_a_changed_material_under_the_content_directory_is_rebuilt(tmp_path):
-    # given: a project with a publication under the content directory, built
-    # (without cleaning the build directory, which then holds a copy of its
-    # publication.yaml, and so can't be cleaned)
+def test_a_publication_added_to_the_content_directory_is_reported(tmp_path):
+    # given: a built project
     project = _project(tmp_path)
-    config = project / "automata.yaml"
-    config.write_text(
-        config.read_text().replace(
-            "website:\n", "website:\n  clean_build_directory: false\n"
-        )
-    )
-    demo = _with_recipe(
-        project, project / "content" / "demos", "cp source.txt notes.txt"
-    )
-    (demo / "source.txt").write_text("version one\n")
-    rebuilder, _, _ = _rebuilder(project)
+    rebuilder, _, messages = _rebuilder(project)
     rebuilder.build()
 
-    # when: its recipe's source changes
-    (demo / "source.txt").write_text("version two\n")
+    # when: a publication.yaml appears in the content directory
+    (project / "content" / "demos").mkdir()
+    (project / "content" / "demos" / "publication.yaml").write_text("artifacts: {}\n")
     rebuilder.poll()
 
-    # then: the recipe runs again, as `automata build` would run it
-    exported = next((project / "_build").rglob("notes.txt"))
-    assert exported.read_text() == "version two\n"
+    # then: it isn't taken for a page; the full build reports the error
+    assert any("content directory" in m for m in messages if m.startswith("Error"))
 
 
 def test_a_changed_ignore_applies_to_the_next_poll(tmp_path):

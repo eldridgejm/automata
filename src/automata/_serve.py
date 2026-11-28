@@ -160,7 +160,6 @@ class Rebuilder:
         self._files: Snapshot = {}
         # the materials' directories, and those whose recipes run (so where
         # builds write files), as of the last full build that succeeded
-        self._material_dirs: set[Path] | None = None
         self._recipe_dirs: set[Path] | None = None
 
     def _snapshot(self) -> Snapshot:
@@ -204,7 +203,6 @@ class Rebuilder:
             for publication in collection.publications.values()
             for artifact in publication.artifacts.values()
         ]
-        self._material_dirs = {artifact.workdir.resolve() for artifact in artifacts}
         self._recipe_dirs = {
             artifact.workdir.resolve()
             for artifact in artifacts
@@ -240,13 +238,11 @@ class Rebuilder:
 
     def _is_page(self, path: Path) -> bool:
         """Whether *path* is one of the website's pages: in the content
-        directory, but neither in a material's directory nor describing
-        materials."""
-        resolved = path.resolve()
+        directory, and not a materials file (which is an error there, that a
+        full build reports)."""
         return (
-            resolved.is_relative_to(self.content_dir)
+            path.resolve().is_relative_to(self.content_dir)
             and path.name not in _MATERIALS_FILES
-            and not any(resolved.is_relative_to(d) for d in self._material_dirs or ())
         )
 
     def poll(self) -> bool:

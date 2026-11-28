@@ -43,6 +43,7 @@ from .materials import (
     UnbuiltArtifact,
     Universe,
 )
+from .materials.exceptions import DiscoveryError
 from .publish import BUILTIN_STRATEGIES, PublishResult, Strategy
 from .util.resolution import local_time, now, times_in
 from .util.yaml import SourceMap
@@ -485,6 +486,12 @@ class Automata:
         dot (``.git``, ``.venv``), and those listed under ``ignore`` are
         skipped.
 
+        Raises
+        ------
+        automata.materials.exceptions.DiscoveryError
+            If a ``collection.yaml`` or ``publication.yaml`` is in the content
+            directory (materials can't be there), or the materials are invalid.
+
         Returns
         -------
         Universe[UnbuiltArtifact]
@@ -506,13 +513,28 @@ class Automata:
         # the build directory holds copies of materials (and, without cleaning,
         # stale ones), and hidden directories (.git, .venv) hold none
         build_dir = (self.path / self.config.website.build_directory).resolve()
+        content_dir = (self.path / self.config.website.content_directory).resolve()
 
         def skip(directory: Path) -> bool:
             return (
                 directory.name.startswith(".")
-                or directory.resolve() == build_dir
+                or directory.resolve() in (build_dir, content_dir)
                 or is_ignored(directory, self.path, self.config.ignore)
             )
+
+        # materials can't live in the content directory: its files are copied
+        # into the site, so their publication.yaml would be published, and
+        # would stop the next build from cleaning the build directory
+        for file in _materials_files_in(content_dir):
+            error = DiscoveryError(
+                "Materials can't be in the content directory "
+                f'("{self.config.website.content_directory}"): move this '
+                f"{file.name} and its publication's files out of it.",
+                file=file,
+            )
+            if errors is None:
+                raise error
+            errors.append(error)
 
         return materials.discover(
             self.path,
@@ -1033,3 +1055,19 @@ def _naming_target(name: str) -> Iterator[None]:
         yield
     except Error as e:
         raise Error(f'Publish target "{name}": {e}') from e
+
+
+def _materials_files_in(directory: Path) -> list[Path]:
+    """The collection.yaml and publication.yaml files under *directory*,
+    outside hidden directories (which are neither discovered nor published)."""
+    if not directory.is_dir():
+        return []
+    found: list[Path] = []
+    for parent, dirnames, filenames in directory.walk():
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        found.extend(
+            parent / name
+            for name in sorted(filenames)
+            if name in (constants.COLLECTION_FILE, constants.PUBLICATION_FILE)
+        )
+    return found

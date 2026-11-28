@@ -130,8 +130,8 @@ absolute path such as ``/course/`` (``/course`` redirects there), and opened
 in the default browser once it is built (unless ``--no-open``). Pages reload
 themselves after each rebuild. A new or changed page only re-renders the
 website, which is quick; any other change (to ``automata.yaml``, the
-materials, including those in the content directory, an extension, or a
-deleted page) reloads the project and builds it all. If a build fails, the
+materials, an extension, or a deleted page) reloads the project and builds
+it all. If a build fails, the
 error is printed, and shown at the bottom of the open pages, while the last
 good build is still served.
 

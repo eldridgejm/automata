@@ -245,6 +245,8 @@ Website generation settings:
    * - ``content_directory``
      - *(required)*
      - Path to the directory containing pages (Markdown, HTML, static files).
+       Materials can't be in it: a ``collection.yaml`` or ``publication.yaml``
+       under it is an error, since everything in it is copied into the site.
    * - ``build_directory``
      - *(required)*
      - Path to the output directory.
