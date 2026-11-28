@@ -407,6 +407,11 @@ material, for instance to preview them::
 
     automata pipeline export-materials --all --to _materials
 
+An artifact whose destination would be its own source (``--to .`` from the
+project directory, say) is an error, as is a directory artifact with a broken
+symbolic link in it, or one to a directory containing it; the error comes
+before that artifact's destination is deleted or written.
+
 ``automata pipeline render-website``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

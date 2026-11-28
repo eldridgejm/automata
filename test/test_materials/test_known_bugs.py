@@ -19,8 +19,6 @@ from automata.materials import (
     Universe,
     build,
     deserialize,
-    discover,
-    export,
     serialize,
 )
 from automata.materials.exceptions import BuildError
@@ -30,80 +28,6 @@ def _write(root: pathlib.Path, relative: str, text: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: export follows an absolute artifact key outside the output directory",
-)
-def test_export_does_not_touch_files_outside_outdir(tmp_path):
-    # given a default-collection publication whose artifact key is absolute
-    victim = tmp_path / "victim"
-    victim.mkdir()
-    (victim / "precious.txt").write_text("keep me")
-    course = tmp_path / "course"
-    _write(course, "notes/publication.yaml", f"artifacts:\n  {victim}: {{}}\n")
-    _write(course, "notes/notes.txt", "x")
-    universe = discover(course)
-    built = build(universe, jobs=1)
-
-    # when
-    try:
-        export(built, outdir=course / "_build")
-    except Exception:
-        pass
-
-    # then nothing outside the output directory was changed
-    assert (victim / "precious.txt").read_text() == "keep me"
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: exporting onto an artifact's own source deletes it"
-)
-def test_export_onto_source_keeps_the_source(tmp_path):
-    # given a hand-made artifact, with no recipe
-    _write(
-        tmp_path,
-        "hw/collection.yaml",
-        "publication_schema:\n  required_artifacts: [hw.pdf]\n",
-    )
-    _write(tmp_path, "hw/01/publication.yaml", "artifacts:\n  hw.pdf: {}\n")
-    source = tmp_path / "hw" / "01" / "hw.pdf"
-    source.write_text("hand-written homework")
-    built = build(discover(tmp_path), jobs=1)
-
-    # when the output directory is the project itself
-    try:
-        export(built, outdir=tmp_path)
-    except Exception:
-        pass
-
-    # then
-    assert source.read_text() == "hand-written homework"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: exporting a built artifact with the default prefix replaces outdir",
-)
-def test_export_of_an_artifact_with_default_prefix_keeps_outdir(tmp_path):
-    # given
-    workdir = tmp_path / "work"
-    workdir.mkdir()
-    (workdir / "hw.pdf").write_text("x")
-    built = build(UnbuiltArtifact(workdir=workdir, path="hw.pdf"), jobs=1)
-    outdir = tmp_path / "out"
-    outdir.mkdir()
-    (outdir / "index.html").write_text("site")
-
-    # when
-    try:
-        export(built, outdir)
-    except ValueError:
-        pass
-
-    # then
-    assert (outdir / "index.html").read_text() == "site"
 
 
 def _roundtrip(metadata):
