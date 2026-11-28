@@ -998,6 +998,28 @@ def test_merge_keys_are_allowed_in_automata_yaml(tmp_path: Path) -> None:
     assert config.website.build_directory == "./build"
 
 
+def test_a_key_merged_from_a_list_of_anchors_is_located_where_its_value_is(tmp_path):
+    # given build.jobs merged from the first of two anchors (YAML takes the
+    # first), whose jobs: 0 is on line 8
+    config = _write_files(
+        tmp_path,
+        {
+            "automata.yaml": _COURSE_YAML + "vars:\n"
+            "  serial: &serial {jobs: 0}\n"
+            "  parallel: &parallel {jobs: 4}\n"
+            "build:\n"
+            "  <<: [*serial, *parallel]\n" + _SITE_YAML
+        },
+    )
+
+    # when the configuration is read
+    with pytest.raises(exceptions.Error) as excinfo:
+        read_config(config)
+
+    # then the error is located on line 8
+    assert str(excinfo.value).startswith(f"{config}:8: build.jobs: ")
+
+
 def test_numeric_keys_are_read_as_strings(tmp_path: Path) -> None:
     config_file = _write_config(tmp_path, _DEFAULT_THEME)
     config_file.write_text(

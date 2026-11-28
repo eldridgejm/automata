@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from automata import Automata, exceptions
-from automata.config import is_ignored, read_config
+from automata import Automata
+from automata.config import is_ignored
 
 _COURSE = """\
 course:
@@ -63,33 +63,6 @@ def test_check_accepts_frontmatter_that_uses_the_course(tmp_path):
 
     # then there are no problems
     assert problems == []
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="bug: a key merged from a list of anchors is located at the last one",
-)
-def test_a_key_merged_from_a_list_of_anchors_is_located_where_its_value_is(tmp_path):
-    # given build.jobs merged from the first of two anchors (YAML takes the
-    # first), whose jobs: 0 is on line 8
-    config = _write(
-        tmp_path,
-        {
-            "automata.yaml": _COURSE + "vars:\n"
-            "  serial: &serial {jobs: 0}\n"
-            "  parallel: &parallel {jobs: 4}\n"
-            "build:\n"
-            "  <<: [*serial, *parallel]\n" + _WEBSITE
-        },
-    )
-
-    # when the configuration is read
-    with pytest.raises(exceptions.Error) as excinfo:
-        read_config(config)
-
-    # then the error is located on line 8
-    assert str(excinfo.value).startswith(f"{config}:8: build.jobs: ")
 
 
 @pytest.mark.xfail(
