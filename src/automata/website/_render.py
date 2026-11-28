@@ -23,10 +23,11 @@ from ..hooks import (
 from ..materials import ExportedArtifact, Universe, deserialize
 from ..util import markdown as markdown_util
 from ..util.resolution import (
+    ConfigError,
     TemplateError,
-    describe_config_error,
     explain,
     format_keypath,
+    located,
     now,
     resolve,
 )
@@ -265,46 +266,47 @@ class _BoundElement:
                     f"configuration.)"
                 )
 
+        # errors are located where the configuration is written: under
+        # website.elements.<name> in automata.yaml (or a file it includes), or
+        # within the configuration a page passed
+        location = located(prefix=prefix, source_map=source_map)
         try:
-            # an element renders a resolved configuration. A configuration
-            # passed in a page is resolved here; one from website.elements may
-            # already be, and isn't resolved again (which would evaluate a ${ in
-            # its values a second time). Without a schema (only for an element
-            # given to render() directly: Automata requires one, see
-            # element_schemas) the configuration is used as it is
-            schema = getattr(self.element, "schema", None)
-            if not resolved and schema is not None:
-                config = resolve(config, schema)
-            return self.element.render(config)
-        except smartconfig.exceptions.ResolutionError as e:
-            # the templates of a resolved configuration were made when
-            # automata.yaml was read, so a TemplateError's keypath is already
-            # from its root (website.elements.<name>...)
-            if resolved and isinstance(e, TemplateError):
-                keypath = tuple(e.keypath)
-            else:
-                keypath = (*prefix, *e.keypath)
-            # explained as in automata.yaml, except that a page writes a
-            # template as {"__template__": ...}, not with !template
-            if source_map is not None:
-                located = source_map.value_at(keypath)
-            else:
-                located = value_at(config, e.keypath)
-            reason = explain(
-                e,
-                keypath,
-                located,
-                deferred_names=TEMPLATE_ONLY_NAMES,
-                line_of=(
-                    (lambda at: source_map.locate(at)[1])
-                    if source_map is not None
-                    else None
-                ),
-                in_page=where is not None,
-            )
-            message = describe_config_error(reason, keypath, source_map=source_map)
-            if where is not None:
-                message = f"{where}: {message}"
+            with location:
+                try:
+                    # an element renders a resolved configuration. A
+                    # configuration passed in a page is resolved here; one from
+                    # website.elements may already be, and isn't resolved again
+                    # (which would evaluate a ${ in its values a second time).
+                    # Without a schema (only for an element given to render()
+                    # directly: Automata requires one, see element_schemas) the
+                    # configuration is used as it is
+                    schema = getattr(self.element, "schema", None)
+                    if not resolved and schema is not None:
+                        config = resolve(config, schema)
+                    return self.element.render(config)
+                except smartconfig.exceptions.ResolutionError as e:
+                    # the templates of a resolved configuration were made when
+                    # automata.yaml was read, so a TemplateError's keypath is
+                    # already from its root (website.elements.<name>...)
+                    from_root = resolved and isinstance(e, TemplateError)
+                    keypath = location.keypath(e.keypath, from_root)
+                    # explained as in automata.yaml, except that a page writes
+                    # a template as {"__template__": ...}, not with !template
+                    if source_map is not None:
+                        written = source_map.value_at(keypath)
+                    else:
+                        written = value_at(config, e.keypath)
+                    reason = explain(
+                        e,
+                        keypath,
+                        written,
+                        deferred_names=TEMPLATE_ONLY_NAMES,
+                        line_of=location.line_of,
+                        in_page=where is not None,
+                    )
+                    raise ConfigError(reason, e.keypath, from_root=from_root) from None
+        except ConfigError as e:
+            message = str(e) if where is None else f"{where}: {e}"
             raise WebsiteError(message + note) from None
         except smartconfig.exceptions.Error as e:
             raise WebsiteError(
