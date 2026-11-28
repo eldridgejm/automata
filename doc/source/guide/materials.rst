@@ -3,8 +3,11 @@ Defining Materials
 
 Materials are described by files next to them: a ``collection.yaml`` for each
 collection, and a ``publication.yaml`` for each publication. automata discovers
-them by walking the project directory (skipping the build directory, hidden
-directories, and those listed under ``ignore``).
+them by walking the project directory (skipping the build directory, the
+content directory, hidden directories, and those listed under ``ignore``).
+Materials can't be in the content directory, whose files are copied into the
+site as they are: a ``collection.yaml`` or ``publication.yaml`` there is an
+error.
 
 
 Directory structure
@@ -28,10 +31,13 @@ Directory structure
                 publication.yaml
                 slides.tex
 
-Each collection directory contains a ``collection.yaml`` and one or more
-subdirectories, each containing a ``publication.yaml``. A publication's
-directory usually holds its files too, though an artifact's ``path``
-(relative to the publication's directory) can point elsewhere.
+Each collection directory contains a ``collection.yaml`` and subdirectories,
+each containing a ``publication.yaml``. A collection is named by its path
+relative to the project (``homeworks``), and a publication by its path relative
+to its collection (``hw01``); a publication can be deeper in its collection
+(``2026/hw01``). A publication's directory usually holds its files too, though
+an artifact's ``path`` (relative to the publication's directory) can point
+elsewhere.
 
 A ``publication.yaml`` that isn't inside any collection belongs to the
 ``default`` collection, which takes any artifacts and has no metadata schema.
@@ -72,14 +78,22 @@ Defines the schema for all publications in the collection:
 
 Fields:
 
-- ``required_artifacts``: Artifact names that must exist in every publication.
-- ``optional_artifacts``: Artifact names that may exist.
-- ``metadata_schema``: A smartconfig schema defining required and optional
-  metadata keys with types.
+- ``required_artifacts`` (required): Artifact names that every publication
+  must have. Write ``[]`` for none.
+- ``optional_artifacts``: Artifact names that publications may have. Default:
+  ``[]``.
+- ``metadata_schema``: The schema of each publication's ``metadata``: its
+  ``required_keys`` and ``optional_keys``, each mapping a key to its schema (a
+  ``type`` --- ``string``, ``integer``, ``float``, ``boolean``, ``date``,
+  ``datetime``, ``list``, ``dict``, or ``any`` --- and optionally
+  ``nullable`` and a ``default``). An optional key without a ``default`` is
+  left out of a publication that doesn't give it. Without a
+  ``metadata_schema``, the metadata isn't checked. Default: none.
 - ``allow_unspecified_artifacts``: If ``true``, publications may contain
   artifacts not listed above. Default: ``false``.
-- ``is_ordered``: If ``true``, publications are processed in directory-name
-  order and each has access to a ``previous`` variable. Default: ``false``.
+- ``is_ordered``: If ``true``, the publications are in the order of their
+  directory names, and each but the first has access to the one before it as
+  ``previous`` (see :ref:`relative-dates`). Default: ``false``.
 
 Collections may also define **templates**: values shared by their
 publications, filled in for each publication that uses them. Each one must be
@@ -139,7 +153,11 @@ only while the materials are discovered: they aren't written to
 ``publication.yaml``
 --------------------
 
-Defines a single publication's metadata and artifacts:
+Defines a single publication's metadata and artifacts. ``artifacts`` is
+required (``artifacts: {}`` for a publication with none); ``metadata`` is
+checked against the collection's ``metadata_schema``. Its values can use
+``vars``, ``course``, the publication itself as ``this`` (as in
+``${ this.metadata.due }``), and, in an ordered collection, ``previous``.
 
 .. code-block:: yaml
 
@@ -173,19 +191,29 @@ Artifact fields:
      - Description
    * - ``path``
      - artifact key
-     - Path to the produced file, relative to the publication directory.
+     - Path to the produced file or directory, relative to the publication
+       directory.
    * - ``recipe``
      - ``null``
      - Shell command to build the artifact. Run from the publication directory.
+       Without one, the file must already exist.
    * - ``release_time``
      - ``null``
-     - When the artifact becomes visible.
+     - When the artifact is published: a datetime (with a time, see
+       :ref:`date-phrases`) in the course's time zone. Until then, its recipe
+       isn't run and it isn't exported. Without one, it is published at once.
    * - ``ready``
      - ``true``
-     - Set to ``false`` to exclude this artifact from the build output.
+     - Set to ``false`` to leave this artifact out of the build: its recipe
+       isn't run and it isn't exported, whatever its ``release_time``.
    * - ``missing_ok``
      - ``false``
-     - If ``true``, no error when the file doesn't exist after building.
+     - If ``true``, no error when the file doesn't exist after building; the
+       artifact is left out.
+
+An artifact that is left out (not released yet, not ready, or missing) is
+missing only from its publication's ``artifacts``: the publication and its
+metadata are still exported, for the website to show.
 
 
 .. _metadata-in-materials:

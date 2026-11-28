@@ -43,11 +43,18 @@ Top-level structure
       events:
         ...
 
-    # Website generation settings
+    # Website generation settings (required)
     website:
       theme: default
       content_directory: content
       build_directory: _build
+
+    # Where `automata publish` deploys the site (optional)
+    publish:
+      github:
+        strategy: gh-pages
+
+Any other top-level key is an error.
 
 
 ``course``
@@ -132,6 +139,11 @@ Variables can be nested:
 Referenced as ``${ vars.gradescope.url }``. (The course's name, title, and
 term belong in ``course``.)
 
+A ``${ ... }`` in ``automata.yaml`` can refer to any value in the file by its
+keys, such as ``${ vars.midterm_date }``, ``${ course.term }``, or
+``${ website.base_path }``. Names that are filled in later, such as
+``publication``, can be used only in a template (see :ref:`interpolation`).
+
 
 ``extensions``
 --------------
@@ -188,10 +200,11 @@ serve`` doesn't watch them either. Optional; by default, nothing is ignored.
 A path may also be written with ``./`` (``./_previous``). A symlinked
 directory is matched by its own path in the project, not by where it points.
 
-Directories whose names start with a dot (such as ``.git``) and the build
-directory are always skipped, without being listed. ``automata serve`` also
-never watches directories named ``venv``, ``node_modules`` or
-``__pycache__``, wherever they are.
+Directories whose names start with a dot (such as ``.git``), the build
+directory, and the content directory are always skipped, without being listed
+(materials in the content directory are an error; see :doc:`materials`).
+``automata serve`` also never watches directories named ``venv``,
+``node_modules`` or ``__pycache__``, wherever they are.
 
 
 ``build``
@@ -290,6 +303,13 @@ Website generation settings:
        its entry here. See :ref:`configuring-elements`.
 
 
+``publish``
+-----------
+
+Where ``automata publish`` deploys the site: targets keyed by name, each with
+a ``strategy`` and its ``config``. Optional; see :doc:`deployment`.
+
+
 ``calendar``
 ------------
 
@@ -368,12 +388,14 @@ Use ``!include`` to split configuration across files:
       elements:
         schedule: !include "schedule.yaml"
 
-The value is the included file's contents, read as UTF-8. The path may use
-variables (``!include "${ vars.shared }"``). A relative path is resolved
-relative to the file containing the ``!include``, and included files can
-include others, but not themselves: a file that includes itself, directly or
-through other files, is an error naming the files. An ``!include`` inside a
-``!raw`` value is kept as written.
+The value is the included file's contents, read as UTF-8. ``!include`` works in
+``automata.yaml`` and the files it includes, not in ``collection.yaml`` or
+``publication.yaml``. The path may use variables
+(``!include "${ vars.shared }"``). A relative path is resolved relative to the
+file containing the ``!include``, and included files can include others, but
+not themselves: a file that includes itself, directly or through other files,
+is an error naming the files. An ``!include`` inside a ``!raw`` value is kept
+as written.
 
 ``!include "schedule.yaml"`` is shorthand for a mapping with the single key
 ``__include__``, which can also be written out:

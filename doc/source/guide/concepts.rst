@@ -34,17 +34,22 @@ The build pipeline
 When you run ``automata build``, these steps happen in sequence:
 
 0. **Clean.** The build directory is emptied (keeping entries such as
-   ``.git``), so it holds only what this build produces.
+   ``.git``), so it holds only what this build produces. (Set
+   ``website.clean_build_directory`` to ``false`` to skip this step.)
 
 1. **Discover.** automata finds all materials: the ``collection.yaml`` and
-   ``publication.yaml`` files in the project.
+   ``publication.yaml`` files in the project (outside the build and content
+   directories, hidden directories, and those listed under ``ignore``).
 
 2. **Build materials.** For artifacts with recipes, automata runs
-   the shell commands to produce artifact files. Artifacts with future release
-   times or ``ready: false`` are filtered out.
+   the shell commands to produce artifact files. An artifact whose release
+   time is in the future, or that has ``ready: false``, is skipped: its recipe
+   isn't run, and it isn't exported. Its publication is still exported, with
+   its metadata and its other artifacts, so a schedule can list a lecture
+   before its slides are posted.
 
-3. **Export.** The resulting artifacts are copied to the build directory and a
-   ``materials.json`` manifest is written.
+3. **Export.** The resulting artifacts are copied into the build directory
+   (under ``materials/``, by default) and a ``materials.json`` manifest is written.
 
 4. **Render website.** The website is rendered using the content directory,
    the exported materials, the theme templates, and any extensions.
@@ -55,7 +60,8 @@ Variable interpolation
 ----------------------
 
 automata uses a Jinja2-based interpolation system. Variables defined in the
-``vars`` section of ``automata.yaml`` are available everywhere:
+``vars`` section of ``automata.yaml``, and the ``course`` section, are
+available everywhere:
 
 - In ``automata.yaml`` itself
 - In ``collection.yaml`` and ``publication.yaml`` files
@@ -66,9 +72,9 @@ The template syntax uses ``${ ... }`` for variable substitution and
 
 .. code-block:: markdown
 
-    # ${ vars.course_name }
+    # ${ course.name }: ${ course.title }
 
-    {% if vars.term == "Spring 2026" %}
+    {% if course.term == "Spring 2026" %}
     Office hours are on Tuesdays.
     {% endif %}
 
@@ -82,12 +88,12 @@ value, write it with ``!splice``:
 .. code-block:: yaml
 
     vars:
-      course: {name: DSC 40B, topics: [Sorting, Graphs]}
-      title: ${ vars.course }                      # error: a mapping
-      name: ${ vars.course.name }                  # "DSC 40B"
-      first_topic: ${ vars.course.topics[0] }      # "Sorting"
-      topics: ${ vars.course.topics | join(", ") } # "Sorting, Graphs"
-      copy: !splice vars.course                    # the whole mapping
+      midterm: {room: CENTR 115, topics: [Sorting, Graphs]}
+      title: ${ vars.midterm }                       # error: a mapping
+      room: ${ vars.midterm.room }                   # "CENTR 115"
+      first_topic: ${ vars.midterm.topics[0] }       # "Sorting"
+      topics: ${ vars.midterm.topics | join(", ") }  # "Sorting, Graphs"
+      final: !splice vars.midterm                    # the whole mapping
 
 A template (see :doc:`materials`) is used with ``!use`` instead. Error
 messages call these by their function names, ``__splice__`` and ``__use__``.
