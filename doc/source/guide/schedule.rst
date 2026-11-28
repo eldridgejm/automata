@@ -119,6 +119,17 @@ Activities are placed into weeks by their ``start_displaying_on`` dates.
        latest week (before the first week starts, in the first week). ``urgent: true`` adds emphasis. ``start_displaying_on`` (a
        date, optional) hides the announcement until that date; like a release
        time, it takes effect when the site is next built.
+   * - ``no_primary_activities_message``
+     - Shown (as Markdown), centered, in place of the primary activities in a
+       week that has none. Defaults to ``"No lectures this week :("``;
+       ``null`` shows nothing.
+   * - ``primary_activities_not_yet_displayed_message``
+     - Shown instead in a week whose primary activities are not displayed yet
+       (their ``start_displaying_on`` is in the future). Defaults to
+       ``"Lectures not yet posted..."``; ``null`` shows nothing.
+   * - ``no_primary_activities_messages``
+     - List of ``{week, message}`` objects: a week's own message, used in
+       place of either message above, e.g. ``{week: 9, message: "No lectures: Thanksgiving"}``.
 
 
 Activity collections
