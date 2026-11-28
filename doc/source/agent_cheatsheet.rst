@@ -653,7 +653,8 @@ The week-by-week schedule:
   weeks is a problem ``automata check`` reports.
 - ``announcements``: ``{week, content}`` (Markdown), optional ``urgent``
   (``false``) and ``start_displaying_on``. ``week`` must be one of the
-  schedule's weeks; ``null`` shows it in the latest week so far.
+  schedule's weeks (``automata check`` reports one that isn't); ``null``
+  shows it in the latest week so far.
 - ``no_primary_activities_message`` (``"No lectures this week :("``),
   ``primary_activities_not_yet_displayed_message`` (``"Lectures not yet
   posted..."``), each ``null`` for none, and ``no_primary_activities_messages``,
@@ -749,7 +750,7 @@ the course's time zone, or ``+N``/``-N`` days from now) act as if it were then.
     each page's frontmatter and syntax, the theme's and extensions' templates,
     and the publish targets' options. Run it after every change. Some mistakes
     are found only by building (a failing recipe, a misspelled name inside a
-    template, a bad ``week_order``).
+    template).
 ``automata status [--verbose] [--json]``
     What is released, scheduled (and when), not ready, or missing. Builds
     nothing.
@@ -830,7 +831,8 @@ Common mistakes
   ``9``, so ``previous`` and the listing's order go wrong.
 - Leaving a schedule event (a midterm, say) outside the weeks of
   ``week_topics``: it isn't shown, and ``automata check`` reports it. Add a
-  week.
+  week. An announcement for a week the schedule doesn't have fails the build,
+  and ``check`` reports it too.
 - Expecting a ``vars`` value written as a phrase (``3 days after
   2026-10-01``) to be a date in a page: it is a string. Write a date, or use
   ``!datetime.parse``.

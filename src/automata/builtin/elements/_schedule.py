@@ -660,18 +660,11 @@ def make_announcements(
     candidates = past_weeks or future_weeks
     most_recent_week = candidates[0] if candidates else None
 
-    numbers = sorted(week.number for week in weeks)
-    for i, announcement_config in enumerate(element_config.get("announcements", [])):
-        week = announcement_config["week"]
-        if week is not None and week not in week_to_announcements:
-            raise smartconfig.exceptions.ResolutionError(
-                f"Week {week} is not in the schedule, which has weeks "
-                f"{numbers[0]} to {numbers[-1]}."
-                if numbers
-                else f"Week {week} is not in the schedule, which has no weeks.",
-                ("announcements", str(i), "week"),
-            )
-
+    for keypath, message in _weeks_not_in_schedule(
+        element_config, [week.number for week in weeks], "announcements"
+    ):
+        raise smartconfig.exceptions.ResolutionError(message, keypath)
+    for announcement_config in element_config.get("announcements", []):
         start = announcement_config.get("start_displaying_on")
         if start is not None and start > current_date:
             continue
@@ -732,6 +725,70 @@ def events_outside_weeks(
         for i, event in enumerate(config.get("events", []))
         if automata.util.weeks.find_week(weeks, event["date"]) is None
     ]
+
+
+# the orders the weeks can be shown in (see order_weeks)
+WEEK_ORDERS = ("this_week_first", "chronological")
+
+
+def _week_order_problem(week_order: str) -> str:
+    return f'Expected "{WEEK_ORDERS[0]}" or "{WEEK_ORDERS[1]}", but got "{week_order}".'
+
+
+def _weeks_not_in_schedule(
+    config: dict[str, Any], numbers: list[int], key: str
+) -> list[tuple[tuple[str, ...], str]]:
+    """The entries of *key* (``announcements`` or
+    ``no_primary_activities_messages``) in the schedule *config* whose ``week``
+    is none of the schedule's week *numbers*, as (keypath, message) pairs. An
+    announcement's week may be null (the latest week so far)."""
+    numbers = sorted(numbers)
+    if numbers:
+        null = (
+            " (or null, for the latest week so far)" if key == "announcements" else ""
+        )
+        advice = (
+            f"which has weeks {numbers[0]} to {numbers[-1]}. Use one of them{null}, "
+            f"or add a week to week_topics."
+        )
+    else:
+        advice = "which has no weeks. Add them to week_topics."
+    problems: list[tuple[tuple[str, ...], str]] = []
+    for i, entry in enumerate(config.get(key, [])):
+        week = entry["week"]
+        if week not in numbers and not (key == "announcements" and week is None):
+            message = f"Week {week} is not in the schedule, {advice}"
+            problems.append(((key, str(i), "week"), message))
+    return problems
+
+
+def config_problems(
+    config: dict[str, Any],
+    first_week_start: datetime.date,
+    first_week_number: int = 1,
+) -> list[tuple[tuple[str, ...], str]]:
+    """The mistakes in the schedule *config* that its schema can't catch, as
+    (keypath in the config, message) pairs: a ``week_order`` that isn't one
+    of :data:`WEEK_ORDERS`, events in none of its weeks, and announcements
+    and ``no_primary_activities_messages`` for weeks it doesn't have.
+
+    ``automata check`` reports these. Building fails on all but the events,
+    which it warns about.
+    """
+    problems: list[tuple[tuple[str, ...], str]] = []
+    week_order = config.get("week_order", WEEK_ORDERS[0])
+    if week_order not in WEEK_ORDERS:
+        problems.append((("week_order",), _week_order_problem(week_order)))
+    problems += [
+        (("events", str(i)), message)
+        for i, message in events_outside_weeks(
+            config, first_week_start, first_week_number
+        )
+    ]
+    numbers = [first_week_number + i for i in range(len(config["week_topics"]))]
+    for key in ("announcements", "no_primary_activities_messages"):
+        problems += _weeks_not_in_schedule(config, numbers, key)
+    return problems
 
 
 def _warn_about_what_is_in_no_week(
@@ -814,20 +871,12 @@ def make_no_primary_activities_messages(
         for week in weeks
     }
 
-    numbers = sorted(messages)
-    for i, message_config in enumerate(
-        element_config.get("no_primary_activities_messages", [])
+    for keypath, message in _weeks_not_in_schedule(
+        element_config, list(messages), "no_primary_activities_messages"
     ):
-        week = message_config["week"]
-        if week not in messages:
-            raise smartconfig.exceptions.ResolutionError(
-                f"Week {week} is not in the schedule, which has weeks "
-                f"{numbers[0]} to {numbers[-1]}."
-                if numbers
-                else f"Week {week} is not in the schedule, which has no weeks.",
-                ("no_primary_activities_messages", str(i), "week"),
-            )
-        messages[week] = message_config["message"]
+        raise smartconfig.exceptions.ResolutionError(message, keypath)
+    for message_config in element_config.get("no_primary_activities_messages", []):
+        messages[message_config["week"]] = message_config["message"]
 
     return messages
 
@@ -866,8 +915,7 @@ def order_weeks(
         return sorted(weeks, key=lambda w: w.start_date)
     else:
         raise smartconfig.exceptions.ResolutionError(
-            f'Must be "this_week_first" or "chronological", not "{week_order}".',
-            ("week_order",),
+            _week_order_problem(week_order), ("week_order",)
         )
 
 

@@ -10,7 +10,7 @@ import jinja2
 
 from ._status import artifact_state
 from .builtin.elements import Schedule
-from .builtin.elements._schedule import events_outside_weeks
+from .builtin.elements._schedule import config_problems
 from .config import CONFIGURATION_FILENAME, course_variables
 from .exceptions import Error
 from .extensions import WebsiteInputs, website_inputs
@@ -30,8 +30,11 @@ class Problem:
     Attributes
     ----------
     area : str
-        What has the problem: ``"configuration"`` (a schedule's event in none
-        of its weeks), ``"materials"``, ``"pages"``, ``"templates"``, or
+        What has the problem: ``"configuration"`` (in a schedule configured
+        in ``website.elements``: a ``week_order`` that isn't one of the
+        choices, or an event, announcement or
+        ``no_primary_activities_messages`` entry in none of its weeks),
+        ``"materials"``, ``"pages"``, ``"templates"``, or
         ``"publish"``. (Other problems in ``website.elements`` are found when
         the project is read, like any in ``automata.yaml``.)
     message : str
@@ -94,16 +97,17 @@ def _check_materials(
 
 
 def _check_schedules(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
-    """The events of the schedules configured in ``website.elements`` that are in
-    none of their weeks, so would not be shown. (A schedule configured in a page
-    is warned about when the page is rendered.)"""
+    """The mistakes in the schedules configured in ``website.elements`` that
+    their schema doesn't catch (see ``config_problems``): building fails on
+    them, or, for events in none of the weeks, doesn't show them. (A schedule
+    configured in a page is checked when the page is rendered.)"""
     course = project.config.course
     problems = []
     for name, config in project.config.website.elements.items():
         element = inputs.elements.get(name)
         if not (isinstance(element, type) and issubclass(element, Schedule)):
             continue
-        for i, message in events_outside_weeks(
+        for keypath, message in config_problems(
             config, course.first_week_start, course.first_week_number
         ):
             try:
@@ -112,7 +116,7 @@ def _check_schedules(project: Automata, inputs: WebsiteInputs) -> list[Problem]:
                     ("website", "elements", name),
                     project._source_map,
                 ):
-                    raise ConfigError(message, ("events", i))
+                    raise ConfigError(message, keypath)
             except ConfigError as e:
                 problems.append(Problem("configuration", str(e)))
     return problems

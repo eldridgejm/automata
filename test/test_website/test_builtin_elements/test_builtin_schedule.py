@@ -817,7 +817,7 @@ def test_unknown_week_order_is_an_error_naming_the_choices(schedule_element):
 
     assert format_keypath(excinfo.value.keypath) == "week_order"
     assert excinfo.value.reason == (
-        'Must be "this_week_first" or "chronological", not "alphabetical".'
+        'Expected "this_week_first" or "chronological", but got "alphabetical".'
     )
 
 
@@ -1128,7 +1128,8 @@ def test_an_announcement_for_a_week_not_in_the_schedule_is_an_error(schedule_ele
 
     assert format_keypath(excinfo.value.keypath) == "announcements.1.week"
     assert excinfo.value.reason == (
-        "Week 5 is not in the schedule, which has weeks 1 to 3."
+        "Week 5 is not in the schedule, which has weeks 1 to 3. Use one of them "
+        "(or null, for the latest week so far), or add a week to week_topics."
     )
 
 

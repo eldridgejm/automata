@@ -410,8 +410,10 @@ It checks, each on its own:
 
 - ``automata.yaml``, including ``website.elements`` (unknown elements, and
   configurations that don't match their element's schema, whether or not a
-  page uses them), and the events of a schedule configured there that are in
-  none of its weeks, so would not be shown;
+  page uses them), and, in a schedule configured there, a ``week_order`` other
+  than ``this_week_first`` or ``chronological``, and events, announcements and
+  ``no_primary_activities_messages`` entries in none of its weeks (building
+  fails on all but the events, which it doesn't show);
 - the materials, one collection at a time, and released artifacts without a
   recipe whose file doesn't exist;
 - each page's frontmatter and template syntax;

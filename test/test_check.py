@@ -283,3 +283,99 @@ def test_a_schedule_event_outside_the_weeks_is_a_problem(tmp_path):
         "to 2025-01-19), so it is not shown. Add a week to week_topics, or move the "
         "event."
     ]
+
+
+def _schedule_project(tmp_path: Path, extra: str) -> Path:
+    """A project with a schedule of two weeks from Jan 6, and *extra* keys."""
+    return _write_project(
+        tmp_path / "project",
+        website_extra=(
+            "  elements:\n"
+            "    schedule:\n"
+            "      week_topics: [One, Two]\n"
+            "      primary_activity_collections: []\n"
+            "      secondary_activity_collections: []\n" + extra
+        ),
+    )
+
+
+def test_a_schedule_week_order_that_isnt_a_choice_is_a_problem(tmp_path):
+    project = _schedule_project(tmp_path, "      week_order: alphabetical\n")
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    assert _messages(problems, "configuration") == [
+        f"{project / 'automata.yaml'}:18: website.elements.schedule.week_order: "
+        'Expected "this_week_first" or "chronological", but got "alphabetical".'
+    ]
+
+
+def test_a_schedule_announcement_in_no_week_is_a_problem(tmp_path):
+    project = _schedule_project(
+        tmp_path,
+        "      announcements:\n"
+        "        - {week: 1, content: Welcome}\n"
+        "        - week: 3\n"
+        "          content: Bye\n",
+    )
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    assert _messages(problems, "configuration") == [
+        f"{project / 'automata.yaml'}:20: "
+        "website.elements.schedule.announcements.1.week: Week 3 is not in the "
+        "schedule, which has weeks 1 to 2. Use one of them (or null, for the "
+        "latest week so far), or add a week to week_topics."
+    ]
+
+
+def test_a_no_primary_activities_message_in_no_week_is_a_problem(tmp_path):
+    project = _schedule_project(
+        tmp_path,
+        "      no_primary_activities_messages:\n"
+        "        - {week: 0, message: Holiday}\n",
+    )
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    assert _messages(problems, "configuration") == [
+        f"{project / 'automata.yaml'}:19: "
+        "website.elements.schedule.no_primary_activities_messages.0.week: Week 0 "
+        "is not in the schedule, which has weeks 1 to 2. Use one of them, or add "
+        "a week to week_topics."
+    ]
+
+
+def test_every_schedule_problem_is_reported(tmp_path):
+    project = _schedule_project(
+        tmp_path,
+        "      week_order: backwards\n"
+        "      events: [{name: Final, date: 2025-01-21}]\n"
+        "      announcements: [{week: 9, content: Bye}]\n"
+        "      no_primary_activities_messages: [{week: 9, message: Off}]\n",
+    )
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    keypaths = [m.split(": ")[1] for m in _messages(problems, "configuration")]
+    assert keypaths == [
+        "website.elements.schedule.week_order",
+        "website.elements.schedule.events.0",
+        "website.elements.schedule.announcements.0.week",
+        "website.elements.schedule.no_primary_activities_messages.0.week",
+    ]
+
+
+def test_a_schedule_week_in_a_schedule_with_no_weeks_says_to_add_weeks(tmp_path):
+    project = _schedule_project(
+        tmp_path, "      announcements: [{week: 1, content: Hi}]\n"
+    )
+    config = project / "automata.yaml"
+    config.write_text(config.read_text().replace("[One, Two]", "[]"))
+
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    assert _messages(problems, "configuration")[0].endswith(
+        "announcements.0.week: Week 1 is not in the schedule, which has no weeks. "
+        "Add them to week_topics."
+    )

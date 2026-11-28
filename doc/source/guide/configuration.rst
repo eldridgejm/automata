@@ -63,8 +63,9 @@ Any other top-level key is an error.
 The course (required). It is available everywhere ``vars`` is, as ``course``
 (e.g. ``${ course.name }``), and automata uses it: the default theme's titles
 are the course's name and title (unless set in the theme's config), and its
-weeks are the schedule's and ``automata calendar``'s. Times are in the course's ``timezone``, whatever the
-time zone of the machine that builds the site.
+weeks are the schedule's and ``automata calendar``'s. Times are in the
+course's ``timezone``, whatever the time zone of the machine that builds the
+site.
 
 .. list-table::
    :widths: 25 15 60

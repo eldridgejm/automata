@@ -326,6 +326,18 @@ MISTAKES = {
         "",
         "is in none of its weeks",
     ),
+    "a week_order that isn't one of the choices": (
+        "website/schedule.yaml",
+        "announcements:",
+        "week_order: newest_first\n\nannouncements:",
+        'Expected "this_week_first" or "chronological", but got "newest_first"',
+    ),
+    "an announcement for a week the schedule doesn't have": (
+        "website/schedule.yaml",
+        "  - week: 1\n",
+        "  - week: 11\n",
+        "Week 11 is not in the schedule",
+    ),
     "publication used in a plain value of the schedule": (
         "website/schedule.yaml",
         "content: Welcome to ${ course.name }!",
