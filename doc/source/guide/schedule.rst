@@ -1,9 +1,10 @@
 The Schedule Element
 ====================
 
-The ``schedule`` element renders a week-by-week course schedule. It is one of
-the most powerful features of automata, automatically organizing lectures,
-homeworks, and other activities into a weekly view.
+The ``schedule`` element renders a week-by-week course schedule: each week's
+topic, events and announcements, and its activities, made from the
+publications of collections (lectures, homeworks, ...) and shown once their
+dates come.
 
 
 Basic usage
@@ -21,7 +22,14 @@ Then place it in a page:
 
 .. code-block:: markdown
 
+    ---
+    template: cards.html
+    ---
+
     ${ elements.schedule() }
+
+In the default theme, ``cards.html`` lays the weeks out as cards on the page's
+background, rather than as the text of an article, as ``page.html`` would.
 
 
 Schedule configuration
@@ -90,7 +98,10 @@ Configuration fields
 The weeks are numbered from the course's ``first_week_start`` and
 ``first_week_number``, in the ``course`` section of ``automata.yaml`` (see
 :doc:`configuration`); the schedule has no settings of its own for them.
-Activities are placed into weeks by their ``start_displaying_on`` dates.
+
+``week_topics``, ``primary_activity_collections`` and
+``secondary_activity_collections`` are required (a list of collections can be
+empty, ``[]``); the other fields are optional.
 
 .. list-table::
    :header-rows: 1
@@ -98,27 +109,36 @@ Activities are placed into weeks by their ``start_displaying_on`` dates.
 
    * - Field
      - Description
-   * - ``week_order``
-     - Display order: ``"this_week_first"`` (the current week at top, then
-       the past weeks, most recent first, then the future weeks) or
-       ``"chronological"`` (the first week first). Dividers mark the past
-       weeks (in ``"this_week_first"`` order) and the future weeks.
    * - ``week_topics``
      - List of topic labels, one per week, which also sets how many weeks
        there are. ``week_topics[0]`` labels the first week, numbered
        ``course.first_week_number`` (week 1 by default; week 0 in a course
        whose first week is week 0).
+   * - ``primary_activity_collections``, ``secondary_activity_collections``
+     - The collections whose publications are activities (see `Activity
+       collections`_).
+   * - ``extra_primary_activities``, ``extra_secondary_activities``
+     - Activities of no collection, each list a template (see `Extra
+       activities`_). Default: none.
+   * - ``week_order``
+     - Display order: ``"this_week_first"`` (the default: the current week at
+       top, then the past weeks, most recent first, then the future weeks) or
+       ``"chronological"`` (the first week first). Dividers mark the past
+       weeks (in ``"this_week_first"`` order) and the future weeks.
    * - ``events``
-     - List of ``{name, date}`` objects displayed as standalone events in
-       the appropriate week. An event in none of the weeks (in finals week,
-       say, with no topic for it) is not shown: ``automata check`` reports it
-       as a problem, and the build warns about it, as it does about an
-       activity being shown that is in none of the weeks.
+     - List of ``{name, date}`` objects, each shown in its week as "*name* on
+       *date*" (once it has passed, "*name* was on *date*"). An event in none
+       of the weeks (in finals week, say, with no topic for it) is not shown:
+       ``automata check`` reports it as a problem, and the build warns about
+       it, as it does about an activity being shown that is in none of the
+       weeks.
    * - ``announcements``
-     - List of ``{week, content}`` objects. ``week: null`` displays in the
-       latest week (before the first week starts, in the first week). ``urgent: true`` adds emphasis. ``start_displaying_on`` (a
-       date, optional) hides the announcement until that date; like a release
-       time, it takes effect when the site is next built.
+     - List of ``{week, content}`` objects; ``content`` is Markdown, and
+       ``week`` must be one of the schedule's weeks. ``week: null`` displays
+       in the latest week (before the first week starts, in the first week).
+       ``urgent: true`` adds emphasis. ``start_displaying_on`` (a date,
+       optional) hides the announcement until that date; like a release time,
+       it takes effect when the site is next built.
    * - ``no_primary_activities_message``
      - Shown (as Markdown), centered, in place of the primary activities in a
        week that has none. Defaults to ``"No lectures this week :("``;
@@ -129,7 +149,8 @@ Activities are placed into weeks by their ``start_displaying_on`` dates.
        ``"Lectures not yet posted..."``; ``null`` shows nothing.
    * - ``no_primary_activities_messages``
      - List of ``{week, message}`` objects: a week's own message, used in
-       place of either message above, e.g. ``{week: 9, message: "No lectures: Thanksgiving"}``.
+       place of either message above, e.g.
+       ``{week: 9, message: "No lectures: Thanksgiving"}``.
 
 
 Activity collections
@@ -137,7 +158,7 @@ Activity collections
 
 Activities are derived from materials collections.
 ``primary_activity_collections`` appear prominently (e.g., lectures);
-``secondary_activity_collections`` appear in a sidebar or compact form (e.g.,
+``secondary_activity_collections`` appear in a panel beside them (e.g.,
 homeworks).
 
 Each entry maps a collection to a display format:
@@ -150,6 +171,49 @@ Each entry maps a collection to a display format:
           start_displaying_on: ...         # when to show it
           title: ...                       # display title
           resources: [...]                 # what to show
+
+An activity, as ``for_each_publication`` (or an extra activity) gives it, has
+these fields:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Field
+     - Description
+   * - ``title``
+     - The activity's title (Markdown). Required.
+   * - ``start_displaying_on``
+     - A date: the activity is hidden until then. Required.
+   * - ``resources``
+     - A list of resources (see `Resource types`_). Required; it can be
+       empty.
+   * - ``due_datetime``
+     - Optional. A date and time, shown as "Due ..." (highlighted within a
+       day of it), and "Was due ..." once it has passed.
+   * - ``week_range_start``, ``week_range_end``
+     - Optional dates. An activity is shown in the week of
+       ``start_displaying_on``, unless these are given: then it is shown in
+       the current week while the current date is between them, in the week
+       of ``week_range_start`` before it, and in the week of
+       ``week_range_end`` after it. ``week_range_start`` defaults to
+       ``start_displaying_on``, and ``week_range_end`` to
+       ``week_range_start``.
+
+For example, a homework shown from its release in the current week, until its
+due date, and then in the week it was due:
+
+.. code-block:: yaml
+
+    for_each_publication: !template
+      title: "Homework ${ publication.metadata.number }"
+      start_displaying_on: "${ publication.metadata.released }"
+      week_range_end: "${ publication.metadata.due }"
+      due_datetime: "${ publication.metadata.due }"
+      resources: []
+
+A week's activities are shown in the order of their collections, then of
+their publications' keys, with the extra activities last.
 
 
 .. _schedule-templates:
@@ -213,9 +277,16 @@ Resource types
 --------------
 
 Each activity can have multiple resources. The ``type`` field determines how
-the resource is displayed. The examples are entries of ``resources`` inside
-``for_each_publication``, so their ``${ ... }`` is filled in for each
-publication:
+the resource is displayed. Every resource can also have a ``title`` (Markdown),
+shown as a label beside it, and an ``icon`` (see `Icons`_). A resource of links
+has a ``style``: ``numbered`` (the default for ``links`` and
+``metadata_links``), ``bulleted``, or ``buttons`` (the default for
+``artifact_links``); a single numbered or bulleted link is shown without a
+number or bullet. A resource with nothing to show (no links, or empty text) is
+left out.
+
+The examples are entries of ``resources`` inside ``for_each_publication``, so
+their ``${ ... }`` is filled in for each publication:
 
 ``artifact_links``
 ^^^^^^^^^^^^^^^^^^
@@ -247,12 +318,18 @@ Rendered Markdown content:
       title: Reading
       icon: book-open
       markdown: |
+        {% if "reading" in publication.metadata %}
         [${ publication.metadata.reading.title }](${ publication.metadata.reading.url })
+        {% endif %}
+
+(Without the ``{% if %}``, a publication with no ``reading`` in its metadata
+would be an error, naming the publication.)
 
 ``html``
 ^^^^^^^^
 
-Raw HTML content:
+Raw HTML content (without a ``title``, it is shown as a note, in smaller
+text):
 
 .. code-block:: yaml
 
@@ -279,7 +356,10 @@ Static links (not tied to artifacts):
 ``metadata_links``
 ^^^^^^^^^^^^^^^^^^
 
-Links derived from publication metadata (e.g., video links):
+Links derived from publication metadata (e.g., video links): one for each
+entry of the list ``publication.metadata[metadata_key_for_links]`` (none if
+the publication has no such key), with its ``text`` and ``url`` filled in from
+that entry, as ``link``:
 
 .. code-block:: yaml
 
