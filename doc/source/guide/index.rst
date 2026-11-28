@@ -9,6 +9,7 @@ deploying.
    :maxdepth: 2
 
    quickstart
+   /agent_cheatsheet
    concepts
    configuration
    materials
