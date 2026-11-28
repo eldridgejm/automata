@@ -836,9 +836,6 @@ Common mistakes
 - Expecting a ``vars`` value written as a phrase (``3 days after
   2026-10-01``) to be a date in a page: it is a string. Write a date, or use
   ``!datetime.parse``.
-- Naming a key ``items``, ``keys``, ``values``, ``get`` or ``copy``: in a page
-  or template, ``vars.items`` is the mapping's method. Write ``vars["items"]``,
-  or choose another name.
 - Writing displayed math as ``$${x}$$`` in a page: ``${`` starts an
   expression.
 - Putting a ``collection.yaml`` or ``publication.yaml`` in the content

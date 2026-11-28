@@ -69,6 +69,11 @@ Templates use Jinja2 with custom delimiters:
 Pages can ``{% include %}`` and ``{% import %}`` templates, for instance a
 theme's macros.
 
+As in pages and configuration files, a dotted name finds a mapping's key
+before its methods: ``${ vars.items }`` is the key ``items`` of ``vars`` if it
+has one, and ``vars.items()`` is the method only if it doesn't. This holds
+in page templates and element templates alike.
+
 Templates don't escape what they output, since most of it is HTML (a page's
 ``content``, an element's output). Escape a value that goes in an attribute
 with the ``e`` filter, so that a ``"`` or ``&`` in it doesn't end the

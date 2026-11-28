@@ -117,6 +117,12 @@ Available variables in pages:
    * - ``frontmatter``
      - The current page's frontmatter (see below).
 
+A dotted name finds a mapping's key before its methods, as in configuration
+files: with ``vars: {items: Bring a pencil}``, ``${ vars.items }`` is
+``Bring a pencil``, not the dictionary's ``items`` method. A method is found
+when no key has its name, so ``${ vars.keys() }`` and ``{% for key, value in
+vars.items() %}`` work for a ``vars`` without such keys.
+
 Example page:
 
 .. code-block:: markdown
