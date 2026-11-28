@@ -32,8 +32,7 @@ class Problem:
     ----------
     area : str
         What has the problem: ``"configuration"`` (in a schedule configured
-        in ``website.elements``: a ``week_order`` that isn't one of the
-        choices, or an event, announcement or
+        in ``website.elements``: an event, announcement or
         ``no_primary_activities_messages`` entry in none of its weeks),
         ``"materials"``, ``"pages"``, ``"templates"``, or
         ``"publish"``. (Other problems in ``website.elements`` are found when

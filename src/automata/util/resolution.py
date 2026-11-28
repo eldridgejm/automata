@@ -17,6 +17,7 @@ import smartconfig.exceptions
 import smartconfig.stdlib.datetime
 
 from ..exceptions import Error
+from .weeks import WEEK_ORDERS
 from .yaml import Located, SourceMap, parse_yaml_with_source_map
 
 
@@ -577,8 +578,28 @@ def _date(value: typing.Any) -> datetime.date:
     return smartconfig.converters.date(value)
 
 
+def one_of(*choices: str) -> typing.Callable[[typing.Any], str]:
+    """A converter that accepts only the strings *choices* (two or more): the
+    type of a schema field with a few possible values, registered in
+    :data:`CONVERTERS` under a name of its own (e.g. ``"week_order"``)."""
+    quoted = [f'"{choice}"' for choice in choices]
+    expected = f"{', '.join(quoted[:-1])} or {quoted[-1]}"
+
+    def convert(value: typing.Any) -> str:
+        if isinstance(value, str) and value in choices:
+            return value
+        got = f'"{value}"' if isinstance(value, str) else repr(value)
+        raise smartconfig.exceptions.ConversionError(
+            f"Expected {expected}, but got {got}."
+        )
+
+    return convert
+
+
 CONVERTERS: dict[str, typing.Callable] = {
     **smartconfig.DEFAULT_CONVERTERS,
+    # the schedule element's week_order
+    "week_order": one_of(*WEEK_ORDERS),
     "date": _smarten(_date),
     "datetime": _smarten(
         lambda value: local_time(_existing(smartconfig.converters.datetime(value)))

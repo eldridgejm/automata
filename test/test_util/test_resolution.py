@@ -536,3 +536,17 @@ def test_a_time_in_the_repeated_hour_is_not_an_error():
         resolved = resolve({"due": "2026-11-01 01:30:00"}, _DATETIME)
 
     assert resolved["due"] == datetime.datetime(2026, 11, 1, 1, 30)
+
+
+def test_one_of_accepts_only_its_choices():
+    import smartconfig.exceptions
+
+    from automata.util.resolution import one_of
+
+    convert = one_of("a", "b", "c")
+
+    assert convert("b") == "b"
+    for value, got in [("d", '"d"'), (None, "None")]:
+        with pytest.raises(smartconfig.exceptions.ConversionError) as excinfo:
+            convert(value)
+        assert str(excinfo.value) == f'Expected "a", "b" or "c", but got {got}.'

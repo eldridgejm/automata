@@ -811,13 +811,21 @@ def test_this_week_first_week_order_starts_with_the_current_week(schedule_elemen
     assert [week.number for week in tvars["weeks"]][0] == 2
 
 
-def test_unknown_week_order_is_an_error_naming_the_choices(schedule_element):
-    with pytest.raises(smartconfig.exceptions.ResolutionError) as excinfo:
-        _template_vars(schedule_element, _weekly_config(week_order="alphabetical"))
+@pytest.mark.parametrize(
+    ("week_order", "got"), [("alphabetical", '"alphabetical"'), (3, "3")]
+)
+def test_unknown_week_order_is_an_error_when_the_config_is_resolved(week_order, got):
+    error = _resolution_error(_weekly_config(week_order=week_order))
 
-    assert format_keypath(excinfo.value.keypath) == "week_order"
-    assert excinfo.value.reason == (
-        'Expected "this_week_first" or "chronological", but got "alphabetical".'
+    assert format_keypath(error.keypath) == "week_order"
+    assert error.reason == (
+        f'Expected "this_week_first" or "chronological", but got {got}.'
+    )
+
+
+def test_week_order_defaults_to_this_week_first():
+    assert resolve(_weekly_config(), SCHEDULE_SCHEMA)["week_order"] == (
+        "this_week_first"
     )
 
 

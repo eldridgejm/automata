@@ -4,7 +4,10 @@ from datetime import datetime
 from pathlib import Path
 from textwrap import dedent
 
+import pytest
+
 from automata import Automata, Problem
+from automata.exceptions import Error
 
 _JAN_15 = datetime(2025, 1, 15, 12, 0)
 
@@ -310,15 +313,19 @@ def _schedule_project(tmp_path: Path, extra: str) -> Path:
     )
 
 
-def test_a_schedule_week_order_that_isnt_a_choice_is_a_problem(tmp_path):
+def test_a_schedule_week_order_that_isnt_a_choice_is_an_error_reading_the_project(
+    tmp_path,
+):
+    # (so every command, check included, says so)
     project = _schedule_project(tmp_path, "      week_order: alphabetical\n")
 
-    problems = Automata(project).check(current_time=_JAN_15)
+    with pytest.raises(Error) as excinfo:
+        Automata(project)
 
-    assert _messages(problems, "configuration") == [
+    assert str(excinfo.value) == (
         f"{project / 'automata.yaml'}:18: website.elements.schedule.week_order: "
         'Expected "this_week_first" or "chronological", but got "alphabetical".'
-    ]
+    )
 
 
 def test_a_schedule_announcement_in_no_week_is_a_problem(tmp_path):
@@ -360,7 +367,6 @@ def test_a_no_primary_activities_message_in_no_week_is_a_problem(tmp_path):
 def test_every_schedule_problem_is_reported(tmp_path):
     project = _schedule_project(
         tmp_path,
-        "      week_order: backwards\n"
         "      events: [{name: Final, date: 2025-01-21}]\n"
         "      announcements: [{week: 9, content: Bye}]\n"
         "      no_primary_activities_messages: [{week: 9, message: Off}]\n",
@@ -370,7 +376,6 @@ def test_every_schedule_problem_is_reported(tmp_path):
 
     keypaths = [m.split(": ")[1] for m in _messages(problems, "configuration")]
     assert keypaths == [
-        "website.elements.schedule.week_order",
         "website.elements.schedule.events.0",
         "website.elements.schedule.announcements.0.week",
         "website.elements.schedule.no_primary_activities_messages.0.week",

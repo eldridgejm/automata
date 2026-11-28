@@ -4,6 +4,12 @@ import dataclasses
 import datetime
 from typing import Any, Callable, Collection
 
+# the orders a schedule's weeks can be shown in: from the current week (then
+# past weeks, most recent first, then future weeks), or earliest first. A
+# schedule's week_order is read with the "week_order" converter (see
+# automata.util.resolution.CONVERTERS), so it is always one of these.
+WEEK_ORDERS = ("this_week_first", "chronological")
+
 
 @dataclasses.dataclass(eq=False)
 class Week:

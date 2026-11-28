@@ -411,9 +411,10 @@ problem found, not just the first. Exits with status 1 if there are any.
 It checks, each on its own:
 
 - ``automata.yaml``, including ``website.elements`` (unknown elements, and
-  configurations that don't match their element's schema, whether or not a
-  page uses them), and, in a schedule configured there, a ``week_order`` other
-  than ``this_week_first`` or ``chronological``, and events, announcements and
+  configurations that don't match their element's schema, such as a
+  schedule's ``week_order`` other than ``this_week_first`` or
+  ``chronological``, whether or not a page uses them), and, in a schedule
+  configured there, events, announcements and
   ``no_primary_activities_messages`` entries in none of its weeks (building
   fails on all but the events, which it doesn't show);
 - the materials, one collection at a time, and released artifacts without a

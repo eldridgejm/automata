@@ -263,7 +263,7 @@ SCHEDULE_SCHEMA = {
         },
     },
     "optional_keys": {
-        "week_order": {"type": "string", "default": "this_week_first"},
+        "week_order": {"type": "week_order", "default": "this_week_first"},
         "events": {
             "type": "list",
             "element_schema": EVENT_SCHEMA,
@@ -727,14 +727,6 @@ def events_outside_weeks(
     ]
 
 
-# the orders the weeks can be shown in (see order_weeks)
-WEEK_ORDERS = ("this_week_first", "chronological")
-
-
-def _week_order_problem(week_order: str) -> str:
-    return f'Expected "{WEEK_ORDERS[0]}" or "{WEEK_ORDERS[1]}", but got "{week_order}".'
-
-
 def _weeks_not_in_schedule(
     config: dict[str, Any], numbers: list[int], key: str
 ) -> list[tuple[tuple[str, ...], str]]:
@@ -768,18 +760,14 @@ def config_problems(
     first_week_number: int = 1,
 ) -> list[tuple[tuple[str, ...], str]]:
     """The mistakes in the schedule *config* that its schema can't catch, as
-    (keypath in the config, message) pairs: a ``week_order`` that isn't one
-    of :data:`WEEK_ORDERS`, events in none of its weeks, and announcements
-    and ``no_primary_activities_messages`` for weeks it doesn't have.
+    (keypath in the config, message) pairs: events in none of its weeks, and
+    announcements and ``no_primary_activities_messages`` for weeks it doesn't
+    have.
 
     ``automata check`` reports these. Building fails on all but the events,
     which it warns about.
     """
-    problems: list[tuple[tuple[str, ...], str]] = []
-    week_order = config.get("week_order", WEEK_ORDERS[0])
-    if week_order not in WEEK_ORDERS:
-        problems.append((("week_order",), _week_order_problem(week_order)))
-    problems += [
+    problems: list[tuple[tuple[str, ...], str]] = [
         (("events", str(i)), message)
         for i, message in events_outside_weeks(
             config, first_week_start, first_week_number
@@ -894,7 +882,9 @@ def order_weeks(
     Parameters
     ----------
     week_order : str
-        The order in which to arrange the weeks. Options are:
+        The order in which to arrange the weeks, one of
+        :data:`automata.util.weeks.WEEK_ORDERS` (the schema's ``week_order``
+        converter rejects anything else):
         - "this_week_first": Start with the current week, then past weeks (most recent
           first), then future weeks (soonest first).
         - "chronological": Start with the earliest week and proceed to the latest.
@@ -908,15 +898,10 @@ def order_weeks(
     list[automata.util.weeks.Week]
         The ordered list of weeks.
     """
-    if week_order == "this_week_first":
-        past, future = automata.util.weeks.order_weeks_by_recency(weeks, current_date)
-        return past + future
-    elif week_order == "chronological":
+    if week_order == "chronological":
         return sorted(weeks, key=lambda w: w.start_date)
-    else:
-        raise smartconfig.exceptions.ResolutionError(
-            _week_order_problem(week_order), ("week_order",)
-        )
+    past, future = automata.util.weeks.order_weeks_by_recency(weeks, current_date)
+    return past + future
 
 
 # schedule element =====================================================================

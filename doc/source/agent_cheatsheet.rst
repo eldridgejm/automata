@@ -648,7 +648,8 @@ The week-by-week schedule:
   activities can only use ``html``, ``markdown`` and ``links``.
 - ``extra_primary_activities``, ``extra_secondary_activities`` (optional):
   each a list of activities, the whole list one template.
-- ``week_order``: ``this_week_first`` (default) or ``chronological``.
+- ``week_order``: ``this_week_first`` (default) or ``chronological``;
+  anything else is an error when ``automata.yaml`` is read.
 - ``events``: ``{name, date}``, shown in their week. An event in none of the
   weeks is a problem ``automata check`` reports.
 - ``announcements``: ``{week, content}`` (Markdown), optional ``urgent``

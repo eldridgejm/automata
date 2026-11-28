@@ -1462,3 +1462,28 @@ def test_schedule_week_with_primary_activities_has_no_message(tmpsite, theme):
     assert "Lecture 1" in html
     assert find_week(html, 1).find(class_="no-primary-activities") is None
     assert "No lectures this week" not in html
+
+
+def test_a_schedule_passed_from_a_page_with_an_unknown_week_order_is_an_error(
+    tmpsite, theme
+):
+    tmpsite.write_materials_json({"collections": {}})
+    tmpsite.make_page(
+        "index.html",
+        """
+        ${ elements.schedule({
+            "week_topics": ["Intro"],
+            "primary_activity_collections": [],
+            "secondary_activity_collections": [],
+            "week_order": "newest_first"
+        }) }
+        """,
+    )
+
+    with pytest.raises(PageError) as excinfo:
+        render(tmpsite, theme=theme)
+
+    assert str(excinfo.value).endswith(
+        "the configuration passed to elements.schedule: week_order: Expected "
+        '"this_week_first" or "chronological", but got "newest_first".'
+    )
