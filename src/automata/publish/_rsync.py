@@ -5,6 +5,9 @@ Mirrors the built site to a directory on a remote host over SSH with
 withdrawn materials and deleted pages do not linger on the server).
 """
 
+import os
+import re
+import shlex
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -33,7 +36,9 @@ def publish(
         Strategy-specific configuration:
 
         - ``host`` (str): Remote hostname. **Required.**
-        - ``remote_path`` (str): Destination path on the remote. **Required.**
+        - ``remote_path`` (str): Destination path on the remote, taken as it
+          is (it is quoted for the remote shell), except that a leading ``~``
+          or ``~user`` is a home directory. **Required.**
         - ``user`` (str): SSH username. Optional; defaults to the SSH default.
         - ``delete`` (bool): Whether to delete remote files not in the build.
           Default ``True``.
@@ -55,18 +60,27 @@ def publish(
     Raises
     ------
     automata.exceptions.Error
-        If ``host`` or ``remote_path`` is missing, or rsync is not installed.
+        If ``host`` or ``remote_path`` is missing, an option has the wrong type
+        (e.g. ``delete: no``, which YAML reads as the string ``"no"``), rsync
+        is not installed, or rsync fails.
 
     """
-    check_options("rsync", config, ("delete", "host", "remote_path", "user"))
+    check_options(
+        "rsync",
+        config,
+        {"delete": bool, "host": str, "remote_path": str, "user": str},
+    )
     host = config.get("host")
     remote_path = config.get("remote_path")
     for key, value in [("host", host), ("remote_path", remote_path)]:
         if not value:
             raise Error(f"The rsync publish strategy requires '{key}' in its config.")
+    assert isinstance(host, str) and isinstance(remote_path, str)
 
     user = config.get("user")
-    destination = f"{user}@{host}:{remote_path}" if user else f"{host}:{remote_path}"
+    login = f"{user}@{host}" if user else host
+    # how errors name the destination
+    destination = f"{login}:{remote_path}"
 
     # a trailing / makes rsync copy the directory's contents, not the directory
     source = str(build_directory).rstrip("/") + "/"
@@ -76,34 +90,72 @@ def publish(
     cmd += ["--dry-run", "--itemize-changes"] if dry_run else ["--progress"]
     if config.get("delete", True):
         cmd.append("--delete")
-    cmd += [source, destination]
+    cmd += [source, f"{login}:{_quoted(remote_path)}"]
 
     try:
         if dry_run:
-            result = run(cmd, check=True, capture_output=True, text=True)
+            result = run(
+                cmd, check=True, capture_output=True, text=True, env=_environment()
+            )
             return _itemized_changes(result.stdout)
-        run(cmd, check=True)
+        run(cmd, check=True, env=_environment())
     except FileNotFoundError:
         raise Error(
             "The rsync publish strategy needs rsync, which was not found on PATH."
         ) from None
     except subprocess.CalledProcessError as e:
+        # a dry run's output was captured, not printed
+        output = (e.stderr or "").strip() if dry_run else ""
+        said = f": {output}" if output else " (its output is above)."
         raise Error(
-            f"rsync to {destination} failed with exit status {e.returncode} (its "
-            f"output is above)."
+            f"rsync to {destination} failed with exit status {e.returncode}{said}"
         ) from None
     return None
+
+
+def _quoted(remote_path: str) -> str:
+    """*remote_path* quoted for the remote shell, which rsync runs it through
+    (macOS's openrsync, and GNU rsync with ``RSYNC_OLD_ARGS``; see
+    :func:`_environment`), so that spaces and shell syntax in it are taken
+    as they are. A leading ``~`` or ``~user`` is left unquoted, for the shell
+    to expand."""
+    home = re.match(r"~[\w.-]*(?=/|$)", remote_path)
+    prefix = home.group() if home else ""
+    rest = remote_path[len(prefix) :]
+    return prefix + (shlex.quote(rest) if rest else "")
+
+
+def _environment() -> dict[str, str]:
+    """The environment rsync runs in: this one, but with GNU rsync's own
+    escaping of the remote path off, as openrsync (macOS's rsync) has none,
+    so that the path :func:`_quoted` quotes is quoted once whichever runs."""
+    environment = {**os.environ, "RSYNC_OLD_ARGS": "1"}
+    environment.pop("RSYNC_PROTECT_ARGS", None)
+    return environment
 
 
 def _itemized_changes(itemized: str) -> list[Change]:
     """The files changed in *itemized*, the output of ``rsync
     --itemize-changes``: each line a code (e.g. ``<f.st......``, sent with
-    a new size and time) and a path, or ``*deleting`` and a path. Directories,
-    and files whose contents aren't sent, are left out."""
+    a new size and time), a space and a path, or ``*deleting``, padded to the
+    codes' width, a space and a path. Directories, and files whose contents
+    aren't sent, are left out.
+
+    The codes' width is 11 for GNU rsync and 9 for openrsync. If every line is
+    a deletion, it can't be told from the lines, and the spaces after
+    ``*deleting`` are all taken to be padding.
+    """
+    lines = [line for line in itemized.splitlines() if " " in line]
+    widths = {line.index(" ") for line in lines if not line.startswith("*deleting")}
+    width = max(widths, default=None)
+
     changes = []
-    for line in itemized.splitlines():
-        code, _, path = line.partition(" ")
-        path = path.lstrip(" ")
+    for line in lines:
+        code = line[: line.index(" ")]
+        if code == "*deleting":
+            path = line[width + 1 :] if width else line[len(code) :].lstrip(" ")
+        else:
+            path = line[len(code) + 1 :]
         if not path or path.endswith("/"):
             continue
         if code == "*deleting":

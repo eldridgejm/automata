@@ -21,6 +21,12 @@ class DiscoveryError(MaterialsError, ConfigError):
     """
 
 
+class ExportError(MaterialsError):
+    """An artifact can't be exported: its destination is outside the output
+    directory or overlaps its source, or it is a directory with a broken or
+    looping symbolic link in it. Raised before anything is deleted or copied."""
+
+
 class BuildError(MaterialsError):
     """Problem while building an artifact.
 

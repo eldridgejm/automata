@@ -124,18 +124,28 @@ project changes, until stopped with Ctrl-C.
     automata serve [--port PORT] [--no-open] [--current-time TIME] [--verbose]
                    [--jobs N]
 
-The site is served at ``http://127.0.0.1:8000`` (or ``--port``), under
-``website.base_path`` if that is an absolute path such as ``/course/``, and
-opened in the default browser once it is built (unless ``--no-open``). Pages
-reload themselves after each rebuild. A new or changed page only re-renders the
-website, which is quick; any other change (to ``automata.yaml``, the materials,
-an extension, or a deleted page) reloads the project and builds it all. If a
-build fails, the error is printed, and shown at the bottom of the open pages,
-while the last good build is still served. Files whose names start with a dot
-(such as ``.git``) are not watched, and neither is the build directory, nor
-the files a build writes itself (such as recipes' outputs). With
-``--current-time``, every build is for that time; otherwise, each is for the
-time it runs.
+The site is served at ``http://127.0.0.1:8000`` (or ``--port``, from 0 to
+65535; 0 picks a free port), under ``website.base_path`` if that is an
+absolute path such as ``/course/`` (``/course`` redirects there), and opened
+in the default browser once it is built (unless ``--no-open``). Pages reload
+themselves after each rebuild. A new or changed page only re-renders the
+website, which is quick; any other change (to ``automata.yaml``, the
+materials, an extension, or a deleted page) reloads the project and builds
+it all. If a build fails, the
+error is printed, and shown at the bottom of the open pages, while the last
+good build is still served.
+
+Files whose names start with a dot (such as ``.git`` and ``.venv``) are not
+watched, and neither are directories named ``venv``, ``node_modules`` or
+``__pycache__``, those in ``ignore`` (as it is after the last build, so a
+change to it applies at once), or the build directory. Nor are the files a
+build writes itself: those in the directories of publications whose recipes
+ran (their outputs, logs and other byproducts), and the files that are new
+after it. Any other file saved while a build runs (a page, say) is rebuilt
+once the build is done; one in a recipe's directory, though, is taken for the
+build's, and is rebuilt only when it is next saved.
+With ``--current-time``, every build is for that time; otherwise, each is for
+the time it runs.
 
 
 ``automata archive``
@@ -166,8 +176,9 @@ An existing directory's contents are replaced, so that withdrawn artifacts
 don't linger. To keep from deleting anything else, the directory must be empty
 or have been written by ``archive`` or ``export-materials`` (it has a
 ``materials.json``); otherwise, it is an error, and nothing is built or
-changed. So is a ``PATH`` that is a file but not a ``.zip``, or that is or
-contains the project directory.
+changed. So is a ``PATH`` that is a file but not a ``.zip``, a ``.zip`` that
+is a directory, one that runs through a file (``notes.txt/out.zip``), or one
+that is or contains the project directory.
 
 ``--all`` includes the artifacts that are not released yet, or not ready, for
 an archive of everything (at the end of a term, say). It reports the build's
@@ -192,7 +203,10 @@ what each one changed::
     ✓ Published to server (rsync).
 
 (``nothing changed`` if nothing did; rsync, and an extension's strategy, may
-not say.) An unknown target or strategy is an error, reported before the site
+not say.) Each target is reported as soon as it has been published to. If one
+fails, publishing stops with an error that names it (``Publish target
+"server": ...``): the targets before it were published to, and those after it
+weren't. An unknown target or strategy is an error, reported before the site
 is built.
 
 ``--dry-run`` builds the site, then says what publishing would change, without
@@ -229,8 +243,10 @@ e.g. for a CI job that comments on a pull request::
     }
 
 A ``status`` is ``added``, ``modified``, or ``deleted``; ``changes`` is ``null``
-for a target whose strategy doesn't report them. An error is printed as
-``{"error": "..."}``, with status 1.
+for a target whose strategy doesn't report them. An error (including one
+loading the project or reading ``--current-time``) is printed as ``{"error":
+"..."}``, with status 1; if a target failed, the error names it, and the
+targets before it in order were published to.
 
 
 ``automata resolve``
@@ -238,7 +254,10 @@ for a target whose strategy doesn't report them. An error is printed as
 
 Print the materials, resolved, as JSON: every collection and publication,
 with their metadata, and every artifact, with its recipe, release time, and
-whether it is ready. Builds nothing.
+whether it is ready. Builds nothing. It is written as ``materials.json`` is: a
+date is ``{"__date__": "2026-01-05"}`` and a datetime
+``{"__datetime__": "2026-01-05T23:59:00"}``, so that they can be told from
+strings.
 
 ::
 
@@ -316,17 +335,20 @@ groups. Builds nothing.
 
 Naming categories shows only those (e.g. ``automata calendar exams holidays``),
 and ``--key`` shows only dates under the named metadata keys (glob patterns),
-e.g. ``--key due`` for just the due dates, and no events; it may be given more
-than once. The calendar starts with the
+e.g. ``--key due`` for just the due dates, and no events (nor their legend
+items); it may be given more than once. The calendar starts with the
 current week; ``--all-weeks`` shows every week, and ``--from`` and ``--to``
-(``YYYY-MM-DD``) set the dates shown. Weeks start on Sunday, unless
+(``YYYY-MM-DD``) set the dates shown: ``--to`` alone shows every date up to
+it, and a ``--to`` before ``--from`` is an error. Weeks start on Sunday, unless
 ``--week-start monday``, and are numbered from the course's
-``first_week_start``; the calendar is titled with the course's name and term.
+``first_week_start``: the week containing it is the first week, even if it
+starts mid-week. The calendar is titled with the course's name and term.
 ``--html``, ``--pdf`` and ``--ics`` write the calendar to files instead of
 printing it (``--ics`` as an iCalendar file, which calendar apps can import or
 subscribe to; its events keep their identities when dates change, so that a
-subscribed calendar updates them, and use ``--all-weeks`` to include past
-weeks); ``--json`` prints it as JSON, for programs. Dates
+subscribed calendar updates them, and their UIDs name the course and term,
+e.g. ``exams/0@dsc-40b-fall-2026.automata``, so that two courses' calendars
+don't clash; use ``--all-weeks`` to include past weeks); ``--json`` prints it as JSON, for programs. Dates
 before the current time are shown dimmed, and today is highlighted (unless
 ``--no-highlight-today``). In the HTML, clicking a category in the legend
 hides its dates, or shows them again, and a button switches between light and
@@ -349,7 +371,8 @@ It checks, each on its own:
 
 - ``automata.yaml``, including ``website.elements`` (unknown elements, and
   configurations that don't match their element's schema, whether or not a
-  page uses them);
+  page uses them), and the events of a schedule configured there that are in
+  none of its weeks, so would not be shown;
 - the materials, one collection at a time, and released artifacts without a
   recipe whose file doesn't exist;
 - each page's frontmatter and template syntax;
@@ -406,6 +429,11 @@ with ``DIR/materials.json`` describing them. Together, they export every
 material, for instance to preview them::
 
     automata pipeline export-materials --all --to _materials
+
+An artifact whose destination would be its own source (``--to .`` from the
+project directory, say) is an error, as is a directory artifact with a broken
+symbolic link in it, or one to a directory containing it; the error comes
+before that artifact's destination is deleted or written.
 
 ``automata pipeline render-website``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

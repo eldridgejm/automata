@@ -219,6 +219,54 @@ def test_keys_written_next_to_a_merge_keep_their_own_line() -> None:
     assert source_map.line_of(("website", "build_directory")) == 6
 
 
+def test_a_key_merged_from_a_list_of_anchors_is_located_in_the_first() -> None:
+    # given a key, with a key under it, in both of two merged anchors
+    _, source_map = parse_yaml_with_source_map(
+        "a: &a {x: {y: 1}}\nb: &b {x: {y: 2, z: 3}}\nc:\n  <<: [*a, *b]\n"
+    )
+
+    # then it, and the key under it, are located in the first, which YAML uses
+    assert source_map.line_of(("c", "x")) == 1
+    assert source_map.line_of(("c", "x", "y")) == 1
+    # and the key only the second has, unused, is not located there
+    assert ("c", "x", "z") not in source_map.lines
+
+
+def test_a_key_written_next_to_a_merge_hides_the_merged_keys_under_it() -> None:
+    # given a key written explicitly, also in a merged anchor with a key under it
+    _, source_map = parse_yaml_with_source_map(
+        "a: &a {x: {y: 1}}\nc:\n  <<: *a\n  x: {}\n"
+    )
+
+    # then the merged key under it is not located
+    assert ("c", "x", "y") not in source_map.lines
+
+
+# anchors ==============================================================================
+
+
+def test_an_anchor_that_contains_an_alias_of_itself_is_an_error() -> None:
+    import pytest
+
+    from automata.exceptions import Error
+
+    # given an anchor whose value, on line 3, contains an alias of itself
+    with pytest.raises(Error) as excinfo:
+        parse_yaml("x: 1\nvars:\n  a: &a {b: *a}\n", source=Path("f.yaml"))
+
+    # then it is an error, naming the file, line, and anchor
+    message = str(excinfo.value)
+    assert message.startswith("Invalid YAML in f.yaml, line 3: ")
+    assert "&a" in message
+
+
+def test_an_anchor_aliased_twice_is_not_an_error() -> None:
+    assert parse_yaml("a: &x {b: 1}\nc: [*x, *x]\n") == {
+        "a": {"b": 1},
+        "c": [{"b": 1}, {"b": 1}],
+    }
+
+
 # value_at =============================================================================
 
 _TEMPLATES = """\

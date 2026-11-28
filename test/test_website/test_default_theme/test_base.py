@@ -104,3 +104,14 @@ def test_the_prebuilt_css_has_what_the_theme_uses():
     assert ".dark" in css.split(".hljs-keyword", 1)[1]
     # no backticks around inline code
     assert re.search(r"code::before[^}]*content:\s*none", css)
+
+
+def test_navigation_urls_are_escaped_in_their_attribute(tmpsite):
+    from bs4 import BeautifulSoup
+
+    url = 'search.html?q="graphs"&page=2'
+    theme = _themed(navigation=[{"text": "Search", "url": url}])
+
+    soup = BeautifulSoup(_page(tmpsite, theme), "html.parser")
+
+    assert soup.find("a", string=lambda s: s and "Search" in s)["href"] == "/" + url

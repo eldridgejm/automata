@@ -88,7 +88,14 @@ time zone of the machine that builds the site.
        dates, ``--current-time``) are in it, a time with an offset (e.g.
        ``2026-01-15T12:00:00-08:00``) is converted to it, and the current time
        is read in it, so that a build on a server in another time zone (such
-       as a CI runner on UTC) releases materials when they should be.
+       as a CI runner on UTC) releases materials when they should be. A time
+       with an offset given to a date field (such as
+       ``start_displaying_on``) is the course-local date. A time without an
+       offset that the clocks skip when daylight saving time starts (such as
+       02:30 on the day they jump from 02:00 to 03:00) is an error; one in the
+       hour repeated when it ends is the first of the two (give an offset for
+       the second). ``--current-time +N`` is the same time of day *N* days
+       from now, even across a change.
    * - ``first_week_number``
      - ``1``
      - The first week's number (``0`` for a course with a week 0).
@@ -178,8 +185,13 @@ serve`` doesn't watch them either. Optional; by default, nothing is ignored.
       - past-*             # past-2024, past-2025, ...
       - notes/drafts       # only notes/drafts, not drafts elsewhere
 
+A path may also be written with ``./`` (``./_previous``). A symlinked
+directory is matched by its own path in the project, not by where it points.
+
 Directories whose names start with a dot (such as ``.git``) and the build
-directory are always skipped, without being listed.
+directory are always skipped, without being listed. ``automata serve`` also
+never watches directories named ``venv``, ``node_modules`` or
+``__pycache__``, wherever they are.
 
 
 ``build``
@@ -233,6 +245,8 @@ Website generation settings:
    * - ``content_directory``
      - *(required)*
      - Path to the directory containing pages (Markdown, HTML, static files).
+       Materials can't be in it: a ``collection.yaml`` or ``publication.yaml``
+       under it is an error, since everything in it is copied into the site.
    * - ``build_directory``
      - *(required)*
      - Path to the output directory.
@@ -258,6 +272,13 @@ Website generation settings:
      - Files ending in this suffix (e.g. ``template.html.no_render``) are
        copied without rendering, with the suffix removed. Set to ``null`` to
        disable.
+   * - ``include_hidden``
+     - ``[]``
+     - Hidden files and directories (names starting with ``.``) in the content
+       directory to publish, as paths or glob patterns relative to it (e.g.
+       ``[.htaccess, "**/.htaccess"]``). Other hidden entries are skipped,
+       except ``.nojekyll`` and ``.well-known/``. Everything in an included
+       directory is published, except its own hidden entries.
    * - ``base_path``
      - ``"/"``
      - URL base path for the site. Set to ``"."`` for relative URLs, or
@@ -347,8 +368,12 @@ Use ``!include`` to split configuration across files:
       elements:
         schedule: !include "schedule.yaml"
 
-The value is the included file's contents. The path is resolved relative to
-the file containing the ``!include``, and included files can include others.
+The value is the included file's contents, read as UTF-8. The path may use
+variables (``!include "${ vars.shared }"``). A relative path is resolved
+relative to the file containing the ``!include``, and included files can
+include others, but not themselves: a file that includes itself, directly or
+through other files, is an error naming the files. An ``!include`` inside a
+``!raw`` value is kept as written.
 
 ``!include "schedule.yaml"`` is shorthand for a mapping with the single key
 ``__include__``, which can also be written out:

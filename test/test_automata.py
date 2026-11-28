@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -220,8 +221,8 @@ def test_a_failed_preparation_closes_the_ones_before_it(project_dir):
     with pytest.raises(Error) as excinfo:
         project.publish()
 
-    # then: before building
-    assert str(excinfo.value) == "two is misconfigured"
+    # then: before building, naming the target
+    assert str(excinfo.value) == 'Publish target "second": two is misconfigured'
     assert log == [("prepare", "one", False, False), ("close", "one")]
     assert not (project_dir / "_build").exists()
 
@@ -410,6 +411,30 @@ def test_archiving_to_a_file_that_is_not_a_zip_is_an_error(project_dir, tmp_path
     assert out.read_text() == "x"
 
 
+@pytest.mark.parametrize(
+    "target",
+    ["dir.zip", "a-file/out.zip", "a-file/out"],
+    ids=["zip-is-a-directory", "zip-under-a-file", "directory-under-a-file"],
+)
+def test_archive_refuses_an_unwritable_path_before_building(
+    project_dir, tmp_path, target
+):
+    # given: a recipe that records that it ran, and paths that can't be
+    # archived to
+    (project_dir / "homeworks" / "hw01" / "publication.yaml").write_text(
+        "artifacts:\n  homework.pdf:\n"
+        "    recipe: touch ../../recipe-ran; touch homework.pdf\n"
+    )
+    (tmp_path / "dir.zip").mkdir()
+    (tmp_path / "a-file").write_text("x")
+
+    # when / then: an Error, before anything is built
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).archive(tmp_path / target, all_artifacts=True)
+    assert f'Refusing to archive to "{tmp_path / target}"' in str(excinfo.value)
+    assert not (project_dir / "recipe-ran").exists()
+
+
 def test_a_zip_suffix_is_recognized_in_any_case(project_dir, tmp_path):
     import zipfile
 
@@ -525,6 +550,48 @@ def test_build_runs_full_pipeline(project_dir):
 
     materials_json = project_dir / "_build" / "materials" / "materials.json"
     assert materials_json.exists()
+
+
+def test_a_content_file_at_an_exported_artifacts_path_is_an_error(project_dir):
+    # given a content file that would become the exported homework.pdf
+    copy = project_dir / "content" / "materials" / "homeworks" / "hw01"
+    copy.mkdir(parents=True)
+    (copy / "homework.pdf").write_text("an old copy")
+
+    # when / then
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).build()
+    message = str(excinfo.value)
+    assert 'the exported artifact "homework.pdf" of homeworks/hw01' in message
+    assert str(copy / "homework.pdf") in message
+
+
+def test_a_content_file_at_the_exported_materials_json_is_an_error(project_dir):
+    copy = project_dir / "content" / "materials"
+    copy.mkdir()
+    (copy / "materials.json").write_text("{}")
+
+    with pytest.raises(Error, match="the exported materials.json"):
+        Automata(project_dir).build()
+
+
+def test_hidden_content_files_are_published_only_if_included(project_dir):
+    content = project_dir / "content"
+    (content / ".htaccess").write_text("Options -Indexes")
+    (content / ".DS_Store").write_bytes(b"\0")
+    config = project_dir / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            '  build_directory: "_build"\n',
+            '  build_directory: "_build"\n  include_hidden: [.htaccess]\n',
+        )
+    )
+
+    Automata(project_dir).build()
+
+    build = project_dir / "_build"
+    assert (build / ".htaccess").read_text() == "Options -Indexes"
+    assert not (build / ".DS_Store").exists()
 
 
 # cleaning the build directory =========================================================
@@ -802,6 +869,39 @@ def test_build_runs_script_hooks_from_project_root(project_dir, tmp_path):
     assert "Generated" in (project_dir / "_build" / "generated.html").read_text()
 
 
+def test_a_script_hook_of_a_project_opened_by_a_relative_path_gets_absolute_paths(
+    project_dir,
+):
+    # given a directory extension whose on_render_post hook writes its
+    # AUTOMATA_EXTENSION_DIR, whether that exists from where it runs, and the
+    # build_directory it is given
+    hooks = project_dir / "ext" / "hooks"
+    hooks.mkdir(parents=True)
+    (hooks / "on_render_post").write_text(
+        'printf "%s\\n" "$AUTOMATA_EXTENSION_DIR" > hook.txt; '
+        'if [ -d "$AUTOMATA_EXTENSION_DIR" ]; then echo exists; else echo missing; '
+        "fi >> hook.txt; "
+        "cat >> hook.txt"
+    )
+    config = project_dir / "automata.yaml"
+    config.write_text("extensions:\n  - ./ext\n" + config.read_text())
+    # (relative to the current directory, so as not to change it)
+    relative = Path(os.path.relpath(project_dir))
+
+    # when
+    project = Automata(relative)
+    project.build()
+
+    # then
+    assert project.path.is_absolute()
+    extension_dir, exists, payload = (project_dir / "hook.txt").read_text().splitlines()
+    assert Path(extension_dir).is_absolute()
+    assert exists == "exists"
+    build_directory = Path(json.loads(payload)["build_directory"])
+    assert build_directory.is_absolute()
+    assert build_directory.resolve() == (project_dir / "_build").resolve()
+
+
 # website.elements =====================================================================
 
 
@@ -1050,6 +1150,31 @@ def test_publish_without_a_target_publishes_in_configured_order(project_dir):
     assert list(project.publish()) == ["first", "second"]
 
 
+def test_publish_reports_each_target_as_it_is_published(project_dir):
+    # given: two targets, the second of which fails
+    _add_publish_targets(project_dir, _TWO_TARGETS)
+    project = Automata(project_dir)
+    log = []
+
+    def recording(build_dir, config, project_dir):
+        log.append(("publish", config["label"]))
+        if config["label"] == "two":
+            raise Error("rejected")
+
+    project.strategies["recording"] = Strategy(recording, dry_run=False)
+
+    # when
+    with pytest.raises(Error) as excinfo:
+        project.publish(
+            on_published=lambda result: log.append(("published", result.target))
+        )
+
+    # then: the first was reported before the second was published to, and
+    # the error names the second
+    assert log == [("publish", "one"), ("published", "first"), ("publish", "two")]
+    assert str(excinfo.value) == 'Publish target "second": rejected'
+
+
 def test_publish_unknown_target_is_an_error(project_dir):
     _add_publish_targets(project_dir, _TWO_TARGETS)
     project = Automata(project_dir)
@@ -1287,6 +1412,36 @@ def test_check_skips_the_directories_listed_under_ignore(tmp_path):
     project = _ignoring(tmp_path, ["_previous", "past-*", "notes/drafts"])
 
     assert Automata(project).check() == []
+
+
+@pytest.mark.parametrize("filename", ["publication.yaml", "collection.yaml"])
+def test_materials_in_the_content_directory_are_an_error(tmp_path, filename):
+    # given: a materials file inside the content directory, whose copy in the
+    # build would otherwise be published, and stop the next build's cleaning
+    project = _write_release_project(tmp_path / "project")
+    (project / "content" / "demos").mkdir(parents=True)
+    (project / "content" / "demos" / filename).write_text("artifacts: {}\n")
+
+    # when / then: discovery refuses it, naming the file
+    with pytest.raises(Error) as error:
+        Automata(project).discover()
+    message = str(error.value)
+    assert str(project / "content" / "demos" / filename) in message
+    assert "content directory" in message
+
+
+def test_check_reports_materials_in_the_content_directory(tmp_path):
+    # given: a publication.yaml inside the content directory
+    project = _write_release_project(tmp_path / "project")
+    (project / "content" / "demos").mkdir(parents=True)
+    (project / "content" / "demos" / "publication.yaml").write_text("artifacts: {}\n")
+
+    # when
+    problems = Automata(project).check(current_time=datetime(2025, 1, 15))
+
+    # then: it is one problem, and the other materials are still checked
+    assert len(problems) == 1
+    assert "content directory" in str(problems[0])
 
 
 def test_discover_skips_the_build_directory_and_hidden_directories(tmp_path):

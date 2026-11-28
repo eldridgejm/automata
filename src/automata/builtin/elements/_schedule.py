@@ -1,6 +1,7 @@
 """Element for displaying a week-by-week course schedule."""
 
 import datetime
+import logging
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -12,6 +13,8 @@ from automata.util.resolution import TemplateError, evaluate_template
 from automata.website import Element, RenderContext, evaluate, template_field
 
 from ._common import get_collection
+
+logger = logging.getLogger(__name__)
 
 # schemas ==============================================================================
 
@@ -596,7 +599,8 @@ def make_announcements(
     the announcements in the config.
 
     This function determines the display week of the announcement. If the announcement's
-    week attribute is None, the display week is set to the most recent week.
+    week attribute is None, the display week is set to the most recent week (or,
+    before the first week starts, the first week).
     Announcements whose start_displaying_on is after the current date are left out.
 
     Parameters
@@ -626,9 +630,13 @@ def make_announcements(
     }
     week_to_announcements[None] = []
 
-    # Find the most recent week for announcements with week=None
-    past_weeks, _ = automata.util.weeks.order_weeks_by_recency(weeks, current_date)
-    most_recent_week = past_weeks[0] if past_weeks else None
+    # Find the most recent week for announcements with week=None: before the
+    # first week starts, the first
+    past_weeks, future_weeks = automata.util.weeks.order_weeks_by_recency(
+        weeks, current_date
+    )
+    candidates = past_weeks or future_weeks
+    most_recent_week = candidates[0] if candidates else None
 
     numbers = sorted(week.number for week in weeks)
     for i, announcement_config in enumerate(element_config.get("announcements", [])):
@@ -663,6 +671,68 @@ def make_announcements(
         week_to_announcements[display_week].append(announcement)
 
     return week_to_announcements
+
+
+# what lands in no week ================================================================
+
+
+def _span(weeks: list[automata.util.weeks.Week]) -> str:
+    """The days *weeks* cover, e.g. "2024-01-08 to 2024-01-28"."""
+    if not weeks:
+        return "it has none"
+    first = min(week.start_date for week in weeks)
+    last = max(week.start_date for week in weeks) + datetime.timedelta(days=6)
+    return f"{first} to {last}"
+
+
+def events_outside_weeks(
+    config: dict[str, Any],
+    first_week_start: datetime.date,
+    first_week_number: int = 1,
+) -> list[tuple[int, str]]:
+    """The events in the schedule *config* that are in none of its weeks (which
+    are not shown), as (position in ``events``, message) pairs.
+
+    ``automata check`` reports these, and the build warns about them.
+    """
+    weeks = automata.util.weeks.make_n_weeks(
+        start_date=first_week_start,
+        n=len(config["week_topics"]),
+        first_week_number=first_week_number,
+    )
+    return [
+        (
+            i,
+            f'The schedule\'s event "{event["name"]}" ({event["date"]}) is in none '
+            f"of its weeks ({_span(weeks)}), so it is not shown. Add a week to "
+            f"week_topics, or move the event.",
+        )
+        for i, event in enumerate(config.get("events", []))
+        if automata.util.weeks.find_week(weeks, event["date"]) is None
+    ]
+
+
+def _warn_about_what_is_in_no_week(
+    config: dict[str, Any],
+    weeks: list[automata.util.weeks.Week],
+    activities: list[dict[int | None, list[Activity]]],
+    current_date: datetime.date,
+    first_week_start: datetime.date,
+    first_week_number: int,
+) -> None:
+    """Warn about the events, and the activities being shown, that are in none
+    of the schedule's weeks, and so are not shown."""
+    for _, message in events_outside_weeks(config, first_week_start, first_week_number):
+        logger.warning(message)
+    for by_week in activities:
+        for activity in by_week[None]:
+            # (an activity is in no week, too, until it is shown)
+            if activity.start_displaying_on <= current_date:
+                logger.warning(
+                    f'The schedule\'s activity "{activity.title}" is in none of '
+                    f"its weeks ({_span(weeks)}), so it is not shown. Add a week "
+                    f"to week_topics, or change its dates."
+                )
 
 
 # misc. ================================================================================
@@ -735,9 +805,11 @@ class Schedule(Element):
         """
         Provide the template variables:
 
+            week_order : str
+                "this_week_first" or "chronological": the order of *weeks*
             weeks : list[Week]
                 A list of Week objects, one for each topic in the config's `week_topics`
-                field
+                field, in *week_order*
             this_week : Week | None
                 The Week object corresponding to the current date, if any.
             topics : dict[int, str]
@@ -797,8 +869,18 @@ class Schedule(Element):
             config_dict, self.context, weeks
         )
 
+        _warn_about_what_is_in_no_week(
+            config_dict,
+            weeks,
+            [primary_activities, secondary_activities],
+            self.context.current_time.date(),
+            self._first_week_start(),
+            self._first_week_number(),
+        )
+
         tvars.update(
             {
+                "week_order": config_dict.get("week_order", "this_week_first"),
                 "weeks": weeks,
                 "this_week": this_week,
                 "topics": topics,

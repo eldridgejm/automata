@@ -1,5 +1,6 @@
 """Provides export(), which publishes materials by copying them to a new directory."""
 
+import os
 import pathlib
 import shutil
 from typing import Optional, cast, overload
@@ -15,6 +16,57 @@ from ._types import (
     Universe,
     node_type_name,
 )
+from .exceptions import ExportError
+
+
+def _check_symlinks(directory: pathlib.Path, name: str) -> None:
+    """Raise an ExportError if the directory artifact *name*, at *directory*,
+    has a symbolic link in it that is broken, or that leads to a directory
+    containing it (which copying would follow forever)."""
+    for dirpath, dirnames, filenames in os.walk(directory):
+        for entry in [*dirnames, *filenames]:
+            link = pathlib.Path(dirpath) / entry
+            if not link.is_symlink():
+                continue
+            try:
+                target = link.resolve(strict=True)
+            except (OSError, RuntimeError):
+                raise ExportError(
+                    f"The symbolic link {link} in the artifact {name} is broken "
+                    f"(it points to {os.readlink(link)}), so the artifact can't "
+                    f"be exported. Remove the link, or make it point to a file."
+                ) from None
+            if target.is_dir() and link.parent.resolve().is_relative_to(target):
+                raise ExportError(
+                    f"The symbolic link {link} in the artifact {name} points to "
+                    f"{target}, a directory that contains the link, so copying "
+                    f"the artifact would never end. Remove the link."
+                )
+
+
+def _check_destination(
+    full_src: pathlib.Path, full_dst: pathlib.Path, outdir: pathlib.Path, name: str
+) -> None:
+    """Raise an ExportError if exporting *full_src* to *full_dst* would delete
+    or write outside *outdir*, or delete the source."""
+    # the destination itself isn't followed if it's a symbolic link: it is
+    # replaced, not written through
+    if full_dst.name == "..":
+        dst = full_dst.resolve()
+    else:
+        dst = full_dst.parent.resolve() / full_dst.name
+    if dst == outdir.resolve() or not dst.is_relative_to(outdir.resolve()):
+        raise ExportError(
+            f"The artifact {name} would be exported to {dst}, which is not "
+            f"inside the output directory {outdir}."
+        )
+    src = full_src.resolve()
+    if dst == src or dst.is_relative_to(src) or src.is_relative_to(dst):
+        raise ExportError(
+            f"The artifact {name} would be exported to {dst}, which overlaps "
+            f"its source {src}, so exporting it would delete the source. Export "
+            f"to a directory outside the materials."
+        )
 
 
 def _export_artifact(
@@ -38,10 +90,14 @@ def _export_artifact(
         Hooks to be invoked during the export.
 
     """
-    # actually copy the artifact
+    # actually copy the artifact, after checking that nothing is deleted or
+    # written that shouldn't be
     full_dst = outdir / filename
-    full_dst.parent.mkdir(parents=True, exist_ok=True)
     full_src = built_artifact.workdir / built_artifact.path
+    _check_destination(full_src, full_dst, outdir, filename)
+    if full_src.is_dir():
+        _check_symlinks(full_src, filename)
+    full_dst.parent.mkdir(parents=True, exist_ok=True)
     hooks.on_export_copy(ExportCopyHookArgs(src=full_src, dst=full_dst))
 
     # replace an earlier export (e.g. from a build that didn't clean the build
@@ -137,7 +193,7 @@ def export(
     prefix : str
         String to prepend between output directory path and the keys of the
         children. If the thing being exported is a :class:`BuiltArtifact`,
-        this is simply the filename.
+        this is simply the filename (by default, the artifact's own file name).
     hooks : Optional[ExportHooks]
         Hooks to be invoked during export. If not provided, a default instance
         with no registered implementations will be used.
@@ -150,6 +206,16 @@ def export(
         been released are still converted to ExportedArtifact, but their ``path``
         is set to ``None``.
 
+    Raises
+    ------
+    ExportError
+        Before the artifact's destination is deleted or copied to, if an
+        artifact would be exported
+        outside *outdir* (or onto *outdir* itself), onto or into its own source
+        (or its source is inside the destination), or if a directory artifact
+        has a broken symbolic link in it, or one leading to a directory that
+        contains it.
+
     Notes
     -----
     The prefix is build up recursively, so that calling this function on a
@@ -161,7 +227,8 @@ def export(
         hooks = ExportHooks()
 
     if isinstance(root, BuiltArtifact):
-        return _export_artifact(root, outdir, prefix, hooks)
+        filename = prefix or pathlib.Path(root.path).name
+        return _export_artifact(root, outdir, filename, hooks)
 
     if isinstance(root, Artifact):
         raise ValueError("Cannot export an unbuilt artifact.")

@@ -2,7 +2,11 @@ Hook Reference
 ==============
 
 Extensions register callables on hook points. Hooks are either **observers**
-(fire-and-forget) or **pipelines** (transform data through a chain).
+(fire-and-forget) or **pipelines** (transform data through a chain). Each
+function in a pipeline is given the args the one before it returned, and must
+return args of the same type (often the ones it was given, changed); one that
+returns anything else, such as ``None`` because it has no ``return``, is an
+error naming it.
 
 
 Render hooks
@@ -41,7 +45,9 @@ Called before pages are rendered. Can add or change ``extra_content``
 (additional pages and files to include in the output, held in memory). A
 ``str`` is a page, keyed by :ref:`page path <extension-page-paths>` as in
 an extension's ``pages``; ``bytes`` are written to their path as they are, and
-a ``pathlib.Path`` is a file copied to its path.
+a ``pathlib.Path`` is a file copied to its path. Every key must be a relative
+path inside the site (``images/logo.png``, not ``/logo.png`` or
+``../logo.png``).
 
 .. code-block:: python
 

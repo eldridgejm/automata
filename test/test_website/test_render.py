@@ -1,3 +1,4 @@
+import re
 import shutil
 
 import jinja2
@@ -413,6 +414,73 @@ def test_an_absolute_base_path_is_the_same_on_every_page(tmpsite, theme):
     output = tmpsite.get_output("notes/week1.html")
     assert 'href="/course/static/style.css"' in output
     assert 'href="/course/materials/hw/hw01/hw.pdf"' in output
+
+
+# the page syntax ======================================================================
+
+
+def test_a_page_with_an_opening_comment_delimiter_is_kept_as_written(tmpsite, theme):
+    # given a page with a MathJax macro, whose argument is {#1}
+    math = "$$\\newcommand{\\id}[1]{#1} \\id{x}$$"
+    tmpsite.make_page("index.md", math + "\n")
+
+    # when
+    _render(tmpsite, theme=theme)
+
+    # then
+    assert math in tmpsite.get_output("index.html")
+
+
+def test_text_between_comment_delimiters_in_a_page_is_kept(tmpsite, theme):
+    # given a page with a heading id {#intro}, and a #} further on
+    tmpsite.make_page(
+        "index.md",
+        "## Intro {#intro}\n\nKeep this paragraph. (C#} is not a language.)\n",
+    )
+
+    # when
+    _render(tmpsite, theme=theme)
+
+    # then
+    assert "Keep this paragraph." in tmpsite.get_output("index.html")
+
+
+def _theme_with_macros():
+    return Extension(
+        name="test-theme",
+        templates={
+            "page.html": "<html><body>${ content }</body></html>",
+            "macros.html": (
+                "{# a theme comment #}"
+                "{% macro badge(text) %}<span class='badge'>${ text }</span>"
+                "{% endmacro %}"
+            ),
+            "parts/note.html": "{# another comment #}<aside>${ vars.note }</aside>",
+        },
+    )
+
+
+def test_a_page_can_import_the_themes_macros(tmpsite):
+    tmpsite.make_page(
+        "index.md",
+        '{% import "macros.html" as m %}${ m.badge("New") }\n',
+    )
+
+    _render(tmpsite, theme=_theme_with_macros())
+
+    output = tmpsite.get_output("index.html")
+    assert "<span class='badge'>New</span>" in output
+    assert "comment" not in output
+
+
+def test_a_page_can_include_a_theme_template(tmpsite):
+    tmpsite.make_page("index.html", '{% include "parts/note.html" %}\n')
+
+    _render(tmpsite, theme=_theme_with_macros(), vars={"note": "Read me"})
+
+    output = tmpsite.get_output("index.html")
+    assert "<aside>Read me</aside>" in output
+    assert "comment" not in output
 
 
 # error handling =======================================================================
@@ -1180,6 +1248,65 @@ def test_render_with_template_element(tmpsite):
     assert '<span class="badge warning">Welcome:/' in output
 
 
+def test_an_elements_template_sees_the_frontmatter_of_the_page_calling_it(tmpsite):
+    # given an element whose template shows the page's title
+    class Title(automata.website.Element):
+        template = "elements/title.html"
+        schema = {"type": "any"}
+
+    theme = Extension(
+        name="titles",
+        elements={"title": Title},
+        templates={
+            "page.html": "<html><body>${ content }</body></html>",
+            "elements/title.html": "[${ frontmatter.vars.get('title', 'EMPTY') }]",
+        },
+    )
+    tmpsite.make_page(
+        "index.html", "---\nvars:\n  title: Syllabus\n---\n${ elements.title() }\n"
+    )
+    tmpsite.make_page(
+        "other.html", "---\nvars:\n  title: Other\n---\n${ elements.title() }\n"
+    )
+
+    # when
+    _render(tmpsite, theme=theme)
+
+    # then each page's element sees that page's frontmatter
+    assert "[Syllabus]" in tmpsite.get_output("index.html")
+    assert "[Other]" in tmpsite.get_output("other.html")
+
+
+def test_an_elements_template_field_is_given_the_frontmatter_of_the_page(tmpsite):
+    # given an element with a template field, evaluated with the render context
+    class Label(automata.website.Element):
+        schema = {
+            "type": "dict",
+            "required_keys": {
+                "label": automata.website.template_field({"type": "string"})
+            },
+        }
+
+        def render(self, config):
+            label = automata.website.evaluate(config["label"], self.context)
+            return f"<b>{label}</b>"
+
+    theme = Extension(
+        name="labels",
+        templates={"page.html": "<html><body>${ content }</body></html>"},
+        elements={"label": Label},
+    )
+    config = {"label": {"__template__": "${ frontmatter.vars.title }"}}
+    call = "${ elements.label(" + repr(config) + ") }"
+    tmpsite.make_page("index.html", "---\nvars:\n  title: Syllabus\n---\n" + call)
+
+    # when
+    _render(tmpsite, theme=theme)
+
+    # then
+    assert "<b>Syllabus</b>" in tmpsite.get_output("index.html")
+
+
 # configured elements ==================================================================
 
 
@@ -1639,6 +1766,43 @@ def test_extra_content_of_an_unsupported_type_is_an_error(tmpsite):
     )
 
 
+@pytest.mark.parametrize("key", ["../outside.txt", "/tmp/outside.txt", "a/../../x"])
+@pytest.mark.parametrize("kind", ["bytes", "path"])
+def test_extra_content_files_outside_the_site_are_an_error(
+    tmpsite, tmp_path, key, kind
+):
+    # given an on_render_extra_pages hook adding a file at a path outside the site
+    source = tmp_path / "source.txt"
+    source.write_bytes(b"escaped")
+    value = b"escaped" if kind == "bytes" else source
+
+    def add_file(args):
+        return RenderExtraPagesHookArgs(
+            build_directory=args.build_directory, extra_content={key: value}
+        )
+
+    extension = Extension(name="gen", hooks={"on_render_extra_pages": add_file})
+    tmpsite.make_page("index.md", "# Hi")
+
+    # when / then
+    with raises(Error, match="isn't a relative path inside the site"):
+        _render(tmpsite, theme=_make_theme(), extensions=[extension])
+    assert not (tmpsite.build_directory.parent / "outside.txt").exists()
+
+
+def test_an_extra_pages_hook_that_returns_none_is_an_error_naming_it(tmpsite):
+    # given an on_render_extra_pages hook that forgets to return its args
+    def add_page(args):
+        args.extra_content = {**(args.extra_content or {}), "extra.md": "# Extra"}
+
+    extension = Extension(name="my-ext", hooks={"on_render_extra_pages": add_page})
+    tmpsite.make_page("index.md", "# Hi")
+
+    # when / then
+    with raises(Error, match="The on_render_extra_pages hook .*add_page returned"):
+        _render(tmpsite, theme=_make_theme(), extensions=[extension])
+
+
 def test_render_does_not_add_extension_config_to_vars(tmpsite, tmp_path):
     theme_dir = tmp_path / "custom_theme"
     (theme_dir / "templates").mkdir(parents=True)
@@ -1927,6 +2091,79 @@ def test_url_for_leaves_absolute_urls_unchanged(tmpsite, theme):
 
     output = tmpsite.get_output("index.html")
     assert "https://example.com/a http://x.org /course/syllabus.html" in output
+
+
+def test_url_for_leaves_urls_of_any_scheme_and_protocol_relative_urls_unchanged(
+    tmpsite, theme
+):
+    urls = [
+        "mailto:staff@example.edu",
+        "HTTPS://campuswire.com/p/x",
+        "//cdn.example.com/notes.pdf",
+    ]
+    tmpsite.make_page("index.md", " ".join(f"${{ url_for('{u}') }}" for u in urls))
+
+    _render(tmpsite, theme=theme, base_path="/course/")
+
+    assert " ".join(urls) in tmpsite.get_output("index.html")
+
+
+def test_navigation_links_to_absolute_urls_of_any_scheme_are_kept(tmpsite):
+    # given navigation links that aren't paths in the site
+    urls = [
+        "mailto:staff@example.edu",
+        "HTTPS://campuswire.com/p/x",
+        "//cdn.example.com/notes.pdf",
+    ]
+    theme = _make_theme(
+        config={
+            "navigation": [{"text": "Link", "url": url} for url in urls],
+            "rebuild_tailwind": False,
+        }
+    )
+    tmpsite.make_page("index.md", "# Hi\n")
+
+    # when
+    _render(tmpsite, theme=theme, course={"name": "DSC 1", "title": "Test"})
+
+    # then
+    html = tmpsite.get_output("index.html")
+    assert re.findall(r'<a href="([^"]*)" class="flex justify-end', html) == urls
+
+
+def test_artifact_paths_are_percent_encoded(tmpsite, theme):
+    # given an artifact whose file name has characters that end a URL's path
+    import automata.materials
+
+    materials = automata.materials.Universe(
+        collections={
+            "hw": automata.materials.Collection(
+                publication_schema=None,
+                publications={
+                    "hw01": automata.materials.Publication(
+                        metadata={},
+                        artifacts={
+                            "hw.pdf": automata.materials.ExportedArtifact(
+                                path="materials/hw/hw01/hw #1?.pdf"
+                            )
+                        },
+                    )
+                },
+            )
+        }
+    )
+    tmpsite.make_page(
+        "index.html",
+        "${ materials.collections.hw.publications.hw01.artifacts['hw.pdf'].path }",
+    )
+
+    # when
+    _render(tmpsite, theme=theme, materials=materials, base_path="/course/")
+
+    # then
+    assert "/course/materials/hw/hw01/hw%20%231%3F.pdf" in tmpsite.get_output(
+        "index.html"
+    )
 
 
 def test_on_render_extra_pages_can_add_binary_files_and_copy_paths(

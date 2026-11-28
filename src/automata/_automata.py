@@ -3,13 +3,14 @@
 import contextlib
 import datetime
 import functools
+import posixpath
 import re
 import shutil
 import tempfile
 import webbrowser
 import zipfile
 import zoneinfo
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -42,6 +43,7 @@ from .materials import (
     UnbuiltArtifact,
     Universe,
 )
+from .materials.exceptions import DiscoveryError
 from .publish import BUILTIN_STRATEGIES, PublishResult, Strategy
 from .util.resolution import local_time, now, times_in
 from .util.yaml import SourceMap
@@ -74,7 +76,9 @@ class Automata:
     ----------
     path : Path | None
         Path to the project directory (must contain ``automata.yaml``).
-        If *None*, uses the current working directory.
+        If *None*, uses the current working directory. A relative path is
+        made absolute (from the current directory), and :attr:`path` is
+        absolute.
 
     Examples
     --------
@@ -95,12 +99,13 @@ class Automata:
     """
 
     def __init__(self, path: Path | None = None):
-        if path is None:
-            path = Path.cwd()
+        # absolute, so that the paths given to hooks (which run in the project
+        # directory) and extensions work from anywhere
+        path = Path.cwd() if path is None else Path(path).absolute()
         config_path = path / CONFIGURATION_FILENAME
         if not config_path.is_file():
             raise Error(
-                f"No {CONFIGURATION_FILENAME} found in {path.absolute()}. The project "
+                f"No {CONFIGURATION_FILENAME} found in {path}. The project "
                 f"directory must contain {CONFIGURATION_FILENAME}."
             )
         self.path: Path = path
@@ -316,6 +321,7 @@ class Automata:
         dry_run: bool = False,
         current_time: datetime.datetime | None = None,
         verbose: bool = False,
+        on_published: Callable[[PublishResult], None] | None = None,
     ) -> dict[str, PublishResult]:
         """Run the full pipeline and deploy the built site.
 
@@ -345,6 +351,10 @@ class Automata:
             If *None*, uses the system time.
         verbose : bool
             Show each recipe's output as the site is built.
+        on_published : Callable | None
+            Called with each target's :class:`PublishResult` as soon as it has
+            been published to (or, for a dry run, not), so that it can be
+            reported before the next, which may fail.
 
         Returns
         -------
@@ -358,7 +368,10 @@ class Automata:
         automata.exceptions.Error
             If no publish configurations are present, a target or strategy is
             unknown, or, for a dry run, a target's strategy can't do one (all
-            checked before building).
+            checked before building). An Error a target's strategy raises
+            starts with the target's name (``Publish target "name": ...``);
+            the targets before it were published to, and those after it
+            aren't.
 
         """
         targets, strategies = self._publish_targets(target, dry_run=dry_run)
@@ -371,9 +384,10 @@ class Automata:
             for name, entry in targets.items():
                 prepare = strategies[name].prepare
                 if prepare is not None:
-                    prepared[name] = preparations.enter_context(
-                        prepare(entry.get("config", {}), self.path, dry_run=dry_run)
-                    )
+                    with _naming_target(name):
+                        prepared[name] = preparations.enter_context(
+                            prepare(entry.get("config", {}), self.path, dry_run=dry_run)
+                        )
 
             self.build(current_time=current_time, verbose=verbose)
 
@@ -386,18 +400,24 @@ class Automata:
                 )
 
                 if dry_run:
-                    changes = strategies[name].publish(
-                        build_dir, strategy_config, self.path, dry_run=True, **options
-                    )
+                    with _naming_target(name):
+                        changes = strategies[name].publish(
+                            build_dir,
+                            strategy_config,
+                            self.path,
+                            dry_run=True,
+                            **options,
+                        )
                 else:
                     self.hooks.on_publish_pre(
                         PublishPreHookArgs(
                             build_directory=build_dir, strategy=strategy_name
                         )
                     )
-                    changes = strategies[name].publish(
-                        build_dir, strategy_config, self.path, **options
-                    )
+                    with _naming_target(name):
+                        changes = strategies[name].publish(
+                            build_dir, strategy_config, self.path, **options
+                        )
                     self.hooks.on_publish_post(
                         PublishPostHookArgs(
                             build_directory=build_dir, strategy=strategy_name
@@ -410,6 +430,8 @@ class Automata:
                     dry_run=dry_run,
                     changes=None if changes is None else list(changes),
                 )
+                if on_published is not None:
+                    on_published(results[name])
         return results
 
     def _publish_targets(
@@ -464,6 +486,12 @@ class Automata:
         dot (``.git``, ``.venv``), and those listed under ``ignore`` are
         skipped.
 
+        Raises
+        ------
+        automata.materials.exceptions.DiscoveryError
+            If a ``collection.yaml`` or ``publication.yaml`` is in the content
+            directory (materials can't be there), or the materials are invalid.
+
         Returns
         -------
         Universe[UnbuiltArtifact]
@@ -485,13 +513,28 @@ class Automata:
         # the build directory holds copies of materials (and, without cleaning,
         # stale ones), and hidden directories (.git, .venv) hold none
         build_dir = (self.path / self.config.website.build_directory).resolve()
+        content_dir = (self.path / self.config.website.content_directory).resolve()
 
         def skip(directory: Path) -> bool:
             return (
                 directory.name.startswith(".")
-                or directory.resolve() == build_dir
+                or directory.resolve() in (build_dir, content_dir)
                 or is_ignored(directory, self.path, self.config.ignore)
             )
+
+        # materials can't live in the content directory: its files are copied
+        # into the site, so their publication.yaml would be published, and
+        # would stop the next build from cleaning the build directory
+        for file in _materials_files_in(content_dir):
+            error = DiscoveryError(
+                "Materials can't be in the content directory "
+                f'("{self.config.website.content_directory}"): move this '
+                f"{file.name} and its publication's files out of it.",
+                file=file,
+            )
+            if errors is None:
+                raise error
+            errors.append(error)
 
         return materials.discover(
             self.path,
@@ -560,8 +603,9 @@ class Automata:
             patterns (e.g. ``"due"``), and no events. If None, all configured
             keys and events are shown.
         start, end : datetime.date | None
-            Show only dates on or after *start* and on or before *end*. By
-            default, *start* is the first day of the current week.
+            Show only dates on or after *start* and on or before *end*. Unless
+            *all_weeks* or *end* is given, *start* is the first day of the
+            current week.
         week_start : str
             The day weeks start on: ``"sunday"`` (the default) or ``"monday"``.
         all_weeks : bool
@@ -752,8 +796,9 @@ class Automata:
         automata.exceptions.Error
             If *path* is a directory that isn't empty and has no
             ``materials.json``, is or contains the project directory, or is a
-            file but not a ``.zip``. This is checked before anything is built,
-            and nothing is changed.
+            file but not a ``.zip``; if it is a ``.zip`` that is a directory;
+            or if it runs through a file (``notes.txt/out.zip``). This is
+            checked before anything is built, and nothing is changed.
 
         """
         if path is None:
@@ -761,7 +806,14 @@ class Automata:
             name = f"{course.name} {course.term} materials".lower()
             path = self.path / (re.sub(r"[^a-z0-9]+", "-", name).strip("-") + ".zip")
         as_zip = path.suffix.lower() == ".zip"
-        if not as_zip:
+        _check_archive_parent(path)
+        if as_zip:
+            if path.is_dir():
+                raise Error(
+                    f'Refusing to archive to "{path}": it is a directory. Archive '
+                    "to a new .zip, or to a directory by a name without .zip."
+                )
+        else:
             _check_archive_directory(path, self.path)
 
         built = self.build_materials(
@@ -890,6 +942,10 @@ class Automata:
             content_dir,
             materials_output_dir,
             no_render_suffix=self.config.website.no_render_suffix,
+            include_hidden=self.config.website.include_hidden,
+            reserved=_exported_paths(
+                materials, self.config.website.materials_directory_name
+            ),
         )
 
         _website_render(
@@ -911,6 +967,25 @@ class Automata:
             extensions=self.extensions,
             materials=materials,
         )
+
+
+def _exported_paths(
+    materials: Universe[ExportedArtifact], materials_directory_name: str
+) -> dict[str, str]:
+    """The paths in the built site that exporting *materials* wrote, each with
+    a description for error messages: each artifact's, and materials.json's."""
+    paths = {
+        f"{materials_directory_name}/materials.json": "the exported materials.json"
+    }
+    for collection_key, collection in materials.collections.items():
+        for publication_key, publication in collection.publications.items():
+            for artifact_key, artifact in publication.artifacts.items():
+                path = posixpath.normpath(str(artifact.path))
+                paths[path] = (
+                    f'the exported artifact "{artifact_key}" of '
+                    f"{collection_key}/{publication_key}"
+                )
+    return paths
 
 
 def _remove(entry: Path) -> None:
@@ -938,6 +1013,18 @@ def _holds_materials(directory: Path, exported: Path) -> bool:
     )
 
 
+def _check_archive_parent(path: Path) -> None:
+    """Raise unless *path* could be created: the nearest of its ancestors that
+    exists is a directory (not a file, which no path can run through)."""
+    ancestor = path.parent
+    while not ancestor.exists() and ancestor != ancestor.parent:
+        ancestor = ancestor.parent
+    if not ancestor.is_dir():
+        raise Error(
+            f'Refusing to archive to "{path}": "{ancestor}" is a file, not a directory.'
+        )
+
+
 def _check_archive_directory(path: Path, project_directory: Path) -> None:
     """Raise unless *path* can be archived to as a directory: it doesn't exist,
     or is a directory that is empty or was written by automata (it has a
@@ -958,3 +1045,29 @@ def _check_archive_directory(path: Path, project_directory: Path) -> None:
             f'Refusing to archive to "{path}": {problem}. Archive to an empty or '
             "new directory, or to a .zip."
         )
+
+
+@contextlib.contextmanager
+def _naming_target(name: str) -> Iterator[None]:
+    """Within, an Error is raised again with the publish target *name* in
+    front of its message."""
+    try:
+        yield
+    except Error as e:
+        raise Error(f'Publish target "{name}": {e}') from e
+
+
+def _materials_files_in(directory: Path) -> list[Path]:
+    """The collection.yaml and publication.yaml files under *directory*,
+    outside hidden directories (which are neither discovered nor published)."""
+    if not directory.is_dir():
+        return []
+    found: list[Path] = []
+    for parent, dirnames, filenames in directory.walk():
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+        found.extend(
+            parent / name
+            for name in sorted(filenames)
+            if name in (constants.COLLECTION_FILE, constants.PUBLICATION_FILE)
+        )
+    return found

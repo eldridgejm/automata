@@ -72,12 +72,22 @@ class LiveReload:
 
 Snapshot = dict[Path, tuple[int, int]]
 
+# directories never watched, wherever they are: they hold tools' files (often
+# many of them), not the project's
+UNWATCHED_DIRECTORIES = frozenset({"__pycache__", "node_modules", "venv"})
+
+# the files describing materials: a change to one needs a full build, even in
+# the content directory
+_MATERIALS_FILES = frozenset({"collection.yaml", "publication.yaml"})
+
 
 def snapshot(root: Path, exclude: list[Path], ignore: Sequence[str] = ()) -> Snapshot:
     """Each file under *root*'s modification time and size, skipping the
     directories in *exclude*, those matching *ignore* (paths relative to
-    *root*, which may be globs), and hidden files and directories (like
-    .git)."""
+    *root*, which may be globs), hidden files and directories (like .git and
+    .venv), and the directories in :data:`UNWATCHED_DIRECTORIES` (like
+    node_modules). Files that can't be read (like a symlink loop) are
+    skipped."""
     excluded = {path.resolve() for path in exclude}
     files: Snapshot = {}
     for directory, subdirectories, names in os.walk(root):
@@ -85,7 +95,7 @@ def snapshot(root: Path, exclude: list[Path], ignore: Sequence[str] = ()) -> Sna
             name
             for name in subdirectories
             if not name.startswith(".")
-            and name != "__pycache__"
+            and name not in UNWATCHED_DIRECTORIES
             and (Path(directory) / name).resolve() not in excluded
             and not is_ignored(Path(directory) / name, root, list(ignore))
         ]
@@ -94,7 +104,7 @@ def snapshot(root: Path, exclude: list[Path], ignore: Sequence[str] = ()) -> Sna
                 path = Path(directory) / name
                 try:
                     stat = path.stat()
-                except FileNotFoundError:  # deleted since it was listed
+                except OSError:  # deleted since it was listed, a symlink loop, ...
                     continue
                 files[path] = (stat.st_mtime_ns, stat.st_size)
     return files
@@ -120,6 +130,8 @@ class Rebuilder:
         Reports each build.
     ignore : Sequence[str]
         Directories not to watch: paths relative to *root*, which may be globs.
+        Each full build replaces it with the project's ``ignore``, so that it
+        follows changes to automata.yaml.
     jobs : int | None
         How many recipes to run at once (overriding the project's
         ``build.jobs``), or None for ``build.jobs``.
@@ -146,17 +158,26 @@ class Rebuilder:
         self.current_time, self.verbose = current_time, verbose
         self._project: Automata | None = None
         self._files: Snapshot = {}
+        # the materials' directories, and those whose recipes run (so where
+        # builds write files), as of the last full build that succeeded
+        self._recipe_dirs: set[Path] | None = None
+
+    def _snapshot(self) -> Snapshot:
+        return snapshot(self.root, exclude=[self.build_dir], ignore=self.ignore)
 
     def build(self, full: bool = True) -> None:
         """Build the site: all of it, or (unless *full*) only the website."""
         current_time = self.current_time
+        before = self._snapshot()
         try:
             if full or self._project is None:
                 self._project = None
                 project = self.load()
+                self.ignore = project.config.ignore
                 if self.jobs is not None:
                     project.config.build.jobs = self.jobs
                 project.build(current_time=current_time, verbose=self.verbose)
+                self._find_materials(project)
                 self._project = project
             else:
                 self._project.render_website(
@@ -172,14 +193,62 @@ class Rebuilder:
             self.live.built()
             what = "Built the site" if full else "Re-rendered the website"
             self.echo(f"{what} at {datetime.datetime.now():%H:%M:%S}.")
-        # after the build, so that the files it writes (like recipes' outputs)
-        # aren't taken for changes
-        self._files = snapshot(self.root, exclude=[self.build_dir], ignore=self.ignore)
+        self._files = self._settle(before, self._snapshot())
+
+    def _find_materials(self, project: Automata) -> None:
+        """Remember where *project*'s materials are, and where recipes run."""
+        artifacts = [
+            artifact
+            for collection in project.discover().collections.values()
+            for publication in collection.publications.values()
+            for artifact in publication.artifacts.values()
+        ]
+        self._recipe_dirs = {
+            artifact.workdir.resolve()
+            for artifact in artifacts
+            if artifact.recipe is not None
+        }
+
+    def _settle(self, before: Snapshot, after: Snapshot) -> Snapshot:
+        """The files as the next poll should compare them: as they were after
+        the build where the build wrote them, and as they were before it
+        elsewhere, so that a file saved during the build is still a change.
+
+        The build writes the files in the directories whose recipes run
+        (recipes' outputs, and their logs and other byproducts), and the new
+        files. Before a full build has succeeded, those directories aren't
+        known, so every file is taken as it was after the build.
+        """
+        if self._recipe_dirs is None:
+            return after
+        recipe_dirs = self._recipe_dirs
+
+        def written(path: Path) -> bool:
+            if path not in before:
+                return True
+            resolved = path.resolve()
+            return any(resolved.is_relative_to(d) for d in recipe_dirs)
+
+        files = {}
+        for path in before.keys() | after.keys():
+            stat = after.get(path) if written(path) else before.get(path)
+            if stat is not None:
+                files[path] = stat
+        return files
+
+    def _is_page(self, path: Path) -> bool:
+        """Whether *path* is one of the website's pages: in the content
+        directory, and not a materials file (which is an error there, that a
+        full build reports)."""
+        return (
+            path.resolve().is_relative_to(self.content_dir)
+            and path.name not in _MATERIALS_FILES
+        )
 
     def poll(self) -> bool:
         """Rebuild, if any file has changed since the last build; returns
         whether it did."""
-        files = snapshot(self.root, exclude=[self.build_dir], ignore=self.ignore)
+        files = self._snapshot()
         changed = {
             path
             for path in files.keys() | self._files.keys()
@@ -188,10 +257,7 @@ class Rebuilder:
         if not changed:
             return False
         # new or changed pages only need the website re-rendered
-        pages_only = all(
-            path in files and path.resolve().is_relative_to(self.content_dir)
-            for path in changed
-        )
+        pages_only = all(path in files and self._is_page(path) for path in changed)
         self.build(full=not pages_only)
         return True
 
@@ -248,8 +314,10 @@ def inject_reload_script(html: bytes) -> bytes:
 
 def _prefix(base_path: str) -> str:
     """The path the site is served under: *base_path*'s, if it is absolute
-    (``"/course/"``, or a URL's), else the root."""
-    path = urllib.parse.urlsplit(base_path).path
+    (``"/course/"``, or a URL's), else the root. It is decoded (``"/my
+    course/"``, not ``"/my%20course/"``), as request paths are before they are
+    matched with it."""
+    path = urllib.parse.unquote(urllib.parse.urlsplit(base_path).path)
     if not path.startswith("/"):
         return "/"
     return path if path.endswith("/") else path + "/"
@@ -279,27 +347,36 @@ def make_server(
             super().end_headers()
 
         def do_GET(self) -> None:
-            path = urllib.parse.urlsplit(self.path).path
-            if path == EVENTS_PATH:
+            self._route(head=False)
+
+        def do_HEAD(self) -> None:
+            self._route(head=True)
+
+        def _route(self, head: bool) -> None:
+            """Answer a GET (or, if *head*, a HEAD) for a page of the site."""
+            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+            if path == EVENTS_PATH and not head:
                 self._events()
                 return
             if not path.startswith(prefix):
-                if path == "/":
-                    self._redirect(prefix)
+                if path in ("/", prefix.rstrip("/")):
+                    self._redirect(urllib.parse.quote(prefix))
                 else:
                     self.send_error(404)
                 return
 
             # serve the build directory as if it were at the root
-            self.path = "/" + self.path[len(prefix) :]
+            self.path = "/" + urllib.parse.quote(path[len(prefix) :])
             file = Path(self.translate_path(self.path))
             if file.is_dir():
                 if not path.endswith("/"):
-                    self._redirect(path + "/")
+                    self._redirect(urllib.parse.quote(path + "/"))
                     return
                 file = file / "index.html"
             if file.suffix == ".html" and file.is_file():
-                self._page(file)
+                self._page(file, head)
+            elif head:
+                super().do_HEAD()
             else:
                 super().do_GET()
 
@@ -308,13 +385,14 @@ def make_server(
             self.send_header("Location", location)
             self.end_headers()
 
-        def _page(self, file: Path) -> None:
+        def _page(self, file: Path, head: bool = False) -> None:
             body = inject_reload_script(file.read_bytes())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if not head:
+                self.wfile.write(body)
 
         def _events(self) -> None:
             """Server-sent events: the builds' state when a page connects, and
@@ -380,7 +458,8 @@ def serve(
     )
     rebuilder.build()
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_address[1]}{_prefix(website.base_path)}"
+    prefix = urllib.parse.quote(_prefix(website.base_path))
+    url = f"http://127.0.0.1:{server.server_address[1]}{prefix}"
     echo(f"Serving at {url}")
     echo("Rebuilding when files change. Press Ctrl-C to stop.")
     if open_url is not None:

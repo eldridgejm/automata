@@ -322,12 +322,12 @@ ${ elements.schedule(vars.schedule_config) }
     # It would only affect schedule week filtering during website rendering
 
     # Verify the metadata is preserved correctly
-    assert assignments["scenario3"]["metadata"]["released"] == "2025-01-15", (
-        "Metadata dates should be preserved in materials.json"
-    )
-    assert assignments["scenario4"]["metadata"]["released"] == "2025-01-20", (
-        "Metadata dates should be preserved even when in the future"
-    )
+    assert assignments["scenario3"]["metadata"]["released"] == {
+        "__date__": "2025-01-15"
+    }, "Metadata dates should be preserved in materials.json"
+    assert assignments["scenario4"]["metadata"]["released"] == {
+        "__date__": "2025-01-20"
+    }, "Metadata dates should be preserved even when in the future"
 
     # Verify artifacts were actually exported to the build/materials directory
     materials_dir = temporary_course.path / "_build" / "materials"

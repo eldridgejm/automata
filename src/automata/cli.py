@@ -64,21 +64,24 @@ def _command(*args: Any, group: typer.Typer = app, **kwargs: Any) -> Callable:
     return decorator
 
 
-def _parse_current_time(value: str) -> datetime.datetime:
+def _parse_current_time(value: str, now: datetime.datetime) -> datetime.datetime:
     """Parse --current-time argument to datetime.
 
     Supports two formats:
     - ISO datetime: "2024-09-15T12:00:00"
-    - Relative days: "+5" (5 days in future), "-3" (3 days in past)
+    - Relative days: "+5" (5 days in future), "-3" (3 days in past), from
+      *now*, a naive time in the course's time zone
 
     Raises Error if *value* is neither.
     """
     try:
         n_days = int(value)
-        # an instant, which Automata converts to the course's time zone
-        return datetime.datetime.now().astimezone() + datetime.timedelta(days=n_days)
     except ValueError:
         pass
+    else:
+        # on the course's clock, so that it is the same time of day across a
+        # daylight saving time change
+        return now + datetime.timedelta(days=n_days)
 
     try:
         # without an offset, in the course's time zone; Automata converts one
@@ -103,7 +106,9 @@ def _get_current_time(
     """
     if current_time is None:
         return None
-    parsed = project.course_time(_parse_current_time(current_time))
+    parsed = project.course_time(
+        _parse_current_time(current_time, now=project.course_time())
+    )
     _say(f"[yellow]Running as if it is currently[/] [bold]{parsed}[/]", err=True)
     return parsed
 
@@ -535,43 +540,54 @@ def publish(
         help=(
             "Print what each target changed (or, with --dry-run, would change) as "
             "JSON (the build's progress goes to stderr). Errors are printed as "
-            'JSON: {"error": ...}.'
+            'JSON: {"error": ...}; one from a target names it.'
         ),
     ),
     current_time: Optional[str] = _current_time_option,
     verbose: bool = _verbose_option,
     jobs: Optional[int] = _jobs_option,
 ):
-    """Run the full pipeline and deploy the built site."""
-    project = _project(jobs)
-    now = _get_current_time(current_time, project)
-    with (
-        _json_output(json_output),
-        _build_progress(project, verbose, now, err=json_output),
-    ):
-        results = project.publish(
-            target=target, dry_run=dry_run, current_time=now, verbose=verbose
-        )
+    """Run the full pipeline and deploy the built site.
+
+    Each target is reported as soon as it has been published to; if one
+    fails, the error names it (the targets before it were published to).
+    """
+
+    def report(result: PublishResult) -> None:
+        if json_output:
+            return
+        if dry_run:
+            _print_dry_run(result)
+        else:
+            _print_published(result)
+
+    with _json_output(json_output):
+        project = _project(jobs)
+        now = _get_current_time(current_time, project)
+        with _build_progress(project, verbose, now, err=json_output):
+            results = project.publish(
+                target=target,
+                dry_run=dry_run,
+                current_time=now,
+                verbose=verbose,
+                on_published=report,
+            )
 
     if json_output:
         targets = {name: result.to_dict() for name, result in results.items()}
         typer.echo(json.dumps({"targets": targets}, indent=2))
-    elif dry_run:
-        for result in results.values():
-            _print_dry_run(result)
+
+
+def _print_published(result: PublishResult) -> None:
+    """Say that *result*'s target was published to, and what changed."""
+    where = f"Published to [bold]{escape(result.target)}[/] ({escape(result.strategy)})"
+    if result.changes is None:
+        _say(f"[bold green]✓[/] {where}.")
+    elif not result.changes:
+        _say(f"[bold green]✓[/] {where}: nothing changed.")
     else:
-        for result in results.values():
-            where = (
-                f"Published to [bold]{escape(result.target)}[/] "
-                f"({escape(result.strategy)})"
-            )
-            if result.changes is None:
-                _say(f"[bold green]✓[/] {where}.")
-            elif not result.changes:
-                _say(f"[bold green]✓[/] {where}: nothing changed.")
-            else:
-                changed = _plural(len(result.changes), "file")
-                _say(f"[bold green]✓[/] {where}: {changed} changed.")
+        changed = _plural(len(result.changes), "file")
+        _say(f"[bold green]✓[/] {where}: {changed} changed.")
 
 
 # the letters for changes, as in git status --short
@@ -593,7 +609,9 @@ def _print_dry_run(result: PublishResult) -> None:
 
 @_command()
 def serve(
-    port: int = typer.Option(8000, "--port", "-p", help="The port to serve on."),
+    port: int = typer.Option(
+        8000, "--port", "-p", min=0, max=65535, help="The port to serve on."
+    ),
     open_browser: bool = typer.Option(
         True, "--open/--no-open", help="Open the site in a browser (the default)."
     ),
@@ -1059,13 +1077,17 @@ def calendar(
         typer.echo(f"Wrote {pdf_path} ({_plural(pages, 'page')})")
     if ics_path is not None:
         ics_path.write_text(result.to_ics(), newline="")
-        events = sum(len(d.entries) for w in result.weeks for d in w.days)
+        # (an event over several days is on each, but is one event)
+        events = len({e.uid for w in result.weeks for d in w.days for e in d.entries})
         typer.echo(f"Wrote {ics_path} ({_plural(events, 'event')})")
     if html_path is None and pdf_path is None and ics_path is None:
         if not result.weeks:
             typer.echo(
                 _nothing_to_show(
-                    result, categories, key, from_this_week=not all_weeks and not start
+                    result,
+                    categories,
+                    key,
+                    from_this_week=not all_weeks and not start and not end,
                 )
             )
         else:

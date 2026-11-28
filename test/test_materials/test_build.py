@@ -2,7 +2,9 @@ import datetime
 import pathlib
 import subprocess
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
+import pytest
 from pytest import raises
 
 import automata.materials
@@ -12,6 +14,8 @@ from automata.hooks import (
     BuildHooks,
     BuildMaterialsNodeHookArgs,
 )
+from automata.materials.exceptions import BuildError
+from automata.util.resolution import times_in
 
 
 def test_build_artifact_integration(default_example_course):
@@ -833,3 +837,73 @@ def test_a_naive_release_time_works_with_an_aware_current_time(temporary_course)
     built = automata.materials.build(discovered, current_time=later)
 
     assert _is_built(built)
+
+
+def test_building_a_built_artifact_gives_it_back_unchanged():
+    built = automata.materials.BuiltArtifact(
+        workdir=pathlib.Path.cwd(), path="foo.pdf", returncode=0
+    )
+
+    assert automata.materials.build(built) is built
+
+
+def test_build_error_shows_braces_in_the_path_once(tmp_path):
+    artifact = automata.materials.UnbuiltArtifact(
+        workdir=tmp_path, path="notes{v2}.pdf", recipe="exit 3"
+    )
+    with raises(BuildError) as error:
+        automata.materials.build(artifact, jobs=1)
+    assert f"Building {tmp_path / 'notes{v2}.pdf'} failed" in str(error.value)
+
+
+def test_missing_file_error_shows_braces_in_the_path_once(tmp_path):
+    artifact = automata.materials.UnbuiltArtifact(workdir=tmp_path, path="a{b}.pdf")
+    with raises(BuildError) as error:
+        automata.materials.build(artifact, jobs=1)
+    assert str(error.value).startswith(f"Artifact {tmp_path / 'a{b}.pdf'} has no")
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+@pytest.mark.parametrize(
+    "workdir, recipe, reason",
+    [
+        ("missing", "touch hw.pdf", "No such file or directory"),
+        (".", "echo a\0b", "embedded null byte"),
+    ],
+    ids=["missing workdir", "NUL in recipe"],
+)
+def test_a_recipe_that_cant_be_started_is_a_build_error(
+    tmp_path, jobs, workdir, recipe, reason
+):
+    # given an artifact in a publication, as the build names it
+    artifact = automata.materials.UnbuiltArtifact(
+        workdir=tmp_path / workdir, path="hw.pdf", recipe=recipe
+    )
+    publication = automata.materials.Publication(
+        metadata={}, artifacts={"hw.pdf": artifact}
+    )
+
+    # when / then
+    with raises(BuildError) as error:
+        automata.materials.build(publication, jobs=jobs)
+    message = str(error.value)
+    assert message.startswith("The recipe for hw.pdf couldn't be started")
+    assert reason in message
+
+
+def test_release_in_the_repeated_hour_is_not_built_early(tmp_path):
+    # given: DST ends in Los Angeles on 2026-11-01, 01:00-02:00 happens twice
+    (tmp_path / "sol.pdf").write_text("x")
+    utc = datetime.timezone.utc
+    release = datetime.datetime(2026, 11, 1, 9, 15, tzinfo=utc)  # 01:15 PST
+    now = datetime.datetime(2026, 11, 1, 8, 30, tzinfo=utc)  # 01:30 PDT, earlier
+    artifact = automata.materials.UnbuiltArtifact(
+        workdir=tmp_path, path="sol.pdf", release_time=release
+    )
+
+    # when
+    with times_in(ZoneInfo("America/Los_Angeles")):
+        result = automata.materials.build(artifact, current_time=now, jobs=1)
+
+    # then the release is 45 minutes away, so the artifact is not built
+    assert result is None

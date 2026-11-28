@@ -53,6 +53,9 @@ class _Hook[F: Callable[..., Any]]:
 
     def __init__(self) -> None:
         self.implementations: list[tuple[int, F]] = []
+        # the hook's name (e.g. "on_render_extra_pages"), for error messages;
+        # HooksBase sets it
+        self.name: str | None = None
 
     def register(self, *, priority: int = 0) -> Callable[[F], F]:
         """Register a hook implementation with the given priority."""
@@ -103,13 +106,24 @@ class ObserverHook[T](_Hook[Callable[[T], None]]):
 class PipelineHook[T](_Hook[Callable[[T], T]]):
     """A hook that transforms a value through a chain of implementations.
 
-    Each registered implementation receives the output of the previous one.
-    The final transformed value is returned.
+    Each registered implementation receives the output of the previous one,
+    and must return a value of the same type as the one it was given. The
+    final transformed value is returned.
     """
 
     def __call__(self, args: T) -> T:
         for _, fn in self.implementations:
-            args = fn(args)
+            result = fn(args)
+            if not isinstance(result, type(args)):
+                hook = f"{self.name} hook" if self.name else "pipeline hook"
+                function = getattr(fn, "__qualname__", repr(fn))
+                raise Error(
+                    f"The {hook} {function} returned "
+                    f"{type(result).__name__}, but must return a "
+                    f"{type(args).__name__}, such as the args it was given. (Does "
+                    f"it end with return args?)"
+                )
+            args = result
         return args
 
 
@@ -126,4 +140,6 @@ class HooksBase:
         for name, hint in hints.items():
             origin = get_origin(hint)
             if origin in (ObserverHook, PipelineHook):
-                setattr(self, name, origin())
+                hook = origin()
+                hook.name = name
+                setattr(self, name, hook)

@@ -111,6 +111,29 @@ def test_problems_in_each_page_are_all_reported(tmp_path):
     assert messages[1].startswith(f"{content / 'b.md'}:3: ")
 
 
+def test_check_accepts_frontmatter_that_uses_the_course(tmp_path):
+    # given a page whose frontmatter uses course.name, as a build allows
+    project = _write_project(tmp_path / "project")
+    (project / "content" / "index.md").write_text(
+        '---\nvars:\n  heading: "${ course.name } home"\n---\n'
+        "# ${ frontmatter.vars.heading }\n"
+    )
+
+    # when the project is checked
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    # then there are no problems
+    assert problems == []
+
+
+def test_a_page_with_a_comment_delimiter_is_not_a_problem(tmp_path):
+    # pages have no Jinja comments, so {# is text (a MathJax macro's {#1})
+    project = _write_project(tmp_path / "project")
+    (project / "content" / "math.md").write_text("$$\\newcommand{\\id}[1]{#1}$$\n")
+
+    assert Automata(project).check(current_time=_JAN_15) == []
+
+
 def test_a_template_syntax_error_in_an_extension_is_a_problem(tmp_path):
     project = _write_project(
         tmp_path / "project", top_extra="extensions: [extensions/broken]\n"
@@ -155,3 +178,31 @@ def test_a_problem_as_a_dict_is_json_ready():
         "area": "pages",
         "message": "a.md:1: oops",
     }
+
+
+def test_a_schedule_event_outside_the_weeks_is_a_problem(tmp_path):
+    # given a schedule of two weeks from Jan 6, and a final in the third
+    project = _write_project(
+        tmp_path / "project",
+        website_extra=(
+            "  elements:\n"
+            "    schedule:\n"
+            "      week_topics: [One, Two]\n"
+            "      primary_activity_collections: []\n"
+            "      secondary_activity_collections: []\n"
+            "      events:\n"
+            "        - {name: Midterm, date: 2025-01-14}\n"
+            "        - {name: Final, date: 2025-01-21}\n"
+        ),
+    )
+
+    # when the project is checked
+    problems = Automata(project).check(current_time=_JAN_15)
+
+    # then the final is a problem, located in automata.yaml
+    assert _messages(problems, "configuration") == [
+        f"{project / 'automata.yaml'}:20: website.elements.schedule.events.1: The "
+        'schedule\'s event "Final" (2025-01-21) is in none of its weeks (2025-01-06 '
+        "to 2025-01-19), so it is not shown. Add a week to week_topics, or move the "
+        "event."
+    ]

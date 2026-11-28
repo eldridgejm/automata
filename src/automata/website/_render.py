@@ -5,7 +5,9 @@ import dataclasses
 import datetime
 import pathlib
 import posixpath
+import re
 import shutil
+import urllib.parse
 from importlib.resources.abc import Traversable
 from typing import Any, Callable, Container, Mapping, Sequence, cast
 
@@ -39,7 +41,7 @@ from ._elements import TEMPLATE_ONLY_NAMES, Element
 from ._frontmatter import FrontmatterError, read_frontmatter
 from .exceptions import PageError, WebsiteError
 
-# the syntax of pages and of theme templates
+# the syntax of theme templates
 JINJA_OPTIONS: dict[str, Any] = {
     # automata's own copy, since smartconfig 0.6.0 no longer exports one
     "undefined": StrictUndefined,
@@ -49,13 +51,71 @@ JINJA_OPTIONS: dict[str, Any] = {
     "block_end_string": "%}",
 }
 
+# the syntax of pages: that of theme templates, but without comments, which
+# are turned off by giving them delimiters no page has. A page is full of {#
+# (a MathJax macro's {#1}, a heading id {#intro}), and a {# ... #} comment
+# would silently delete the text in between
+PAGE_JINJA_OPTIONS: dict[str, Any] = {
+    **JINJA_OPTIONS,
+    "comment_start_string": "\x00{#",
+    "comment_end_string": "#}\x00",
+}
+
+# a comment in a theme template, as the theme's syntax reads it
+_THEME_COMMENT = re.compile(r"\{#(.*?)#\}", re.DOTALL)
+
+
+class _PageLoader(jinja2.BaseLoader):
+    """The theme's templates, written in the syntax of pages.
+
+    Pages can include and import the theme's templates (macros, say). A
+    template a page loads is read with the page's syntax, in which comments
+    are off, so this rewrites the theme template's comments with the page's
+    comment delimiters.
+
+    """
+
+    def __init__(self, loader: jinja2.BaseLoader):
+        self.loader = loader
+
+    def get_source(self, environment, template):
+        source, filename, uptodate = self.loader.get_source(environment, template)
+        source = _THEME_COMMENT.sub(
+            lambda m: f"\x00{{#{m[1]}#}}\x00",
+            source,
+        )
+        return source, filename, uptodate
+
+    def list_templates(self):
+        return self.loader.list_templates()
+
+
+def _create_page_environment(
+    jinja_environment: jinja2.Environment,
+) -> jinja2.Environment:
+    """The environment pages are rendered in: the page syntax, with the
+    theme's templates (of *jinja_environment*) available to include and
+    import."""
+    assert jinja_environment.loader is not None
+    return jinja2.Environment(
+        loader=_PageLoader(jinja_environment.loader), **PAGE_JINJA_OPTIONS
+    )
+
 
 def _interpolate(
     content: str,
     context: RenderContext,
+    page_environment: jinja2.Environment | None = None,
 ) -> str:
-    """Uses Jinja2 to interpolate content with the given rendering context."""
-    return jinja2.Template(content, **JINJA_OPTIONS).render(**context.to_dict())
+    """Uses Jinja2 to interpolate content with the given rendering context.
+
+    The content is a page, written in the page syntax; *page_environment*
+    gives it the theme's templates to include and import.
+
+    """
+    if page_environment is None:
+        page_environment = jinja2.Environment(**PAGE_JINJA_OPTIONS)
+    return page_environment.from_string(content).render(**context.to_dict())
 
 
 class NamedDictLoader(jinja2.DictLoader):
@@ -138,6 +198,26 @@ def _write_files(
             output_path.write_bytes(content.read_bytes())
 
 
+def _path_in_site(key: str, kind: str, example: str) -> str:
+    """The normalized path of *key*, a path in the site that an extension or
+    hook adds a *kind* ("page" or "file") at.
+
+    Raises
+    ------
+    WebsiteError
+        If *key* isn't a relative path inside the site.
+
+    """
+    path = posixpath.normpath(key)
+    if key.startswith("/") or path == ".." or path.startswith("../"):
+        raise WebsiteError(
+            f'The {kind} "{key}" added by an extension or hook isn\'t a relative '
+            f"path inside the site. Give a path like {example}, relative to the "
+            f"site's root."
+        )
+    return path
+
+
 def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
     """The pages added by extensions and hooks, keyed by output path.
 
@@ -155,13 +235,7 @@ def _extra_pages(pages: dict[str, str]) -> dict[str, Page]:
     result: dict[str, Page] = {}
     keys: dict[str, str] = {}  # the key each output path came from
     for key in sorted(pages):
-        path = posixpath.normpath(key)
-        if key.startswith("/") or path == ".." or path.startswith("../"):
-            raise WebsiteError(
-                f'The page "{key}" added by an extension or hook isn\'t a relative '
-                f"path inside the site. Give a path like notes/about.md, relative "
-                f"to the site's root."
-            )
+        path = _path_in_site(key, "page", "notes/about.md")
         stem, suffix = posixpath.splitext(path)
         if suffix.lower() not in (".md", ".html"):
             raise WebsiteError(
@@ -194,11 +268,21 @@ def _page_base_path(base_path: str, page_path: str) -> str:
     return posixpath.normpath(posixpath.join(*([".."] * depth), base_path))
 
 
+# a URL that isn't a path in the site: one with a scheme (http:, mailto:, any
+# case), or a protocol-relative one (//host/...)
+_ABSOLUTE_URL = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)")
+
+
 def _create_url_for(base_path: str) -> Callable[[str], str]:
-    """Create a url_for function that respects the site's base path."""
+    """Create a url_for function that respects the site's base path.
+
+    A URL with a scheme (``https:``, ``mailto:``, ...) or a protocol-relative
+    one (``//host/...``) is returned unchanged.
+
+    """
 
     def url_for(path: str) -> str:
-        if path.startswith("http://") or path.startswith("https://"):
+        if _ABSOLUTE_URL.match(path):
             return path
         return f"{base_path.rstrip('/')}/{path.lstrip('/')}"
 
@@ -337,8 +421,17 @@ def _render_page(
     jinja_environment: jinja2.Environment,
     context: RenderContext,
     markdown_renderer: Callable[[str], str] | None = None,
+    bind_elements: Callable[[RenderContext], dict[str, Callable[..., str]]]
+    | None = None,
+    page_environment: jinja2.Environment | None = None,
 ) -> str:
     """Renders page content to HTML.
+
+    *context* is the page's render context without its frontmatter, which is
+    read here. *bind_elements* gives the elements bound to the page's context
+    once it has the frontmatter (without it, *context*'s elements are kept).
+    *page_environment* is the environment the page is interpolated in (see
+    :func:`_create_page_environment`).
 
     Errors are raised as :class:`PageError` naming *path* and, where known,
     the line of the page or of the theme template.
@@ -358,12 +451,15 @@ def _render_page(
     # the file rather than of the content
     offset = page.content[: len(page.content) - len(content)].count("\n")
 
-    # create a new context with the frontmatter
+    # create a new context with the frontmatter, and bind the elements to it,
+    # so that they (and their template fields) see the page's frontmatter
     context = dataclasses.replace(context, frontmatter=frontmatter)
+    if bind_elements is not None:
+        context.elements = bind_elements(context)
 
     # interpolate variables in the content
     try:
-        rendered_content = _interpolate(content, context)
+        rendered_content = _interpolate(content, context, page_environment)
     except jinja2.TemplateSyntaxError as e:
         raise PageError(e.message or str(e), path, e.lineno + offset) from e
     except Exception as e:
@@ -409,7 +505,9 @@ def _fix_artifact_paths(
     for collection in materials.collections.values():
         for publication in collection.publications.values():
             for artifact in publication.artifacts.values():
-                artifact.path = url_for(str(artifact.path))
+                # a path, so its segments are percent-encoded: a file named
+                # with # or ? would otherwise end the link's path
+                artifact.path = url_for(urllib.parse.quote(str(artifact.path)))
 
 
 def _process_pages(
@@ -418,6 +516,8 @@ def _process_pages(
     jinja_environment: jinja2.Environment,
     context_for: Callable[[str], RenderContext],
     render_markdown: Callable[[str], str],
+    bind_elements: Callable[[RenderContext], dict[str, Callable[..., str]]]
+    | None = None,
 ) -> None:
     """Process page content and write rendered HTML to the build directory.
 
@@ -427,9 +527,11 @@ def _process_pages(
     line after it would become code). Pages without a source file (such as
     extensions' pages) are rendered as Markdown. Keys are output paths (should
     end in ``.html``). *context_for* gives the render context for a page's
-    output path.
+    output path, without its frontmatter; *bind_elements* binds the elements
+    to the page's context once it has its frontmatter.
 
     """
+    page_environment = _create_page_environment(jinja_environment)
     for relative_path, page in pages.items():
         output_path = build_directory / relative_path
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -446,6 +548,8 @@ def _process_pages(
                 jinja_environment,
                 context_for(relative_path),
                 markdown_renderer=render_markdown if page.is_markdown else None,
+                bind_elements=bind_elements,
+                page_environment=page_environment,
             )
         except PageError:
             raise
@@ -571,7 +675,9 @@ def render(
     for key, value in (pre_args.extra_content or {}).items():
         if isinstance(value, str):
             extra_pages[key] = value
-        elif not isinstance(value, (bytes, pathlib.Path)):
+        elif isinstance(value, (bytes, pathlib.Path)):
+            _path_in_site(key, "file", "images/logo.png")
+        else:
             raise WebsiteError(
                 f'An on_render_extra_pages hook added "{key}" as a '
                 f"{type(value).__name__}. Extra content must be a str (a page, "
@@ -591,8 +697,23 @@ def render(
         materials = _load_materials(materials_directory)
 
     # a render context for each base path (one, unless the base path is
-    # relative, in which case it depends on the depth of the page)
+    # relative, in which case it depends on the depth of the page). It has no
+    # frontmatter or elements: each page's context adds its frontmatter, and
+    # the elements are bound to that (see bind_elements)
     contexts: dict[str, RenderContext] = {}
+
+    def bind_elements(context: RenderContext) -> dict[str, Callable[..., str]]:
+        """The elements, bound to a page's *context*."""
+        return {
+            name: _BoundElement(
+                name,
+                element(jinja_environment, context),
+                element_configs.get(name),
+                config_source_map,
+                element_configs_resolved,
+            )
+            for name, element in inputs.elements.items()
+        }
 
     def context_for(page_path: str) -> RenderContext:
         page_base_path = _page_base_path(base_path, page_path)
@@ -610,17 +731,6 @@ def render(
                 theme=theme,
                 extensions=all_extensions(loaded),
             )
-            # the elements are bound to the context they are in
-            context.elements = {
-                name: _BoundElement(
-                    name,
-                    element(jinja_environment, context),
-                    element_configs.get(name),
-                    config_source_map,
-                    element_configs_resolved,
-                )
-                for name, element in inputs.elements.items()
-            }
             contexts[page_base_path] = context
         return contexts[page_base_path]
 
@@ -631,6 +741,7 @@ def render(
         jinja_environment,
         context_for,
         render_markdown,
+        bind_elements,
     )
     _write_files(static_content, build_directory)
 

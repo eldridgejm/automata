@@ -5,6 +5,7 @@ import contextvars
 import datetime
 import difflib
 import json
+import os
 import types
 import typing
 from importlib.resources.abc import Traversable
@@ -463,6 +464,41 @@ def local_time(value: datetime.datetime) -> datetime.datetime:
     return value.astimezone(_TIMEZONE.get()).replace(tzinfo=None)
 
 
+def instant(value: datetime.datetime) -> datetime.datetime:
+    """*value* as an aware time in UTC, to compare with another.
+
+    A naive *value* is a local time, in the time zone set by :func:`times_in`
+    (or the machine's). Its ``fold`` says which of a repeated hour's times it
+    is (when daylight saving time ends), as :func:`local_time` sets it; naive
+    times compare without it, so compare their instants instead.
+    """
+    if value.tzinfo is None:
+        zone = _TIMEZONE.get()
+        value = value.astimezone() if zone is None else value.replace(tzinfo=zone)
+    return value.astimezone(datetime.UTC)
+
+
+def _existing(value: datetime.datetime) -> datetime.datetime:
+    """*value*, checking that, if naive, it is a local time that exists.
+
+    Raises
+    ------
+    smartconfig.exceptions.ConversionError
+        If the clocks skip *value* when daylight saving time starts.
+
+    """
+    if value.tzinfo is None and local_time(instant(value)).replace(
+        fold=0
+    ) != value.replace(fold=0):
+        zone = _TIMEZONE.get()
+        where = "the machine's time zone" if zone is None else str(zone)
+        raise smartconfig.exceptions.ConversionError(
+            f"{value} doesn't exist in {where}: the clocks skip it when daylight "
+            f"saving time starts."
+        )
+    return value
+
+
 def current_timezone() -> datetime.tzinfo | None:
     """The time zone set by :func:`times_in`, or None (the machine's)."""
     return _TIMEZONE.get()
@@ -522,7 +558,7 @@ def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
     if isinstance(value, str):
         value = _parse_date(value)
     if isinstance(value, datetime.datetime):
-        return local_time(value)
+        return local_time(_existing(value))
     if isinstance(value, datetime.date):
         return value
     raise smartconfig.exceptions.ConversionError(
@@ -533,31 +569,124 @@ def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
 # The converters automata uses for every resolution: smartconfig's defaults,
 # except that date and datetime fields also accept date phrases, so
 # __datetime.parse__ is not needed for them. A datetime with an offset becomes
-# local time.
+# local time (and so, in a date field, the local date), and one without must
+# exist in local time.
+def _date(value: typing.Any) -> datetime.date:
+    if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+        return local_time(value).date()
+    return smartconfig.converters.date(value)
+
+
 CONVERTERS: dict[str, typing.Callable] = {
     **smartconfig.DEFAULT_CONVERTERS,
-    "date": _smarten(smartconfig.converters.date),
+    "date": _smarten(_date),
     "datetime": _smarten(
-        lambda value: local_time(smartconfig.converters.datetime(value))
+        lambda value: local_time(_existing(smartconfig.converters.datetime(value)))
     ),
 }
 
 
+# An include in an included file, as relative_includes rewrites it: the path as
+# written (interpolated when the include is resolved, and only then joined to
+# the directory of the including file, so that an absolute path stays as it
+# is), and the files that include it, outermost first, as written (raw), so
+# that a cycle of includes can be found. The include function reads this form,
+# as does automata.config, which reads some includes itself.
+_PATH = "path"
+_INCLUDED_FROM = "included_from"
+
+
+def _relative_include(path: typing.Any, chain: typing.Sequence[Path]) -> dict:
+    """An include of *path* written in the last file of *chain* (see above)."""
+    return {
+        _PATH: path,
+        _INCLUDED_FROM: {"__raw__": [str(file) for file in chain]},
+    }
+
+
+def include_target(
+    value: typing.Any, directory: Path, chain: typing.Sequence[Path]
+) -> tuple[typing.Any, Path, tuple[Path, ...]]:
+    """What an include's (resolved) *value* names: its path, the directory the
+    path is relative to, and the files that include it, outermost first.
+
+    *value* is as written (in the file at the end of *chain*, in *directory*),
+    or as :func:`relative_includes` rewrites it.
+    """
+    if isinstance(value, dict) and set(value) == {_PATH, _INCLUDED_FROM}:
+        files = value[_INCLUDED_FROM]
+        if isinstance(files, dict):
+            # not resolved yet (automata.config reads includes before resolving)
+            files = files["__raw__"]
+        chain = tuple(Path(file) for file in files)
+        return value[_PATH], chain[-1].parent, chain
+    return value, directory, tuple(chain)
+
+
+def include_cycle(include_path: Path, chain: typing.Sequence[Path]) -> str | None:
+    """The reason including *include_path* from the files of *chain* is an
+    error, if it is: it is one of them, so that including it never ends."""
+    # normalized, since "../here/a.yaml" names a.yaml as well
+    normalized = [os.path.normpath(file) for file in chain]
+    if os.path.normpath(include_path) not in normalized:
+        return None
+    start = normalized.index(os.path.normpath(include_path))
+    cycle = [*chain[start:], include_path]
+    return (
+        "The includes never end: "
+        + " includes ".join(f'"{file}"' for file in cycle)
+        + "."
+    )
+
+
+def read_included_file(include_path: Path) -> str:
+    """The text of the file *include_path*, as UTF-8.
+
+    Raises
+    ------
+    ValueError
+        If it can't be read, with the reason, naming the file.
+
+    """
+    try:
+        return include_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ValueError(f'Included file "{include_path}" not found.') from None
+    except IsADirectoryError:
+        raise ValueError(
+            f'Included file "{include_path}" is a directory, not a file.'
+        ) from None
+    except UnicodeDecodeError as e:
+        raise ValueError(
+            f'Included file "{include_path}" is not UTF-8 text (byte {e.start}).'
+        ) from None
+    except OSError as e:
+        raise ValueError(
+            f'Included file "{include_path}" can\'t be read: {e.strerror}.'
+        ) from None
+
+
 # public, since automata.config also reads includes itself (website.elements
 # may be in an included file, and is looked at before it is resolved)
-def relative_includes(data: typing.Any, directory: Path) -> typing.Any:
-    """*data* with each ``__include__`` path made relative to *directory*."""
+def relative_includes(data: typing.Any, chain: typing.Sequence[Path]) -> typing.Any:
+    """*data*, read from the last file of *chain* (absolute paths of the files
+    that include it, outermost first, and it), with each ``__include__``
+    rewritten to be relative to that file's directory (see
+    :func:`include_target`). Values written with ``__raw__`` are left as they
+    are."""
     if isinstance(data, dict):
+        if list(data) == ["__raw__"]:
+            return data
         return {
             key: (
-                str(directory / value)
-                if key == "__include__" and isinstance(value, str)
-                else relative_includes(value, directory)
+                _relative_include(value, chain)
+                if key == "__include__"
+                else relative_includes(value, chain)
             )
             for key, value in data.items()
         }
     if isinstance(data, list):
-        return [relative_includes(item, directory) for item in data]
+        return [relative_includes(item, chain) for item in data]
     return data
 
 
@@ -641,34 +770,45 @@ def resolve(
     functions = dict(smartconfig.DEFAULT_FUNCTIONS)
 
     if base_path is not None:
+        # the file the configuration is read from, if known, starts each
+        # chain of includes
+        root_chain = (
+            (source_map.file.absolute(),)
+            if source_map is not None and source_map.file is not None
+            else ()
+        )
 
         def include(args: smartconfig.types.FunctionArgs) -> typing.Any:
             """Include another YAML file and return its contents."""
-            target = typing.cast(str, resolve(args.input, {"type": "string"}))
+            # errors are raised as smartconfig's own, at the include: smartconfig
+            # wraps any other exception a function raises, prefixing its reason
+            # with the exception's type ("Error: Included file ...")
+            value, directory, chain = include_target(args.input, base_path, root_chain)
+            try:
+                target = typing.cast(str, resolve(value, {"type": "string"}))
+            except smartconfig.exceptions.ResolutionError as e:
+                raise smartconfig.exceptions.ResolutionError(
+                    e.reason, args.keypath
+                ) from None
             # absolute, since includes within the included file are made
             # relative to its directory (and a relative base_path would be
             # prefixed again)
-            include_path = (base_path / target).absolute()
-            # raised as smartconfig's own error, at the include: smartconfig
-            # wraps any other exception a function raises, prefixing its
-            # reason with the exception's type ("Error: Included file ...")
+            include_path = (directory / target).absolute()
+            reason = include_cycle(include_path, chain)
+            if reason is not None:
+                raise smartconfig.exceptions.ResolutionError(reason, args.keypath)
             try:
-                yaml_content = include_path.read_text()
-            except FileNotFoundError:
-                raise smartconfig.exceptions.ResolutionError(
-                    f'Included file "{include_path}" not found.', args.keypath
-                ) from None
-            try:
+                yaml_content = read_included_file(include_path)
                 data, included_map = parse_yaml_with_source_map(
                     yaml_content, source=include_path
                 )
-            except Error as e:
+            except (ValueError, Error) as e:
                 raise smartconfig.exceptions.ResolutionError(
                     str(e), args.keypath
                 ) from None
             if source_map is not None:
                 source_map.add_include(args.keypath, included_map)
-            return relative_includes(data, include_path.parent)
+            return relative_includes(data, (*chain, include_path))
 
         functions["include"] = include
 

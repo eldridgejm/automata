@@ -39,3 +39,17 @@ def test_button_shows_a_dollar_brace_in_its_label_and_url_literally(tmpsite, the
     link = soup.find("a", href="${ nobody }.pdf")
     assert link is not None
     assert link.get_text(strip=True) == "Price: ${ nobody }"
+
+
+def test_button_url_is_escaped_in_its_attribute(tmpsite, theme):
+    tmpsite.make_page(
+        "index.html",
+        '${ elements.button({"label": "Go", "url": \'a.html?x="1"&y=2\'}) }',
+    )
+
+    render(tmpsite, theme=theme)
+
+    soup = BeautifulSoup(tmpsite.get_output("index.html"), "html.parser")
+    assert soup.find("a", string=lambda s: s and "Go" in s)["href"] == (
+        'a.html?x="1"&y=2'
+    )

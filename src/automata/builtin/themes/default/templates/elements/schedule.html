@@ -11,7 +11,7 @@
         {% if resource.title is not none %}
             <div class="flex items-center gap-1.5 text-sm leading-6 font-medium text-gray-500 dark:text-gray-400">
                 {% if resource['icon'] is not none %}
-                    <i data-lucide="${ resource.icon }" class="size-4 shrink-0"></i>
+                    <i data-lucide="${ resource.icon | e }" class="size-4 shrink-0"></i>
                 {% endif %}
                 <span>${ resource.title | md_to_html }</span>
             </div>
@@ -69,7 +69,7 @@
 {% macro display_single_link_resource(resource, style) %}
     {% set link = resource.links[0] %}
     {% set content %}
-    <a href="${ link.url }" class="${ link_classes }">${ link.text | md_to_html }</a>
+    <a href="${ link.url | e }" class="${ link_classes }">${ link.text | md_to_html }</a>
     {% endset %}
     ${ resource_wrapper(resource, content, style) }
 {% endmacro %}
@@ -80,7 +80,7 @@
     <${ tag } class="${ list_class } list-outside pl-5 space-y-1 marker:text-gray-400 dark:marker:text-gray-500">
         {% for link in resource.links %}
             <li>
-                <a href="${ link.url }" class="${ link_classes }">${ link.text | md_to_html }</a>
+                <a href="${ link.url | e }" class="${ link_classes }">${ link.text | md_to_html }</a>
             </li>
         {% endfor %}
     </${ tag }>
@@ -202,7 +202,8 @@
             ${ draw_week_divider('future weeks') }
         {% endif %}
 
-        {% if week.number == this_week.number - 1 %}
+        {# (in chronological order, the past weeks come before this week) #}
+        {% if week_order == 'this_week_first' and week.number == this_week.number - 1 %}
             ${ draw_week_divider('past weeks') }
         {% endif %}
     {% endif %}

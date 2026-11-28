@@ -180,8 +180,11 @@ def _record_lines(
     """
     if isinstance(node, MappingNode):
         # keys merged in with "<<: *anchor" are located where the anchor defines
-        # them, unless the mapping also writes them explicitly
+        # them, unless the mapping also writes them explicitly. Of a list of
+        # anchors, the first that has a key gives it (and everything under it)
         merged: dict[tuple[str, ...], int] = {}
+        # the keys (one longer than keypath) given so far
+        given: set[tuple[str, ...]] = set()
         for key_node, value_node in node.value:
             if not isinstance(key_node, ScalarNode):
                 continue
@@ -192,13 +195,22 @@ def _record_lines(
                     else [value_node]
                 )
                 for source in sources:
-                    _record_lines(source, keypath, merged, offset)
+                    source_lines: dict[tuple[str, ...], int] = {}
+                    _record_lines(source, keypath, source_lines, offset)
+                    keys = {path[: len(keypath) + 1] for path in source_lines}
+                    for path, line in source_lines.items():
+                        if path[: len(keypath) + 1] not in given:
+                            merged[path] = line
+                    given |= keys
                 continue
             child = (*keypath, str(key_node.value))
             lines[child] = key_node.start_mark.line + 1 + offset
             _record_lines(value_node, child, lines, offset)
+        # explicit keys win over merged ones, with everything under them
+        explicit = {path for path in lines if path[:-1] == keypath}
         for child, line in merged.items():
-            lines.setdefault(child, line)
+            if child[: len(keypath) + 1] not in explicit:
+                lines.setdefault(child, line)
     elif isinstance(node, SequenceNode):
         for i, item_node in enumerate(node.value):
             child = (*keypath, str(i))
@@ -273,9 +285,51 @@ def parse_yaml(
     yaml.Constructor = _Constructor
     yaml.constructor.add_multi_constructor("!", generic_constructor)
     try:
+        # an anchor containing an alias of itself would be read as a value
+        # that contains itself, which nothing after this can handle
+        _check_no_anchor_contains_itself(
+            YAML(typ="safe").compose(yaml_content), source, first_line - 1
+        )
         return yaml.load(yaml_content)
     except YAMLError as exc:
         raise Error(_describe_yaml_error(exc, source, first_line - 1)) from None
+
+
+def _check_no_anchor_contains_itself(
+    node: Any, source: Path | None, offset: int
+) -> None:
+    """Raise an Error if a node of the composed YAML *node* contains itself
+    (``a: &a {b: *a}``), naming the anchor and its line."""
+    # the nodes being looked into (each node's ancestors), and those already
+    # checked (a node may be aliased many times)
+    inside: set[int] = set()
+    checked: set[int] = set()
+
+    def check(node: Any) -> None:
+        if id(node) in checked:
+            return
+        if id(node) in inside:
+            where = f" in {source}" if source is not None else ""
+            anchor = getattr(node, "anchor", None)
+            name = f"&{anchor} " if anchor else ""
+            raise Error(
+                f"Invalid YAML{where}, line {node.start_mark.line + 1 + offset}: "
+                f"the anchor {name}contains an alias of itself, so its value "
+                f"would never end."
+            )
+        inside.add(id(node))
+        if isinstance(node, MappingNode):
+            for key_node, value_node in node.value:
+                check(key_node)
+                check(value_node)
+        elif isinstance(node, SequenceNode):
+            for item in node.value:
+                check(item)
+        inside.remove(id(node))
+        checked.add(id(node))
+
+    if node is not None:
+        check(node)
 
 
 def _describe_yaml_error(exc: YAMLError, source: Path | None, offset: int = 0) -> str:

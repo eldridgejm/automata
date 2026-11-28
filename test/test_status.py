@@ -170,3 +170,26 @@ def test_status_classes_and_problem_are_exported_from_automata():
     assert automata.ArtifactStatus is _status.ArtifactStatus
     assert automata.Problem is _check.Problem
     assert {"Status", "ArtifactStatus", "Problem"} <= set(automata.__all__)
+
+
+def test_a_release_in_the_repeated_hour_is_still_scheduled(tmp_path):
+    # given: DST ends in Los Angeles on 2026-11-01, so 01:00-02:00 happens twice;
+    # the release is at 01:15 PST, 45 minutes after 01:30 PDT
+    from datetime import UTC
+    from zoneinfo import ZoneInfo
+
+    from automata._status import artifact_state
+    from automata.materials import UnbuiltArtifact
+    from automata.util.resolution import local_time, times_in
+
+    (tmp_path / "sol.pdf").write_text("x")
+    release = datetime(2026, 11, 1, 9, 15, tzinfo=UTC)
+    artifact = UnbuiltArtifact(workdir=tmp_path, path="sol.pdf", release_time=release)
+
+    # when its state is asked for at 01:30 PDT (as a naive course-local time)
+    with times_in(ZoneInfo("America/Los_Angeles")):
+        now = local_time(datetime(2026, 11, 1, 8, 30, tzinfo=UTC))
+        state = artifact_state(artifact, now)
+
+    # then it is still scheduled
+    assert state == "scheduled"

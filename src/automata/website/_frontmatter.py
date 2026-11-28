@@ -115,8 +115,11 @@ def _parse_yaml_frontmatter(
 
 
 # the frontmatter is between a first line "---" and the next line "---", which
-# may come right after the first (empty frontmatter) or end the file
-_FRONTMATTER = re.compile(r"---\n(?P<yaml>(?:.*?\n)??)---(?:\n|\Z)", re.DOTALL)
+# may come right after the first (empty frontmatter) or end the file. Either
+# line may have trailing spaces or tabs
+_FRONTMATTER = re.compile(
+    r"---[ \t]*\n(?P<yaml>(?:.*?\n)??)---[ \t]*(?:\n|\Z)", re.DOTALL
+)
 
 
 def read_frontmatter(
@@ -127,7 +130,8 @@ def read_frontmatter(
 ) -> tuple[Frontmatter, str]:
     """Reads the frontmatter from the given content.
 
-    Returns both the frontmatter and the content without the frontmatter.
+    Returns both the frontmatter and the content without the frontmatter. A
+    byte order mark at the start of *content* is ignored.
 
     Parameters
     ----------
@@ -148,6 +152,8 @@ def read_frontmatter(
         The content without the frontmatter.
 
     """
+    # a byte order mark, which some editors save at the start of a file
+    content = content.removeprefix("\ufeff")
     match = _FRONTMATTER.match(content)
     if match is None:
         return Frontmatter(vars={}), content

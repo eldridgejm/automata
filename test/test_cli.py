@@ -223,6 +223,14 @@ def test_the_commands_that_build_take_jobs(project, command):
     assert "--jobs" in result.output
 
 
+@pytest.mark.parametrize("port", ["70000", "-1"])
+def test_serve_with_an_impossible_port_is_a_usage_error(project, port):
+    result = runner.invoke(app, ["serve", "--no-open", f"--port={port}"])
+
+    assert result.exit_code == 2
+    assert "--port" in result.output
+
+
 def test_verbose_build_says_which_artifacts_were_skipped(project):
     _recipes_project(project)
 
@@ -491,11 +499,14 @@ _RECORDER_EXTENSION = """\
 import json
 from pathlib import Path
 
+from automata.exceptions import Error
 from automata.extensions import Extension
 from automata.publish import Change, Strategy
 
 
 def _recording(build_dir, config, project_dir, *, dry_run=False):
+    if "fail" in config:
+        raise Error(config["fail"])
     changes = config.get("changes")
     if not dry_run:
         with open(Path(project_dir) / "published.log", "a") as log:
@@ -684,6 +695,90 @@ def test_json_output_is_only_json_whatever_hooks_print(publishing_project):
     assert "strategy noise" in result.stderr
 
 
+def test_a_failed_target_does_not_hide_the_targets_published_before_it(
+    publishing_project,
+):
+    # given: a third target, after the others, that fails
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text()
+        + "  third:\n    strategy: recording\n    config: {fail: Rejected.}\n"
+    )
+
+    # when
+    result = runner.invoke(app, ["publish"])
+
+    # then: it fails, naming the target that failed, after saying the others
+    # were published to (as they were)
+    assert result.exit_code == 1
+    assert _published_labels(publishing_project) == ["one", "two"]
+    assert "Published to first (recording): 3 files changed." in result.output
+    assert "Published to second (recording)." in result.output
+    assert 'Publish target "third": Rejected.' in result.output
+    assert result.output.index("second") < result.output.index("third")
+
+
+def test_a_failed_dry_run_does_not_hide_the_targets_before_it(publishing_project):
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "config: {label: two}", "config: {label: two, fail: Unreachable.}"
+        )
+    )
+
+    result = runner.invoke(app, ["publish", "--dry-run"])
+
+    assert result.exit_code == 1
+    assert "Publishing to first (recording) would change 3 files:" in result.stdout
+    assert 'Publish target "second": Unreachable.' in result.output
+
+
+def test_a_failed_target_is_named_in_json(publishing_project):
+    import json
+
+    config = publishing_project / "automata.yaml"
+    config.write_text(
+        config.read_text().replace(
+            "config: {label: two}", "config: {label: two, fail: Rejected.}"
+        )
+    )
+
+    result = runner.invoke(app, ["publish", "--json"])
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout) == {"error": 'Publish target "second": Rejected.'}
+
+
+@pytest.mark.parametrize("problem", ["no project", "bad current time", "bad yaml"])
+def test_publish_json_prints_every_error_as_json(
+    project, tmp_path, monkeypatch, problem
+):
+    # given: a directory where publishing fails before building
+    import json
+
+    config = project / "automata.yaml"
+    config.write_text(
+        config.read_text()
+        + "publish:\n  server: {strategy: rsync, config: {host: h, remote_path: /x}}\n"
+    )
+    args = ["publish", "--dry-run", "--json"]
+    if problem == "no project":
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+    if problem == "bad current time":
+        args += ["--current-time", "nope"]
+    if problem == "bad yaml":
+        config.write_text(config.read_text() + "vars: [oops\n")
+
+    # when
+    result = runner.invoke(app, args)
+
+    # then: the error is JSON, on stdout, with status 1
+    assert result.exit_code == 1
+    assert set(json.loads(result.stdout)) == {"error"}
+
+
 def test_publish_without_publish_targets_prints_an_error(project):
     result = runner.invoke(app, ["publish"])
 
@@ -701,6 +796,22 @@ def test_current_time_accepts_days_relative_to_now(project):
 
     expected = (datetime.datetime.now() + datetime.timedelta(days=5)).date()
     assert f"Running as if it is currently {expected}" in result.output
+
+
+def test_relative_current_time_keeps_the_clock_time_across_a_dst_change():
+    import datetime
+
+    from automata.cli import _parse_current_time
+
+    # given 23:30 on Oct 31, 2026 in the course's time zone, a week before
+    # Los Angeles falls back from PDT to PST (on Nov 1)
+    now = datetime.datetime(2026, 10, 31, 23, 30)
+
+    # when the current time is a week later
+    later = _parse_current_time("+7", now=now)
+
+    # then it is 23:30 on Nov 7, not 22:30, as a fixed UTC offset would give
+    assert later == datetime.datetime(2026, 11, 7, 23, 30)
 
 
 def test_invalid_current_time_prints_an_error(project):
