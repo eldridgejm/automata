@@ -121,7 +121,9 @@ Example page:
 Frontmatter
 -----------
 
-Pages can include YAML frontmatter between ``---`` delimiters:
+Pages can include YAML frontmatter between ``---`` delimiters, each on a line
+of its own at the start of the page (a byte order mark before it, and spaces
+after a ``---``, are ignored):
 
 .. code-block:: markdown
 

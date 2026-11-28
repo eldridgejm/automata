@@ -321,3 +321,12 @@ def test_include_hidden_publishes_matching_hidden_files_and_directories(tmp_path
         "notes/.htaccess": b"Deny from all",
         ".config/site.json": b"{}",
     }
+
+
+def test_a_byte_order_mark_is_not_part_of_a_page(tmp_path):
+    content = tmp_path / "content"
+    _write(content / "index.md", b"\xef\xbb\xbf# Home")
+
+    pages, _ = load_content_directory(content, content / "materials")
+
+    assert pages["index.html"].content == "# Home"

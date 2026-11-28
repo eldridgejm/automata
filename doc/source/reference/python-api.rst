@@ -470,7 +470,8 @@ Example: custom hooks
         The element's HTML, for a resolved *config*. By default, renders
         ``template`` with ``element_config`` (*config*), ``context``, the
         render context's fields and :meth:`template_vars`, with the
-        ``md_to_html`` filter, and strips each line's leading whitespace.
+        ``md_to_html`` filter, and strips each line's leading whitespace
+        (except inside ``<pre>``).
 
         :raises automata.website.exceptions.WebsiteError: If the element has
             no ``template`` and doesn't override this method.

@@ -175,7 +175,9 @@ def load_content_directory(
                 # pages keys are output paths; .md files become .html
                 output_key = str(relative.with_suffix(".html"))
                 sources.claim(output_key, str(file_path))
-                pages[output_key] = Page(file_path.read_text(), file_path)
+                pages[output_key] = Page(
+                    file_path.read_text(encoding="utf-8-sig"), file_path
+                )
             else:
                 sources.claim(str(relative), str(file_path))
                 static_content[str(relative)] = file_path.read_bytes()

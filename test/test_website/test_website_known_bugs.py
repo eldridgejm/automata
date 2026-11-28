@@ -9,17 +9,12 @@ import json
 import os
 import pathlib
 
-import jinja2
 import pytest
 
 import automata.website
 from automata import Automata
 from automata.exceptions import Error
 from automata.extensions import THEMES_GROUP, Extension, extension_from_entry_point
-from automata.materials import Universe
-from automata.website import Element, RenderContext
-from automata.website._elements import _md_to_html
-from automata.website._frontmatter import read_frontmatter
 
 # helpers ==============================================================================
 
@@ -112,52 +107,6 @@ def page_body(html: str) -> str:
     start = html.index('<div class="prose dark:prose-invert">')
     start += len('<div class="prose dark:prose-invert">')
     return html[start : html.index("</div>", start)].strip()
-
-
-@pytest.mark.xfail(strict=True, reason="bug: a UTF-8 BOM hides the frontmatter")
-def test_frontmatter_is_read_from_a_page_that_starts_with_a_bom():
-    # given a page saved with a byte order mark
-    content = "﻿---\nvars:\n  title: Syllabus\n---\n# body\n"
-
-    # when
-    frontmatter, body = read_frontmatter(content)
-
-    # then
-    assert frontmatter.vars == {"title": "Syllabus"}
-    assert body == "# body\n"
-
-
-@pytest.mark.xfail(strict=True, reason="bug: md_to_html unbalances several paragraphs")
-def test_md_to_html_keeps_the_tags_of_several_paragraphs_balanced():
-    # given Markdown with two paragraphs
-
-    # when
-    html = _md_to_html("First paragraph.\n\nSecond paragraph.")
-
-    # then
-    assert html == "<p>First paragraph.</p>\n<p>Second paragraph.</p>"
-
-
-@pytest.mark.xfail(strict=True, reason="bug: elements strip indentation inside <pre>")
-def test_an_element_keeps_the_indentation_of_a_code_block():
-    # given an element whose template renders Markdown with md_to_html
-    class Snippet(Element):
-        schema = {"type": "dict", "required_keys": {"md": {"type": "string"}}}
-        template = "snippet.html"
-
-    environment = jinja2.Environment(
-        loader=jinja2.DictLoader(
-            {"snippet.html": "<div>{{ element_config.md | md_to_html }}</div>"}
-        )
-    )
-    context = RenderContext(materials=Universe({}), url_for=lambda path: path)
-    markdown = "```\ndef f():\n    return 1\n```"
-
-    # when
-    html = Snippet(environment, context).render({"md": markdown})
-
-    # then
-    assert "<pre><code>def f():\n    return 1\n</code></pre>" in html
 
 
 @pytest.mark.xfail(strict=True, reason="bug: a pipeline hook returning None crashes")

@@ -20,6 +20,8 @@ from automata.website._frontmatter import Frontmatter, read_frontmatter
         ("---\ntemplate: x.html\n---", "x.html", ""),
         # a --- that doesn't close the frontmatter on a line of its own
         ("---\ntemplate: x.html\n---\nA\n---\nB", "x.html", "A\n---\nB"),
+        # trailing whitespace after either ---
+        ("--- \ntemplate: x.html\n---\t \n# Hi", "x.html", "# Hi"),
     ],
 )
 def test_frontmatter_is_read(page, template, content):
@@ -27,6 +29,18 @@ def test_frontmatter_is_read(page, template, content):
 
     assert frontmatter.template == template
     assert rest == content
+
+
+def test_frontmatter_is_read_from_a_page_that_starts_with_a_bom():
+    # given a page saved with a byte order mark
+    content = "\ufeff---\nvars:\n  title: Syllabus\n---\n# body\n"
+
+    # when
+    frontmatter, body = read_frontmatter(content)
+
+    # then
+    assert frontmatter.vars == {"title": "Syllabus"}
+    assert body == "# body\n"
 
 
 def test_unclosed_frontmatter_is_content():
