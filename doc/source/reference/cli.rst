@@ -166,8 +166,9 @@ An existing directory's contents are replaced, so that withdrawn artifacts
 don't linger. To keep from deleting anything else, the directory must be empty
 or have been written by ``archive`` or ``export-materials`` (it has a
 ``materials.json``); otherwise, it is an error, and nothing is built or
-changed. So is a ``PATH`` that is a file but not a ``.zip``, or that is or
-contains the project directory.
+changed. So is a ``PATH`` that is a file but not a ``.zip``, a ``.zip`` that
+is a directory, one that runs through a file (``notes.txt/out.zip``), or one
+that is or contains the project directory.
 
 ``--all`` includes the artifacts that are not released yet, or not ready, for
 an archive of everything (at the end of a term, say). It reports the build's

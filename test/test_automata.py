@@ -410,6 +410,30 @@ def test_archiving_to_a_file_that_is_not_a_zip_is_an_error(project_dir, tmp_path
     assert out.read_text() == "x"
 
 
+@pytest.mark.parametrize(
+    "target",
+    ["dir.zip", "a-file/out.zip", "a-file/out"],
+    ids=["zip-is-a-directory", "zip-under-a-file", "directory-under-a-file"],
+)
+def test_archive_refuses_an_unwritable_path_before_building(
+    project_dir, tmp_path, target
+):
+    # given: a recipe that records that it ran, and paths that can't be
+    # archived to
+    (project_dir / "homeworks" / "hw01" / "publication.yaml").write_text(
+        "artifacts:\n  homework.pdf:\n"
+        "    recipe: touch ../../recipe-ran; touch homework.pdf\n"
+    )
+    (tmp_path / "dir.zip").mkdir()
+    (tmp_path / "a-file").write_text("x")
+
+    # when / then: an Error, before anything is built
+    with pytest.raises(Error) as excinfo:
+        Automata(project_dir).archive(tmp_path / target, all_artifacts=True)
+    assert f'Refusing to archive to "{tmp_path / target}"' in str(excinfo.value)
+    assert not (project_dir / "recipe-ran").exists()
+
+
 def test_a_zip_suffix_is_recognized_in_any_case(project_dir, tmp_path):
     import zipfile
 

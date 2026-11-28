@@ -428,33 +428,6 @@ def test_serve_with_an_impossible_port_is_a_clear_error(tmp_path, monkeypatch, p
     assert result.exception is None or isinstance(result.exception, SystemExit)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: archive to an unwritable path is a raw OSError, after building",
-)
-@pytest.mark.parametrize(
-    "target",
-    ["dir.zip", "a-file/out.zip", "a-file/out"],
-    ids=["zip-is-a-directory", "zip-under-a-file", "directory-under-a-file"],
-)
-def test_archive_refuses_an_unwritable_path_before_building(tmp_path, target):
-    # given: a project with one material, whose recipe records that it ran,
-    # and paths that can't be archived to
-    project = _write_project(tmp_path / "project")
-    (project / "hw01").mkdir()
-    (project / "hw01" / "publication.yaml").write_text(
-        "artifacts:\n  notes.txt:\n"
-        "    recipe: touch ../recipe-ran; echo hi > notes.txt\n"
-    )
-    (tmp_path / "dir.zip").mkdir()
-    (tmp_path / "a-file").write_text("x")
-
-    # when / then: an Error, before anything is built
-    with pytest.raises(Error):
-        Automata(project).archive(tmp_path / target)
-    assert not (project / "recipe-ran").exists()
-
-
 @pytest.mark.integration
 @pytest.mark.xfail(
     strict=True, reason="bug: a numeric git branch or message is a raw TypeError"
