@@ -1,23 +1,22 @@
 Deployment
 ==========
 
-After running ``automata build``, the ``_build/`` directory contains a
-complete static website that can be deployed to any static hosting provider.
+After running ``automata build``, the build directory (by default,
+``_build/``) contains a complete static website that can be deployed to any
+static hosting provider.
 
 
 Local preview
 -------------
 
-Open ``_build/index.html`` directly in a browser, or use a local server::
+``automata serve`` builds the site, serves it at ``http://127.0.0.1:8000``,
+and rebuilds it whenever a file changes (see :doc:`/reference/cli`).
 
-    python -m http.server -d _build 8000
-
-Then visit ``http://localhost:8000``.
-
-.. tip::
-
-    Set ``base_path: "."`` in your config for local preview with relative URLs.
-    For production, set it to the appropriate path (e.g., ``"/course/"``).
+With ``base_path: "."`` (as ``automata init`` sets it), the site's links are
+relative, so the site works wherever it is served from, and
+``_build/index.html`` can also be opened directly in a browser. With an
+absolute ``base_path``, such as ``"/course/"``, the links start with it, so
+the site works only when served under that path, as ``automata serve`` does.
 
 
 Publishing with ``automata publish``
@@ -54,11 +53,13 @@ config:
 
 ``automata publish`` with no argument publishes to every target, in order;
 ``automata publish github`` publishes to one. A misspelled target or strategy
-is reported before anything is built, and so is a misspelled option or one of
-the wrong type: ``delete`` must be ``true`` or ``false`` (YAML reads ``no``,
-``off``, and ``"false"`` as strings, and these are errors, not false), and
-every other option a string (so a branch named like a number is quoted:
-``branch: "2026"``).
+is reported before anything is built. So is a misspelled option, or one of the
+wrong type, for ``gh-pages`` and ``git``; for ``rsync``, it is reported once
+the site is built, when that target is published to. ``delete`` must be
+``true`` or ``false`` (YAML reads ``no``, ``off``, and ``"false"`` as strings,
+and these are errors, not false), and every other option a string (so a
+branch named like a number is quoted: ``branch: "2026"``). ``automata check``
+checks the targets' strategies, but not their options.
 
 Built-in strategies:
 
@@ -89,9 +90,10 @@ Built-in strategies:
   helper) applies to the push. A ``url`` with a token in it (as
   ``https://x-access-token:TOKEN@github.com/org/site.git``) isn't written to
   disk, and errors show it as ``x-access-token:***@...``. The
-  commit's ``message`` can be set, and its author is ``user_name``/
-  ``user_email`` from the config if given, otherwise the project's git identity
-  (``git config user.name`` and ``user.email``), or the
+  commit's ``message`` can be set (by default, "Deploy to GitHub Pages" for
+  ``gh-pages`` and "Publish the site" for ``git``), and its author is
+  ``user_name``/``user_email`` from the config if given, otherwise the
+  project's git identity (``git config user.name`` and ``user.email``), or the
   ``GIT_COMMITTER_NAME``/``GIT_COMMITTER_EMAIL`` environment variables. If none
   is set --- typical on a fresh CI machine --- publishing stops with an error
   saying how to set one; on GitHub Actions, setting ``user_name`` and
@@ -106,8 +108,10 @@ Built-in strategies:
   deleting files on the server that are no longer in the build, so withdrawn
   materials and deleted pages don't linger (unless ``delete`` is ``false``).
   ``remote_path`` is taken as it is, spaces and all; a leading ``~`` or
-  ``~user`` is the home directory on the server. Requires ``rsync`` to be
-  installed.
+  ``~user`` is the home directory on the server. ``host`` and
+  ``remote_path`` are required; ``user`` is the SSH user (by default, SSH's).
+  Requires ``rsync`` to be installed. rsync's progress is printed as it runs,
+  and a publish doesn't report which files it changed (a dry run does).
 
 To see what publishing would change without publishing, use ``automata
 publish --dry-run``: it builds the site and lists, for each target, the files
@@ -150,10 +154,13 @@ An extension's strategy with the name of a built-in one (``gh-pages``, ``git``,
 ``rsync``) replaces it.
 
 
-GitHub Pages
-------------
+GitHub Pages with GitHub Actions
+--------------------------------
 
-The recommended deployment method is GitHub Pages with GitHub Actions.
+Instead of ``automata publish``, GitHub Actions can build the site with
+``automata build`` and deploy it with GitHub's own Pages actions. Nothing is
+pushed to a branch, so this needs no ``publish`` targets, no git identity, and
+no SSH key; the site is deployed from the course's own repository.
 
 1. Create a ``.github/workflows/deploy.yml`` file:
 
@@ -205,23 +212,34 @@ The recommended deployment method is GitHub Pages with GitHub Actions.
 2. Enable GitHub Pages in the repository settings (Settings > Pages > Source:
    GitHub Actions).
 
-3. Set ``base_path`` in ``automata.yaml`` to match the GitHub Pages URL path:
+3. If ``base_path`` in ``automata.yaml`` is absolute, set it to the GitHub
+   Pages URL's path (with ``base_path: "."``, nothing needs to be set):
 
    .. code-block:: yaml
 
        website:
          base_path: "/my-repo-name/"
 
+``path: _build`` is the build directory; change it if
+``website.build_directory`` is something else. If the materials have recipes,
+the job must install what they need (LaTeX, say).
+
 
 Scheduled releases
 ------------------
 
-The key to scheduled releases is running ``automata build`` on a schedule.
-The ``cron`` trigger in the GitHub Actions workflow above rebuilds the site
-daily at 6am UTC. Materials with ``release_time`` in the future are
-automatically excluded.
+The site is static, so a material is released only when the site is next
+built and deployed after its release time: the key to scheduled releases is
+running ``automata publish`` (or, as above, ``automata build`` and a deploy)
+on a schedule. Materials whose ``release_time`` is in the future are left
+out. The ``cron`` trigger in the GitHub Actions workflow above rebuilds the
+site daily at 6am UTC, so a material can appear up to a day after its release
+time; to release materials closer to their release times, run it more often (``"30 * * * *"`` runs it every hour). You can also run it by hand,
+from the repository's *Actions* tab (that is what ``workflow_dispatch`` is
+for).
 
-You can also trigger a rebuild manually via ``workflow_dispatch``.
+``automata status`` shows what is released and what will be, and when, and
+``automata publish --dry-run`` what publishing now would change.
 
 
 Time override

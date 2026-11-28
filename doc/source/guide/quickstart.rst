@@ -63,6 +63,8 @@ lecture, without changing any of these files.
     Created website/content/syllabus.md
     Created website/schedule.yaml
 
+    Next, fill in the course's details in automata.yaml, and run automata serve to see the website.
+
 This adds a configuration file, ``automata.yaml``, and a ``website``
 directory with a home page, a syllabus, and a schedule. Your lectures are left
 as they are. Notice that the pages are all `Markdown
@@ -149,8 +151,8 @@ lectures after it are renumbered and rescheduled on their own.
 
 **4. Put the lectures on the schedule.** By default, the front page
 of the website shows the *schedule*. The schedule is configured in
-``automata.yaml`` under the ``website.elements.schedule`` key, but you'll see that in
-this example we have written an *include*:
+``automata.yaml`` under the ``website.elements.schedule`` key, but you'll see
+that ``automata init`` has written an *include* there:
 
 .. literalinclude:: ../../../examples/simple-course/automata.yaml
    :language: yaml
@@ -283,14 +285,15 @@ in the repository's settings (*Settings*, then *Pages*), deploying from the
     anything you push to it is public. ``automata publish`` only pushes the
     built website, which has only released materials, but if you also push
     your course's files (say, to back them up), push them to a separate,
-    private repository. Or publish the website to its own repository: add it as
-    another remote, say ``git remote add website ...``, and set ``remote:
-    website``.
+    private repository. Or publish the website to a public repository of its
+    own, and keep the course's private: set ``repository:
+    your-name/dsc101-website`` in the target's ``config``. It needn't be a
+    remote of the course's repository.
 
 The website is a set of static files, so a lecture whose release time has
 passed appears only when the site is next published. Run ``automata publish``
-after each release, or have GitHub Actions run it on a schedule, as described
-in :doc:`deployment`.
+after each release, or run it on a schedule, as described in
+:doc:`deployment`.
 
 Not using GitHub? If you have a web server you can reach over SSH, automata
 can copy the website to it with ``rsync`` instead:
