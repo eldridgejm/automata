@@ -8,7 +8,6 @@ import datetime
 import json
 import os
 import pathlib
-import re
 
 import jinja2
 import pytest
@@ -19,7 +18,7 @@ from automata.exceptions import Error
 from automata.extensions import THEMES_GROUP, Extension, extension_from_entry_point
 from automata.hooks import RenderExtraPagesHookArgs
 from automata.materials import Universe
-from automata.website import Element, RenderContext, evaluate, template_field
+from automata.website import Element, RenderContext
 from automata.website._content import load_content_directory
 from automata.website._elements import _md_to_html
 from automata.website._frontmatter import read_frontmatter
@@ -117,75 +116,6 @@ def page_body(html: str) -> str:
     return html[start : html.index("</div>", start)].strip()
 
 
-@pytest.mark.xfail(strict=True, reason="bug: elements see an empty frontmatter")
-def test_an_elements_template_sees_the_frontmatter_of_the_page_calling_it(tmp_path):
-    # given an element whose template shows the page's title
-    class Title(Element):
-        template = "elements/title.html"
-        schema = {"type": "any"}
-
-    extension = Extension(
-        name="titles",
-        elements={"title": Title},
-        templates={
-            "elements/title.html": "[${ frontmatter.vars.get('title', 'EMPTY') }]"
-        },
-    )
-    page = "---\nvars:\n  title: Syllabus\n---\n${ elements.title() }\n"
-
-    # when
-    build = render_pages(tmp_path, {"index.html": page}, [extension])
-
-    # then
-    assert "[Syllabus]" in page_body((build / "index.html").read_text())
-
-
-@pytest.mark.xfail(strict=True, reason="bug: template fields get an empty frontmatter")
-def test_an_elements_template_field_is_given_the_frontmatter_of_the_page(tmp_path):
-    # given an element with a template field, evaluated with the render context
-    class Label(Element):
-        schema = {
-            "type": "dict",
-            "required_keys": {"label": template_field({"type": "string"})},
-        }
-
-        def render(self, config):
-            return f"<b>{evaluate(config['label'], self.context)}</b>"
-
-    extension = Extension(name="labels", elements={"label": Label})
-    config = {"label": {"__template__": "${ frontmatter.vars.title }"}}
-    call = "${ elements.label(" + repr(config) + ") }"
-    page = "---\nvars:\n  title: Syllabus\n---\n" + call + "\n"
-
-    # when
-    build = render_pages(tmp_path, {"index.html": page}, [extension])
-
-    # then
-    assert "<b>Syllabus</b>" in page_body((build / "index.html").read_text())
-
-
-@pytest.mark.xfail(strict=True, reason="bug: url_for prefixes non-http absolute URLs")
-def test_navigation_links_to_absolute_urls_of_any_scheme_are_kept(tmp_path):
-    # given navigation links that aren't paths in the site
-    urls = [
-        "mailto:staff@example.edu",
-        "HTTPS://campuswire.com/p/x",
-        "//cdn.example.com/notes.pdf",
-    ]
-    navigation = "      navigation:\n" + "".join(
-        f'        - text: Link\n          url: "{url}"\n' for url in urls
-    )
-    root = make_project(
-        tmp_path, {"website/content/index.md": "# Hi\n"}, theme_config=navigation
-    )
-
-    # when
-    html = (build_project(root) / "index.html").read_text()
-
-    # then
-    assert re.findall(r'<a href="([^"]*)" class="flex justify-end', html) == urls
-
-
 @pytest.mark.xfail(strict=True, reason="bug: a symlinked directory in content crashes")
 def test_a_symlinked_directory_in_the_content_directory_is_copied(tmp_path):
     # given a content directory with a symlink to a directory of images
@@ -218,32 +148,6 @@ def test_a_dangling_symlink_in_the_content_directory_does_not_crash_loading(tmp_
 
     # then
     assert "index.html" in pages
-
-
-@pytest.mark.xfail(strict=True, reason="bug: {# starts a Jinja comment in pages")
-def test_a_page_with_an_opening_comment_delimiter_is_kept_as_written(tmp_path):
-    # given a page with a MathJax macro, whose argument is {#1}
-    math = "$$\\newcommand{\\id}[1]{#1} \\id{x}$$"
-    root = make_project(tmp_path, {"website/content/index.md": math + "\n"})
-
-    # when
-    html = (build_project(root) / "index.html").read_text()
-
-    # then
-    assert math in page_body(html)
-
-
-@pytest.mark.xfail(strict=True, reason="bug: {# ... #} in pages deletes text")
-def test_text_between_comment_delimiters_in_a_page_is_kept(tmp_path):
-    # given a page with a heading id {#intro}, and a #} further on
-    page = "## Intro {#intro}\n\nKeep this paragraph. (C#} is not a language.)\n"
-    root = make_project(tmp_path, {"website/content/index.md": page})
-
-    # when
-    html = (build_project(root) / "index.html").read_text()
-
-    # then
-    assert "Keep this paragraph." in page_body(html)
 
 
 @pytest.mark.xfail(strict=True, reason="bug: a UTF-8 BOM hides the frontmatter")

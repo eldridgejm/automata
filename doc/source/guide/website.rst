@@ -39,6 +39,28 @@ Pages use Jinja2 syntax with custom delimiters:
 - ``${ expression }`` for variable interpolation
 - ``{% ... %}`` for control flow (if, for, etc.)
 
+Nothing else is special. In particular, pages have no Jinja comments: ``{#``
+and ``#}`` are kept as written, so a MathJax macro's ``{#1}`` or a heading id
+``{#intro}`` is safe.
+
+Because ``${`` starts an expression, displayed math that begins with a brace,
+``$${x}$$``, is read as one. Write it between ``\[`` and ``\]`` instead (in
+Markdown, ``\\[`` and ``\\]``), or put a space after the opening ``$$``:
+``$$ {x}$$``.
+
+A page can include and import the theme's templates (and those of
+extensions), for instance to use a macro the theme defines:
+
+.. code-block:: text
+
+    {% import "macros.html" as m %}
+    ${ m.badge("New") }
+
+    {% include "parts/note.html" %}
+
+An included or imported template is read with the page's syntax, except that
+its Jinja comments are still comments.
+
 Available variables in pages:
 
 .. list-table::
@@ -181,6 +203,14 @@ Use ``url_for`` to generate URLs that respect the site's ``base_path``:
 With the default ``base_path`` of ``"/"``, ``url_for('about.html')`` produces
 ``/about.html``. With ``base_path: "/course/"``, it produces
 ``/course/about.html``.
+
+A URL with a scheme (``https://...``, ``mailto:...``, in any case) or a
+protocol-relative one (``//cdn.example.com/...``) is returned unchanged, so
+navigation links can point outside the site.
+
+Artifact paths in ``materials`` already go through ``url_for``, and their
+characters that have a meaning in URLs (a space, ``#``, ``?``) are
+percent-encoded, so a file named ``hw #1.pdf`` links correctly.
 
 
 Raw files (no rendering)

@@ -14,7 +14,7 @@ from .extensions import WebsiteInputs, website_inputs
 from .util.resolution import local_time
 from .website import Page, load_content_directory
 from .website._frontmatter import FrontmatterError, read_frontmatter
-from .website._render import JINJA_OPTIONS
+from .website._render import PAGE_JINJA_OPTIONS
 
 if TYPE_CHECKING:
     from ._automata import Automata
@@ -89,7 +89,7 @@ def _check_materials(
 # pages ================================================================================
 
 # the syntax of pages and templates, as rendering uses it
-_ENVIRONMENT = jinja2.Environment(**JINJA_OPTIONS)
+_ENVIRONMENT = jinja2.Environment(**PAGE_JINJA_OPTIONS)
 
 
 def _check_pages(project: Automata) -> list[Problem]:
