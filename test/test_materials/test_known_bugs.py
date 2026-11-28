@@ -195,3 +195,19 @@ def test_nesting_error_leaves_other_collections_discovered(tmp_path):
     # then
     assert len(errors) == 1
     assert "homeworks" in universe.collections
+
+
+@pytest.mark.xfail(
+    strict=True, reason="bug: discovery walks a symlink to an ancestor again and again"
+)
+def test_symlink_to_an_ancestor_is_not_walked_again(tmp_path):
+    # given
+    _write(tmp_path, "notes/publication.yaml", "artifacts: {}\n")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "up").symlink_to("..")
+
+    # when
+    universe = discover(tmp_path)
+
+    # then
+    assert list(universe.collections["default"].publications) == ["notes"]
