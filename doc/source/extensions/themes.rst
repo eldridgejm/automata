@@ -63,6 +63,13 @@ Templates use Jinja2 with custom delimiters:
 Pages can ``{% include %}`` and ``{% import %}`` templates, for instance a
 theme's macros.
 
+Templates don't escape what they output, since most of it is HTML (a page's
+``content``, an element's output). Escape a value that goes in an attribute
+with the ``e`` filter, so that a ``"`` or ``&`` in it doesn't end the
+attribute early: ``<img src="${ person.photo | e }" alt="${ person.name | e }">``.
+The default theme does this for every value from the configuration that it
+puts in an attribute.
+
 The ``page.html`` template is required. It receives:
 
 - ``content`` --- the rendered page content (HTML)
