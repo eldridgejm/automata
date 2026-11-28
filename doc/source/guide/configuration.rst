@@ -88,7 +88,14 @@ time zone of the machine that builds the site.
        dates, ``--current-time``) are in it, a time with an offset (e.g.
        ``2026-01-15T12:00:00-08:00``) is converted to it, and the current time
        is read in it, so that a build on a server in another time zone (such
-       as a CI runner on UTC) releases materials when they should be.
+       as a CI runner on UTC) releases materials when they should be. A time
+       with an offset given to a date field (such as
+       ``start_displaying_on``) is the course-local date. A time without an
+       offset that the clocks skip when daylight saving time starts (such as
+       02:30 on the day they jump from 02:00 to 03:00) is an error; one in the
+       hour repeated when it ends is the first of the two (give an offset for
+       the second). ``--current-time +N`` is the same time of day *N* days
+       from now, even across a change.
    * - ``first_week_number``
      - ``1``
      - The first week's number (``0`` for a course with a week 0).

@@ -7,7 +7,6 @@ import datetime
 import os
 import pathlib
 import time
-from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -255,28 +254,6 @@ def test_recipe_leaving_a_background_child_does_not_block_the_build(tmp_path):
 
     # then
     assert elapsed < 2
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: release times are compared as naive local times (DST fold)",
-)
-def test_release_in_the_repeated_hour_is_not_built_early(tmp_path):
-    from automata.util.resolution import times_in
-
-    # given: DST ends in Los Angeles on 2026-11-01, 01:00-02:00 happens twice
-    (tmp_path / "sol.pdf").write_text("x")
-    utc = datetime.timezone.utc
-    release = datetime.datetime(2026, 11, 1, 9, 15, tzinfo=utc)  # 01:15 PST
-    now = datetime.datetime(2026, 11, 1, 8, 30, tzinfo=utc)  # 01:30 PDT, earlier
-    artifact = UnbuiltArtifact(workdir=tmp_path, path="sol.pdf", release_time=release)
-
-    # when
-    with times_in(ZoneInfo("America/Los_Angeles")):
-        result = build(artifact, current_time=now, jobs=1)
-
-    # then the release is 45 minutes away, so the artifact is not built
-    assert result is None
 
 
 @pytest.mark.xfail(strict=True, reason="bug: BuildError doubles braces in the path")

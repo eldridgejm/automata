@@ -64,21 +64,24 @@ def _command(*args: Any, group: typer.Typer = app, **kwargs: Any) -> Callable:
     return decorator
 
 
-def _parse_current_time(value: str) -> datetime.datetime:
+def _parse_current_time(value: str, now: datetime.datetime) -> datetime.datetime:
     """Parse --current-time argument to datetime.
 
     Supports two formats:
     - ISO datetime: "2024-09-15T12:00:00"
-    - Relative days: "+5" (5 days in future), "-3" (3 days in past)
+    - Relative days: "+5" (5 days in future), "-3" (3 days in past), from
+      *now*, a naive time in the course's time zone
 
     Raises Error if *value* is neither.
     """
     try:
         n_days = int(value)
-        # an instant, which Automata converts to the course's time zone
-        return datetime.datetime.now().astimezone() + datetime.timedelta(days=n_days)
     except ValueError:
         pass
+    else:
+        # on the course's clock, so that it is the same time of day across a
+        # daylight saving time change
+        return now + datetime.timedelta(days=n_days)
 
     try:
         # without an offset, in the course's time zone; Automata converts one
@@ -103,7 +106,9 @@ def _get_current_time(
     """
     if current_time is None:
         return None
-    parsed = project.course_time(_parse_current_time(current_time))
+    parsed = project.course_time(
+        _parse_current_time(current_time, now=project.course_time())
+    )
     _say(f"[yellow]Running as if it is currently[/] [bold]{parsed}[/]", err=True)
     return parsed
 

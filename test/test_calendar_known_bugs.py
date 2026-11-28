@@ -7,7 +7,6 @@ its bug is fixed.
 import datetime
 import json
 import re
-import zoneinfo
 from pathlib import Path
 from textwrap import dedent
 
@@ -17,7 +16,6 @@ from typer.testing import CliRunner
 from automata import Automata
 from automata.cli import app
 from automata.exceptions import Error
-from automata.util.resolution import resolve, times_in
 
 runner = CliRunner()
 
@@ -68,6 +66,11 @@ def write_project(
     return root
 
 
+def entries(calendar) -> list:
+    """The calendar's entries, day by day (a multi-day one on each day)."""
+    return [e for week in calendar.weeks for day in week.days for e in day.entries]
+
+
 def init_project(root: Path, week_order: str | None = None) -> Path:
     """The project `automata init` makes in *root* (its first week starts Mon
     2027-01-04, and it has a week: null "Welcome to ..." announcement), with
@@ -89,11 +92,6 @@ def render_home_page(root: Path, current_time: datetime.datetime) -> str:
     exported = project.export_materials(project.build_materials(project.discover()))
     project.render_website(exported, current_time=current_time)
     return (root / "_build" / "index.html").read_text()
-
-
-def entries(calendar) -> list:
-    """The calendar's entries, day by day (a multi-day one on each day)."""
-    return [e for week in calendar.weeks for day in week.days for e in day.entries]
 
 
 _EXAMS = dedent("""\
@@ -120,21 +118,6 @@ _HOMEWORKS_AND_EXAMS = dedent("""\
             - label: Midterm
               date: 2026-10-27
 """)
-
-
-_FALL_BACK = dedent("""\
-    calendar:
-      events:
-        exams:
-          dates:
-            - label: A
-              date: "2026-11-01T08:45:00Z"
-            - label: B
-              date: "2026-11-01T09:15:00Z"
-""")
-# A is 01:45 PDT, and B 30 minutes later, 01:15 PST: on 2026-11-01, Los Angeles
-# falls back from 02:00 PDT to 01:00 PST, so the hour from 01:00 happens twice
-_AFTER_BOTH = datetime.datetime(2026, 11, 1, 9, 30, tzinfo=datetime.UTC)  # 01:30 PST
 
 
 @pytest.mark.xfail(
@@ -187,26 +170,6 @@ def test_chronological_schedule_has_no_past_weeks_divider_between_past_weeks(tmp
     assert "week 1" in sequence
     start = sequence.index("week 1")
     assert sequence[start : start + 3] == ["week 1", "week 2", "week 3"]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: a date field takes an offset time's date in its own offset",
-)
-@pytest.mark.parametrize(
-    "value",
-    ["2026-10-02T03:00:00Z", datetime.datetime(2026, 10, 2, 3, tzinfo=datetime.UTC)],
-)
-def test_a_date_field_given_a_time_with_an_offset_is_the_course_local_date(value):
-    # given an instant that is Oct 2 in UTC but Oct 1, 20:00 in Los Angeles
-    schema = {"type": "dict", "required_keys": {"date": {"type": "date"}}}
-
-    # when it is read into a date field in the course's time zone
-    with times_in(zoneinfo.ZoneInfo("America/Los_Angeles")):
-        resolved = resolve({"date": value}, schema)
-
-    # then the date is the course-local one
-    assert resolved["date"] == datetime.date(2026, 10, 1)
 
 
 @pytest.mark.xfail(
@@ -365,29 +328,3 @@ def test_an_unknown_calendar_collection_lists_the_empty_collections_too(tmp_path
     message = str(excinfo.value)
     assert 'There is no collection "homework"' in message
     assert message.endswith("The collections are: homeworks.")
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: times in the fall-back hour compare naively"
-)
-def test_a_time_in_the_repeated_hour_before_now_is_past(tmp_path):
-    # given events at 08:45Z and 09:15Z, in the repeated hour
-    root = write_project(tmp_path / "project", _FALL_BACK)
-
-    # when the calendar is made at 09:30Z, after both
-    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
-
-    # then both are past
-    assert {e.label: e.past for e in entries(calendar)} == {"A": True, "B": True}
-
-
-@pytest.mark.xfail(strict=True, reason="bug: times in the fall-back hour sort naively")
-def test_times_in_the_repeated_hour_are_in_order(tmp_path):
-    # given events at 08:45Z (A) and 09:15Z (B), in the repeated hour
-    root = write_project(tmp_path / "project", _FALL_BACK)
-
-    # when the calendar is made
-    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
-
-    # then A, the earlier, comes first
-    assert [e.label for e in entries(calendar)] == ["A", "B"]

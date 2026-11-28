@@ -463,6 +463,41 @@ def local_time(value: datetime.datetime) -> datetime.datetime:
     return value.astimezone(_TIMEZONE.get()).replace(tzinfo=None)
 
 
+def instant(value: datetime.datetime) -> datetime.datetime:
+    """*value* as an aware time in UTC, to compare with another.
+
+    A naive *value* is a local time, in the time zone set by :func:`times_in`
+    (or the machine's). Its ``fold`` says which of a repeated hour's times it
+    is (when daylight saving time ends), as :func:`local_time` sets it; naive
+    times compare without it, so compare their instants instead.
+    """
+    if value.tzinfo is None:
+        zone = _TIMEZONE.get()
+        value = value.astimezone() if zone is None else value.replace(tzinfo=zone)
+    return value.astimezone(datetime.UTC)
+
+
+def _existing(value: datetime.datetime) -> datetime.datetime:
+    """*value*, checking that, if naive, it is a local time that exists.
+
+    Raises
+    ------
+    smartconfig.exceptions.ConversionError
+        If the clocks skip *value* when daylight saving time starts.
+
+    """
+    if value.tzinfo is None and local_time(instant(value)).replace(
+        fold=0
+    ) != value.replace(fold=0):
+        zone = _TIMEZONE.get()
+        where = "the machine's time zone" if zone is None else str(zone)
+        raise smartconfig.exceptions.ConversionError(
+            f"{value} doesn't exist in {where}: the clocks skip it when daylight "
+            f"saving time starts."
+        )
+    return value
+
+
 def current_timezone() -> datetime.tzinfo | None:
     """The time zone set by :func:`times_in`, or None (the machine's)."""
     return _TIMEZONE.get()
@@ -522,7 +557,7 @@ def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
     if isinstance(value, str):
         value = _parse_date(value)
     if isinstance(value, datetime.datetime):
-        return local_time(value)
+        return local_time(_existing(value))
     if isinstance(value, datetime.date):
         return value
     raise smartconfig.exceptions.ConversionError(
@@ -533,12 +568,19 @@ def date_or_datetime(value: typing.Any) -> datetime.date | datetime.datetime:
 # The converters automata uses for every resolution: smartconfig's defaults,
 # except that date and datetime fields also accept date phrases, so
 # __datetime.parse__ is not needed for them. A datetime with an offset becomes
-# local time.
+# local time (and so, in a date field, the local date), and one without must
+# exist in local time.
+def _date(value: typing.Any) -> datetime.date:
+    if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+        return local_time(value).date()
+    return smartconfig.converters.date(value)
+
+
 CONVERTERS: dict[str, typing.Callable] = {
     **smartconfig.DEFAULT_CONVERTERS,
-    "date": _smarten(smartconfig.converters.date),
+    "date": _smarten(_date),
     "datetime": _smarten(
-        lambda value: local_time(smartconfig.converters.datetime(value))
+        lambda value: local_time(_existing(smartconfig.converters.datetime(value)))
     ),
 }
 

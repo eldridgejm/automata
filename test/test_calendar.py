@@ -2,8 +2,9 @@
 
 import io
 import json
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 from rich.console import Console
@@ -1144,3 +1145,91 @@ def test_an_event_group_with_no_events_is_an_error(tmp_path):
         "automata.yaml:14: calendar.events.exams.dates: Expected a list of events, "
         'each with a "label" and a "date", but got a list.'
     )
+
+
+def write_project(
+    root: Path,
+    calendar: str = "",
+    course_name: str = "Test",
+    homeworks: dict[str, str] | None = None,
+) -> Path:
+    """A minimal project in *root*: the *calendar* section (YAML, or none), a
+    course named *course_name* (Fall 2026, in Los Angeles), and, if given, a
+    homeworks collection with a publication per entry of *homeworks* (its key
+    and its "due" datetime, as YAML). None, no collection; {}, an empty one."""
+    root.mkdir(parents=True)
+    (root / "content").mkdir()
+    (root / "content" / "index.md").write_text("# Home")
+    (root / "automata.yaml").write_text(
+        calendar
+        + dedent(f"""\
+            website:
+              theme:
+                use: default
+                config: {{short_title: T, long_title: Test, rebuild_tailwind: false}}
+              content_directory: content
+              build_directory: _build
+            course:
+              name: {course_name}
+              title: Test Course
+              term: Fall 2026
+              first_week_start: 2026-09-28
+              timezone: America/Los_Angeles
+        """)
+    )
+    if homeworks is not None:
+        (root / "homeworks").mkdir()
+        (root / "homeworks" / "collection.yaml").write_text(
+            "publication_schema:\n"
+            "  required_artifacts: []\n"
+            "  metadata_schema:\n"
+            "    required_keys: {due: {type: datetime}}\n"
+        )
+        for key, due in homeworks.items():
+            (root / "homeworks" / key).mkdir()
+            (root / "homeworks" / key / "publication.yaml").write_text(
+                f"metadata: {{due: {due}}}\nartifacts: {{}}\n"
+            )
+    return root
+
+
+def entries(calendar) -> list:
+    """The calendar's entries, day by day (a multi-day one on each day)."""
+    return [e for week in calendar.weeks for day in week.days for e in day.entries]
+
+
+_FALL_BACK = dedent("""\
+    calendar:
+      events:
+        exams:
+          dates:
+            - label: A
+              date: "2026-11-01T08:45:00Z"
+            - label: B
+              date: "2026-11-01T09:15:00Z"
+""")
+# A is 01:45 PDT, and B 30 minutes later, 01:15 PST: on 2026-11-01, Los Angeles
+# falls back from 02:00 PDT to 01:00 PST, so the hour from 01:00 happens twice
+_AFTER_BOTH = datetime(2026, 11, 1, 9, 30, tzinfo=UTC)  # 01:30 PST
+
+
+def test_a_time_in_the_repeated_hour_before_now_is_past(tmp_path):
+    # given events at 08:45Z and 09:15Z, in the repeated hour
+    root = write_project(tmp_path / "project", _FALL_BACK)
+
+    # when the calendar is made at 09:30Z, after both
+    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
+
+    # then both are past
+    assert {e.label: e.past for e in entries(calendar)} == {"A": True, "B": True}
+
+
+def test_times_in_the_repeated_hour_are_in_order(tmp_path):
+    # given events at 08:45Z (A) and 09:15Z (B), in the repeated hour
+    root = write_project(tmp_path / "project", _FALL_BACK)
+
+    # when the calendar is made
+    calendar = Automata(root).calendar(all_weeks=True, current_time=_AFTER_BOTH)
+
+    # then A, the earlier, comes first
+    assert [e.label for e in entries(calendar)] == ["A", "B"]

@@ -2,6 +2,7 @@ import datetime
 import pathlib
 import subprocess
 from unittest.mock import Mock
+from zoneinfo import ZoneInfo
 
 from pytest import raises
 
@@ -12,6 +13,7 @@ from automata.hooks import (
     BuildHooks,
     BuildMaterialsNodeHookArgs,
 )
+from automata.util.resolution import times_in
 
 
 def test_build_artifact_integration(default_example_course):
@@ -833,3 +835,21 @@ def test_a_naive_release_time_works_with_an_aware_current_time(temporary_course)
     built = automata.materials.build(discovered, current_time=later)
 
     assert _is_built(built)
+
+
+def test_release_in_the_repeated_hour_is_not_built_early(tmp_path):
+    # given: DST ends in Los Angeles on 2026-11-01, 01:00-02:00 happens twice
+    (tmp_path / "sol.pdf").write_text("x")
+    utc = datetime.timezone.utc
+    release = datetime.datetime(2026, 11, 1, 9, 15, tzinfo=utc)  # 01:15 PST
+    now = datetime.datetime(2026, 11, 1, 8, 30, tzinfo=utc)  # 01:30 PDT, earlier
+    artifact = automata.materials.UnbuiltArtifact(
+        workdir=tmp_path, path="sol.pdf", release_time=release
+    )
+
+    # when
+    with times_in(ZoneInfo("America/Los_Angeles")):
+        result = automata.materials.build(artifact, current_time=now, jobs=1)
+
+    # then the release is 45 minutes away, so the artifact is not built
+    assert result is None

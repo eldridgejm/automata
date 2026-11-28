@@ -57,6 +57,7 @@ from .util.resolution import (
     current_timezone,
     date_or_datetime,
     evaluate_template,
+    instant,
     local_time,
     located,
 )
@@ -587,7 +588,9 @@ def make_calendar(
                 event_entry = _event_entry(name, i, event, current_time)
                 if in_range(event_entry):
                     entries.append(event_entry)
-        entries.sort(key=lambda e: (e.when.date(), not e.all_day, e.when, e.label))
+        entries.sort(
+            key=lambda e: (e.when.date(), not e.all_day, instant(e.when), e.label)
+        )
 
         shown = sorted(categories) if categories is not None else all_categories
         weeks = _weeks(entries, start, end, WEEK_STARTS[week_start])
@@ -632,7 +635,7 @@ def _entry(
         return None
     if isinstance(value, datetime.datetime):
         when, all_day = local_time(value), False
-        past = when < current_time
+        past = instant(when) < instant(current_time)
     elif isinstance(value, datetime.date):
         when, all_day = datetime.datetime.combine(value, datetime.time()), True
         past = value < current_time.date()
@@ -708,7 +711,7 @@ def _event_entry(
 
     if isinstance(value, datetime.datetime):
         when, all_day = value, False
-        past = when < current_time
+        past = instant(when) < instant(current_time)
     else:
         when, all_day = datetime.datetime.combine(value, datetime.time()), True
         past = (last or value) < current_time.date()

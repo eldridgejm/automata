@@ -703,6 +703,22 @@ def test_current_time_accepts_days_relative_to_now(project):
     assert f"Running as if it is currently {expected}" in result.output
 
 
+def test_relative_current_time_keeps_the_clock_time_across_a_dst_change():
+    import datetime
+
+    from automata.cli import _parse_current_time
+
+    # given 23:30 on Oct 31, 2026 in the course's time zone, a week before
+    # Los Angeles falls back from PDT to PST (on Nov 1)
+    now = datetime.datetime(2026, 10, 31, 23, 30)
+
+    # when the current time is a week later
+    later = _parse_current_time("+7", now=now)
+
+    # then it is 23:30 on Nov 7, not 22:30, as a fixed UTC offset would give
+    assert later == datetime.datetime(2026, 11, 7, 23, 30)
+
+
 def test_invalid_current_time_prints_an_error(project):
     result = runner.invoke(app, ["build", "--current-time", "next tuesday"])
 

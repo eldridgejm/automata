@@ -23,7 +23,7 @@ from automata.hooks import (
     BuildWaitingHookArgs,
 )
 
-from ..util.resolution import local_time, now
+from ..util.resolution import instant, local_time, now
 from ._types import (
     BuiltArtifact,
     Collection,
@@ -214,7 +214,7 @@ def _skip_reason(
     if (
         not ignore_release_time
         and artifact.release_time is not None
-        and local_time(artifact.release_time) > current_time
+        and instant(artifact.release_time) > instant(current_time)
     ):
         return "too soon"
     if not artifact.ready and not ignore_ready:
@@ -656,7 +656,8 @@ def build(
         run = _Recipes()
     if current_time is None:
         current_time = now()
-    # naive and aware times can't be compared; compare both as local times
+    # as a naive local time, as hooks see it (_skip_reason compares instants, so
+    # that a time in the repeated hour when daylight saving time ends is in order)
     current_time = local_time(current_time)
 
     def skip(artifact: UnbuiltArtifact) -> str | None:
