@@ -5,6 +5,7 @@ Mirrors the built site to a directory on a remote host over SSH with
 withdrawn materials and deleted pages do not linger on the server).
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -25,6 +26,7 @@ def publish(
     *,
     run: Callable[..., Any] = subprocess.run,
     dry_run: bool = False,
+    prepared: None = None,
 ) -> list[Change] | None:
     """Deploy the built site to a remote host with rsync.
 
@@ -50,6 +52,9 @@ def publish(
         Instead of publishing, return what publishing would change, from
         ``rsync --dry-run --itemize-changes`` (which changes nothing on the
         host).
+    prepared : None
+        What :func:`prepare` returned. rsync has nothing to prepare, so it is
+        unused; the options are checked again either way.
 
     Returns
     -------
@@ -65,17 +70,9 @@ def publish(
         is not installed, or rsync fails.
 
     """
-    check_options(
-        "rsync",
-        config,
-        {"delete": bool, "host": str, "remote_path": str, "user": str},
-    )
-    host = config.get("host")
-    remote_path = config.get("remote_path")
-    for key, value in [("host", host), ("remote_path", remote_path)]:
-        if not value:
-            raise Error(f"The rsync publish strategy requires '{key}' in its config.")
-    assert isinstance(host, str) and isinstance(remote_path, str)
+    _check_config(config)
+    host = config["host"]
+    remote_path = config["remote_path"]
 
     user = config.get("user")
     login = f"{user}@{host}" if user else host
@@ -111,6 +108,38 @@ def publish(
             f"rsync to {destination} failed with exit status {e.returncode}{said}"
         ) from None
     return None
+
+
+def prepare(
+    config: dict[str, Any],
+    project_directory: Path,
+    *,
+    dry_run: bool = False,
+) -> contextlib.AbstractContextManager[None]:
+    """Check the configuration before the site is built, so that a mistake in
+    it is reported before a long build rather than after. There is nothing
+    else to prepare.
+
+    Raises
+    ------
+    automata.exceptions.Error
+        If the configuration is wrong (see :func:`publish`).
+
+    """
+    _check_config(config)
+    return contextlib.nullcontext()
+
+
+def _check_config(config: dict[str, Any]) -> None:
+    """Raise an Error if the rsync strategy's *config* is wrong."""
+    check_options(
+        "rsync",
+        config,
+        {"delete": bool, "host": str, "remote_path": str, "user": str},
+    )
+    for key in ("host", "remote_path"):
+        if not config.get(key):
+            raise Error(f"The rsync publish strategy requires '{key}' in its config.")
 
 
 def _quoted(remote_path: str) -> str:

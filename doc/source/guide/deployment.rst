@@ -53,9 +53,8 @@ config:
 
 ``automata publish`` with no argument publishes to every target, in order;
 ``automata publish github`` publishes to one. A misspelled target or strategy
-is reported before anything is built. So is a misspelled option, or one of the
-wrong type, for ``gh-pages`` and ``git``; for ``rsync``, it is reported once
-the site is built, when that target is published to. ``delete`` must be
+is reported before anything is built. So is a misspelled option, a missing
+required one, or one of the wrong type, for every built-in strategy. ``delete`` must be
 ``true`` or ``false`` (YAML reads ``no``, ``off``, and ``"false"`` as strings,
 and these are errors, not false), and every other option a string (so a
 branch named like a number is quoted: ``branch: "2026"``). ``automata check``

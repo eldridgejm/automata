@@ -8,7 +8,7 @@ from ._strategy import Strategy
 BUILTIN_STRATEGIES: dict[str, Strategy] = {
     "gh-pages": Strategy(_gh_pages.publish, _gh_pages.prepare),
     "git": Strategy(_git.publish, _git.prepare),
-    "rsync": Strategy(_rsync.publish),
+    "rsync": Strategy(_rsync.publish, _rsync.prepare),
 }
 
 __all__ = ["BUILTIN_STRATEGIES", "Change", "PublishResult", "Strategy"]

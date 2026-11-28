@@ -18,6 +18,7 @@ from automata.publish._gh_pages import repository_url
 from automata.publish._git import Checkout
 from automata.publish._git import prepare as git_prepare
 from automata.publish._git import publish as git_publish
+from automata.publish._rsync import prepare as rsync_prepare
 from automata.publish._rsync import publish as rsync_publish
 
 # strategies ==========================================================================
@@ -27,7 +28,7 @@ def test_the_builtin_strategies():
     assert BUILTIN_STRATEGIES == {
         "gh-pages": Strategy(gh_pages_publish, gh_pages_prepare),
         "git": Strategy(git_publish, git_prepare),
-        "rsync": Strategy(rsync_publish),
+        "rsync": Strategy(rsync_publish, rsync_prepare),
     }
 
 
@@ -1513,3 +1514,27 @@ def test_a_checkout_removes_what_killed_publishes_left_behind(git_project, tmp_p
     assert sorted(path.name for path in temporary.iterdir()) == sorted(
         [running.name, unrelated.name]
     )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"host": "example.com", "remote_path": "/var/www", "dleete": True},
+        {"host": "example.com", "remote_path": "/var/www", "delete": "no"},
+        {"remote_path": "/var/www"},
+        {"host": "example.com"},
+    ],
+)
+def test_rsync_prepare_checks_the_options(tmp_path, config):
+    with pytest.raises(Error, match="rsync publish strategy"):
+        rsync_prepare(config, tmp_path)
+
+
+def test_a_prepared_rsync_publish_runs_rsync(tmp_path):
+    config = {"host": "example.com", "remote_path": "/var/www"}
+    run = _Recorder()
+
+    with rsync_prepare(config, tmp_path) as prepared:
+        rsync_publish(tmp_path / "build", config, tmp_path, run=run, prepared=prepared)
+
+    assert run.commands[0][0] == "rsync"

@@ -1218,6 +1218,23 @@ def test_publish_checks_the_target_before_building(project_dir):
     assert not (project_dir / "_build").exists()
 
 
+def test_publish_checks_rsync_options_before_building(project_dir):
+    # given an rsync target with a misspelled option
+    _add_publish_targets(
+        project_dir,
+        """
+        server:
+          strategy: rsync
+          config: {host: example.com, remote_path: /var/www, dleete: true}
+        """,
+    )
+
+    # when / then: it is refused before anything is built
+    with pytest.raises(Error, match='no option "dleete"'):
+        Automata(project_dir).publish()
+    assert not (project_dir / "_build").exists()
+
+
 # publish(dry_run=True) ================================================================
 
 
