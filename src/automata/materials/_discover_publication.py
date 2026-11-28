@@ -91,6 +91,22 @@ _NO_PREVIOUS = (
 )
 
 
+def _check_artifact_key(key: str) -> None:
+    """Raise a DiscoveryError if the artifact key *key* isn't a relative path
+    inside its publication (it is where the artifact is exported to)."""
+    # an absolute key starts with an empty part; a directory's may end with "/"
+    normalized = key.replace("\\", "/")
+    segments = normalized.removesuffix("/").split("/")
+    if any(segment in ("", ".", "..") for segment in segments):
+        raise DiscoveryError(
+            f"The artifact key {key!r} isn't a relative path inside the "
+            f"publication. An artifact is exported to its key, so the key must "
+            f"be a relative path with no empty, '.' or '..' parts (e.g. "
+            f"'homework.pdf', 'data/hw.csv' or 'problems/').",
+            ("artifacts", key),
+        )
+
+
 def parse_publication(
     raw_contents: smartconfig.types.ConfigurationDict,
     workdir: pathlib.Path,
@@ -147,7 +163,9 @@ def parse_publication(
         "optional_keys": {},
     }
     if previous is not None:
-        combined_dict["previous"] = previous._deep_asdict()
+        # the previous publication is already resolved: marked raw, its values
+        # (e.g. a !raw "${OUT}") aren't interpolated a second time
+        combined_dict["previous"] = {"__raw__": previous._deep_asdict()}
         combined_schema["optional_keys"]["previous"] = {"type": "any"}
     if templates is not None:
         combined_dict["templates"] = templates
@@ -186,6 +204,7 @@ def parse_publication(
 
     artifacts: MutableMapping[str, UnbuiltArtifact] = {}
     for key, definition in resolved["artifacts"].items():
+        _check_artifact_key(key)
         if definition["path"] is None:
             definition["path"] = key
 

@@ -35,6 +35,12 @@ directory usually holds its files too, though an artifact's ``path``
 
 A ``publication.yaml`` that isn't inside any collection belongs to the
 ``default`` collection, which takes any artifacts and has no metadata schema.
+So a collection's directory can't be named ``default`` (in any case, since
+``Default`` would be exported onto it on macOS).
+
+Collections can't be nested, nor publications, and a collection can't be inside
+a publication. Discovery follows symbolic links to directories, but walks each
+directory only once.
 
 
 .. _publication-schemas:
@@ -150,6 +156,11 @@ Defines a single publication's metadata and artifacts:
         recipe: latexmk -pdf solution.tex
         path: solution.pdf
         ready: false
+
+An artifact's key is also where it is exported to (inside the publication's
+directory in the output), so it must be a relative path: ``homework.pdf``,
+``data/hw.csv``, or ``problems/`` for a directory. A key that is absolute or has
+an empty, ``.`` or ``..`` part is an error.
 
 Artifact fields:
 

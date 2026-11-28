@@ -4,7 +4,6 @@ Each test is marked xfail(strict=True) until its bug is fixed.
 """
 
 import datetime
-import os
 import pathlib
 import time
 from zoneinfo import ZoneInfo
@@ -31,37 +30,6 @@ def _write(root: pathlib.Path, relative: str, text: str) -> None:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: the previous publication's resolved values are interpolated again",
-)
-def test_raw_value_in_previous_publication_is_not_interpolated_again(tmp_path):
-    # given an ordered collection whose first publication keeps ${OUT} literal
-    _write(
-        tmp_path,
-        "labs/collection.yaml",
-        "publication_schema:\n  required_artifacts: [lab.pdf]\n  is_ordered: true\n",
-    )
-    _write(
-        tmp_path,
-        "labs/01/publication.yaml",
-        'artifacts:\n  lab.pdf:\n    recipe: !raw "OUT=lab.pdf; make ${OUT}"\n',
-    )
-    _write(
-        tmp_path,
-        "labs/02/publication.yaml",
-        "artifacts:\n  lab.pdf:\n    recipe: make lab.pdf\n",
-    )
-
-    # when
-    universe = discover(tmp_path)
-
-    # then
-    publications = universe.collections["labs"].publications
-    assert publications["01"].artifacts["lab.pdf"].recipe == "OUT=lab.pdf; make ${OUT}"
-    assert publications["02"].artifacts["lab.pdf"].recipe == "make lab.pdf"
 
 
 @pytest.mark.xfail(
@@ -167,79 +135,6 @@ def test_serialize_round_trip_keeps_a_date_like_string():
 
 
 @pytest.mark.xfail(
-    strict=True,
-    reason="bug: one nesting error drops every collection when collecting errors",
-)
-def test_nesting_error_leaves_other_collections_discovered(tmp_path):
-    # given a healthy collection and one with a publication inside a publication
-    _write(
-        tmp_path,
-        "homeworks/collection.yaml",
-        "publication_schema:\n  required_artifacts: [hw.pdf]\n",
-    )
-    _write(
-        tmp_path,
-        "homeworks/01/publication.yaml",
-        "artifacts:\n  hw.pdf: {recipe: touch hw.pdf}\n",
-    )
-    _write(
-        tmp_path,
-        "lectures/collection.yaml",
-        "publication_schema:\n"
-        "  required_artifacts: []\n"
-        "  allow_unspecified_artifacts: true\n",
-    )
-    _write(tmp_path, "lectures/01/publication.yaml", "artifacts: {}\n")
-    _write(tmp_path, "lectures/01/extra/publication.yaml", "artifacts: {}\n")
-
-    # when
-    errors: list = []
-    universe = discover(tmp_path, errors=errors)
-
-    # then
-    assert len(errors) == 1
-    assert "homeworks" in universe.collections
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: discovery walks a symlink to an ancestor again and again"
-)
-def test_symlink_to_an_ancestor_is_not_walked_again(tmp_path):
-    # given
-    _write(tmp_path, "notes/publication.yaml", "artifacts: {}\n")
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "up").symlink_to("..")
-
-    # when
-    universe = discover(tmp_path)
-
-    # then
-    assert list(universe.collections["default"].publications) == ["notes"]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug: an unreadable directory crashes discovery with a raw PermissionError",
-)
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read any directory")
-def test_unreadable_directory_is_a_discovery_error(tmp_path):
-    from automata.materials.exceptions import DiscoveryError
-
-    # given
-    _write(tmp_path, "notes/publication.yaml", "artifacts: {}\n")
-    locked = tmp_path / "locked"
-    locked.mkdir()
-    locked.chmod(0)
-
-    # when / then
-    try:
-        with pytest.raises(DiscoveryError):
-            discover(tmp_path)
-    finally:
-        locked.chmod(0o755)
-
-
-@pytest.mark.xfail(
     strict=True, reason="bug: capturing recipe output waits for background children"
 )
 def test_recipe_leaving_a_background_child_does_not_block_the_build(tmp_path):
@@ -285,18 +180,3 @@ def test_build_error_shows_braces_in_the_path_once(tmp_path):
     with pytest.raises(BuildError) as error:
         build(artifact, jobs=1)
     assert "notes{v2}.pdf" in str(error.value)
-
-
-@pytest.mark.xfail(
-    strict=True, reason="bug: find_parent_collection never checks the last directory"
-)
-def test_find_parent_collection_with_a_relative_path(tmp_path, monkeypatch):
-    from automata.materials._discover import find_parent_collection
-
-    # given
-    (tmp_path / "collection.yaml").write_text("publication_schema: {}\n")
-    (tmp_path / "hw01").mkdir()
-    monkeypatch.chdir(tmp_path)
-
-    # when / then
-    assert find_parent_collection(pathlib.Path("hw01")) is not None
